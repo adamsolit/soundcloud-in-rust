@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 use tracing::{debug, info};
 
-/// Scans standard Linux & mounted profile locations for a SoundCloud `oauth_token` cookie.
-pub fn scan_for_soundcloud_cookie() -> Option<String> {
+/// Scans standard Linux, Windows, & mounted profile locations for non-expired SoundCloud `oauth_token` cookies.
+pub fn scan_for_soundcloud_cookies() -> Vec<String> {
     let mut candidate_dbs = Vec::new();
 
     let home_path = std::env::var_os("HOME")
@@ -52,14 +52,22 @@ pub fn scan_for_soundcloud_cookie() -> Option<String> {
 
     debug!("Scanning {} cookie databases for soundcloud session...", candidate_dbs.len());
 
+    let mut tokens = Vec::new();
     for db_path in candidate_dbs {
-        if let Some(token) = extract_token_from_cookies_db(&db_path) {
-            info!("Successfully auto-detected SoundCloud session token from {:?}", db_path);
-            return Some(token);
+        for token in extract_tokens_from_cookies_db(&db_path) {
+            if !tokens.contains(&token) {
+                info!("Found candidate non-expired SoundCloud session token in {:?}", db_path);
+                tokens.push(token);
+            }
         }
     }
 
-    None
+    tokens
+}
+
+/// Scans standard Linux & mounted profile locations for the first valid non-expired SoundCloud `oauth_token` cookie.
+pub fn scan_for_soundcloud_cookie() -> Option<String> {
+    scan_for_soundcloud_cookies().into_iter().next()
 }
 
 fn collect_sqlite_files(base_dir: &Path, results: &mut Vec<PathBuf>) {
@@ -89,29 +97,57 @@ fn collect_sqlite_files(base_dir: &Path, results: &mut Vec<PathBuf>) {
     }
 }
 
-fn extract_token_from_cookies_db(path: &Path) -> Option<String> {
-    let temp_copy = std::env::temp_dir().join(format!("cp_cookie_check_{}.sqlite", fastrand::u64(..)));
+fn extract_tokens_from_cookies_db(path: &Path) -> Vec<String> {
+    let base_name = format!("cp_cookie_check_{}.sqlite", fastrand::u64(..));
+    let temp_copy = std::env::temp_dir().join(&base_name);
+    let temp_wal = std::env::temp_dir().join(format!("{}-wal", base_name));
+    let temp_shm = std::env::temp_dir().join(format!("{}-shm", base_name));
+
     if std::fs::copy(path, &temp_copy).is_err() {
-        return None;
+        return Vec::new();
     }
 
-    let result = (|| -> Option<String> {
-        let conn = rusqlite::Connection::open_with_flags(
-            &temp_copy,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        ).ok()?;
+    // Copy WAL/SHM sidecar files if present so recently-updated cookies are visible
+    let mut wal_src = path.as_os_str().to_os_string();
+    wal_src.push("-wal");
+    if Path::new(&wal_src).exists() {
+        let _ = std::fs::copy(&wal_src, &temp_wal);
+    }
+    let mut shm_src = path.as_os_str().to_os_string();
+    shm_src.push("-shm");
+    if Path::new(&shm_src).exists() {
+        let _ = std::fs::copy(&shm_src, &temp_shm);
+    }
 
+    let push_if_valid = |raw: &str, out: &mut Vec<String>| {
+        let clean = crate::api::auth::sanitize_token(raw);
+        if clean.is_empty() {
+            return;
+        }
+        if crate::api::auth::is_jwt_expired(&clean) {
+            debug!("Skipping expired SoundCloud JWT cookie from {:?}", path);
+            return;
+        }
+        if !out.contains(&clean) {
+            out.push(clean);
+        }
+    };
+
+    let mut results = Vec::new();
+    if let Ok(conn) = rusqlite::Connection::open_with_flags(
+        &temp_copy,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    ) {
         // 1. Try Firefox / Zen schema (moz_cookies table)
         if let Ok(mut stmt) = conn.prepare(
             "SELECT value FROM moz_cookies 
              WHERE host LIKE '%soundcloud.com%' 
              AND name = 'oauth_token' 
-             ORDER BY lastAccessed DESC LIMIT 1;",
+             ORDER BY lastAccessed DESC;",
         ) {
-            if let Ok(token) = stmt.query_row([], |row| row.get::<_, String>(0)) {
-                let clean = token.trim().to_string();
-                if !clean.is_empty() {
-                    return Some(clean);
+            if let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) {
+                for tok in rows.flatten() {
+                    push_if_valid(&tok, &mut results);
                 }
             }
         }
@@ -121,31 +157,30 @@ fn extract_token_from_cookies_db(path: &Path) -> Option<String> {
             "SELECT value, encrypted_value FROM cookies 
              WHERE host_key LIKE '%soundcloud.com%' 
              AND name = 'oauth_token' 
-             ORDER BY creation_utc DESC LIMIT 1;",
+             ORDER BY creation_utc DESC;",
         ) {
-            if let Ok(row) = stmt.query_row([], |row| {
+            if let Ok(rows) = stmt.query_map([], |row| {
                 let val: String = row.get(0).unwrap_or_default();
                 let enc: Vec<u8> = row.get(1).unwrap_or_default();
                 Ok((val, enc))
             }) {
-                let (val, enc) = row;
-                let clean = val.trim().to_string();
-                if !clean.is_empty() {
-                    return Some(clean);
-                }
-                if !enc.is_empty() {
-                    if let Some(dec) = decrypt_chromium_cookie(&enc) {
-                        return Some(dec);
+                for (val, enc) in rows.flatten() {
+                    if !val.trim().is_empty() {
+                        push_if_valid(&val, &mut results);
+                    } else if !enc.is_empty() {
+                        if let Some(dec) = decrypt_chromium_cookie(&enc) {
+                            push_if_valid(&dec, &mut results);
+                        }
                     }
                 }
             }
         }
-
-        None
-    })();
+    }
 
     let _ = std::fs::remove_file(&temp_copy);
-    result
+    let _ = std::fs::remove_file(&temp_wal);
+    let _ = std::fs::remove_file(&temp_shm);
+    results
 }
 
 fn decrypt_chromium_cookie(raw: &[u8]) -> Option<String> {

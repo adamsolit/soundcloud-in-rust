@@ -42,6 +42,55 @@ impl SoundCloudClient {
         }
     }
 
+    /// Executes a public-readable GET against SoundCloud API v2.
+    /// Sends OAuth when available, immediately falls back to unauthenticated on HTTP 401
+    /// (so an expired OAuth token never breaks discovery, search, or playback), and heals
+    /// `client_id` dynamically if the unauthenticated request also returns HTTP 401.
+    async fn get_public_api(&self, path_and_query: &str, accept_lang: bool) -> Result<reqwest::Response> {
+        let build_url = |cid: &str| {
+            let sep = if path_and_query.contains('?') { '&' } else { '?' };
+            format!("{}/{}{}client_id={}", API_V2_BASE, path_and_query.trim_start_matches('/'), sep, cid)
+        };
+
+        let send_req = |url: String, token: Option<&str>| {
+            let mut req = self.http.get(&url);
+            if accept_lang {
+                req = req.header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5");
+            }
+            if let Some(t) = token {
+                req = req.header("Authorization", format!("OAuth {}", t));
+            }
+            req.send()
+        };
+
+        let client_id = self.ensure_valid_client_id().await?;
+        let oauth_token = self.session.get_oauth_token().await;
+        let url = build_url(&client_id);
+        debug!("Public API GET: {}", url);
+
+        let mut resp = send_req(url.clone(), oauth_token.as_deref())
+            .await
+            .with_context(|| format!("GET {}", path_and_query))?;
+
+        if resp.status().as_u16() == 401 && oauth_token.is_some() {
+            warn!("Endpoint '{}' returned 401 with OAuth token; retrying unauthenticated", path_and_query);
+            resp = send_req(url, None)
+                .await
+                .with_context(|| format!("GET {} (unauthenticated fallback)", path_and_query))?;
+        }
+
+        if resp.status().as_u16() == 401 {
+            info!("Client ID returned 401 on '{}'; auto-healing dynamically from soundcloud.com assets...", path_and_query);
+            let fresh_cid = self.session.discover_client_id(&self.http).await?;
+            let healed_url = build_url(&fresh_cid);
+            resp = send_req(healed_url, None)
+                .await
+                .with_context(|| format!("GET {} (healed client_id)", path_and_query))?;
+        }
+
+        Ok(resp)
+    }
+
     /// Fetches trending / discovery tracks, personalized when authenticated
     pub async fn get_charts(&self, genre: &str, limit: usize, _offset: usize) -> Result<Vec<Track>> {
         if genre == "my_stream" {
@@ -71,20 +120,10 @@ impl SoundCloudClient {
 
     /// Fetches algorithmic mixed selections & personalized discovery from SoundCloud
     pub async fn get_mixed_selections(&self) -> Result<Vec<Track>> {
-        let client_id = self.ensure_valid_client_id().await?;
-        let oauth_token = self.session.get_oauth_token().await;
-
-        let url = format!("{}/mixed-selections?client_id={}", API_V2_BASE, client_id);
-        let mut req = self
-            .http
-            .get(&url)
-            .header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5");
-
-        if let Some(ref token) = oauth_token {
-            req = req.header("Authorization", format!("OAuth {}", token));
-        }
-
-        let resp = req.send().await.context("Fetching mixed selections")?;
+        let resp = self
+            .get_public_api("mixed-selections", true)
+            .await
+            .context("Fetching mixed selections")?;
         if !resp.status().is_success() {
             bail!("Failed to fetch mixed selections: HTTP {}", resp.status());
         }
@@ -128,7 +167,6 @@ impl SoundCloudClient {
 
     /// Search across SoundCloud with filters and personalized relevance
     pub async fn search(&self, query: &str, filter: SearchFilter, limit: usize) -> Result<SearchResults> {
-        let mut client_id = self.ensure_valid_client_id().await?;
         let endpoint = match filter {
             SearchFilter::All => "search",
             SearchFilter::Tracks => "search/tracks",
@@ -137,41 +175,11 @@ impl SoundCloudClient {
         };
 
         let encoded_query = urlencoding::encode(query);
-        let url = format!(
-            "{}/{}?q={}&client_id={}&limit={}",
-            API_V2_BASE, endpoint, encoded_query, client_id, limit
-        );
-
-        debug!("Searching endpoint: {}", url);
-        let oauth_token = self.session.get_oauth_token().await;
-        let mut req_builder = self
-            .http
-            .get(&url)
-            .header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5");
-
-        if let Some(ref token) = oauth_token {
-            req_builder = req_builder.header("Authorization", format!("OAuth {}", token));
-        }
-
-        let mut resp = req_builder.send().await.context("Executing search")?;
-        
-        // Auto-heal if client ID expired or restricted
-        if resp.status().as_u16() == 401 {
-            info!("Client ID returned 401; auto-healing dynamically from soundcloud.com assets...");
-            client_id = self.session.discover_client_id(&self.http).await?;
-            let healed_url = format!(
-                "{}/{}?q={}&client_id={}&limit={}",
-                API_V2_BASE, endpoint, encoded_query, client_id, limit
-            );
-            let mut healed_builder = self
-                .http
-                .get(&healed_url)
-                .header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5");
-            if let Some(ref token) = oauth_token {
-                healed_builder = healed_builder.header("Authorization", format!("OAuth {}", token));
-            }
-            resp = healed_builder.send().await.context("Executing search with healed client ID")?;
-        }
+        let path_q = format!("{}?q={}&limit={}", endpoint, encoded_query, limit);
+        let resp = self
+            .get_public_api(&path_q, true)
+            .await
+            .context("Executing search")?;
 
         if !resp.status().is_success() {
             bail!("Search failed with status: {}", resp.status());
@@ -237,17 +245,10 @@ impl SoundCloudClient {
 
     /// Fetches a single track's full metadata
     pub async fn get_track(&self, track_id: u64) -> Result<Track> {
-        let client_id = self.ensure_valid_client_id().await?;
-        let oauth_token = self.session.get_oauth_token().await;
-        let url = format!("{}/tracks/{}?client_id={}", API_V2_BASE, track_id, client_id);
-        let mut req = self
-            .http
-            .get(&url)
-            .header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5");
-        if let Some(token) = oauth_token {
-            req = req.header("Authorization", format!("OAuth {}", token));
-        }
-        let resp = req.send().await.context("Fetching track metadata")?;
+        let resp = self
+            .get_public_api(&format!("tracks/{}", track_id), true)
+            .await
+            .context("Fetching track metadata")?;
         if !resp.status().is_success() {
             bail!("Failed to get track {}: HTTP {}", track_id, resp.status());
         }
@@ -260,8 +261,6 @@ impl SoundCloudClient {
         if track_ids.is_empty() {
             return Ok(Vec::new());
         }
-        let client_id = self.ensure_valid_client_id().await?;
-        let oauth_token = self.session.get_oauth_token().await;
 
         let mut all_tracks = Vec::new();
         for chunk in track_ids.chunks(45) {
@@ -270,18 +269,7 @@ impl SoundCloudClient {
                 .map(|id| id.to_string())
                 .collect::<Vec<_>>()
                 .join(",");
-            let url = format!(
-                "{}/tracks?ids={}&client_id={}",
-                API_V2_BASE, ids_param, client_id
-            );
-            let mut req = self
-                .http
-                .get(&url)
-                .header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5");
-            if let Some(ref token) = oauth_token {
-                req = req.header("Authorization", format!("OAuth {}", token));
-            }
-            if let Ok(resp) = req.send().await {
+            if let Ok(resp) = self.get_public_api(&format!("tracks?ids={}", ids_param), true).await {
                 if resp.status().is_success() {
                     if let Ok(tracks) = resp.json::<Vec<Track>>().await {
                         all_tracks.extend(tracks);
@@ -294,17 +282,10 @@ impl SoundCloudClient {
 
     /// Fetches complete playlist detail and hydrates all stub tracks
     pub async fn get_playlist_details(&self, playlist_id: u64) -> Result<Playlist> {
-        let client_id = self.ensure_valid_client_id().await?;
-        let oauth_token = self.session.get_oauth_token().await;
-        let url = format!("{}/playlists/{}?client_id={}", API_V2_BASE, playlist_id, client_id);
-        let mut req = self
-            .http
-            .get(&url)
-            .header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5");
-        if let Some(ref token) = oauth_token {
-            req = req.header("Authorization", format!("OAuth {}", token));
-        }
-        let resp = req.send().await.context("Fetching playlist detail")?;
+        let resp = self
+            .get_public_api(&format!("playlists/{}", playlist_id), true)
+            .await
+            .context("Fetching playlist detail")?;
         if !resp.status().is_success() {
             bail!("Failed to get playlist {}: HTTP {}", playlist_id, resp.status());
         }
@@ -333,19 +314,39 @@ impl SoundCloudClient {
         Ok(playlist)
     }
 
-    /// Resolves playable stream URL for a track, auto-hydrating if track was a stub
+    /// Resolves playable stream URL for a track, auto-hydrating stale/stub metadata and healing client_id if needed
     pub async fn get_stream_url(&self, track: &Track) -> Result<String> {
         let client_id = self.ensure_valid_client_id().await?;
         let oauth_token = self.session.get_oauth_token().await;
 
-        let full_track = if track.media.as_ref().map(|m| m.transcodings.is_empty()).unwrap_or(true) {
+        let needs_hydration = track.media.as_ref().map(|m| m.transcodings.is_empty()).unwrap_or(true);
+        let mut full_track = if needs_hydration {
             info!("Track {} is a stub or missing media transcodings, fetching full metadata...", track.id);
             self.get_track(track.id).await.unwrap_or_else(|_| track.clone())
         } else {
             track.clone()
         };
 
-        resolve_stream_url(&self.http, &full_track, &client_id, oauth_token.as_deref()).await
+        if let Ok(url) = resolve_stream_url(&self.http, &full_track, &client_id, oauth_token.as_deref()).await {
+            return Ok(url);
+        }
+
+        // If cached track transcodings failed (e.g. stale URLs or missing track_authorization), fetch fresh metadata
+        if !needs_hydration {
+            info!("Cached transcodings failed for track {}; re-fetching fresh track metadata...", track.id);
+            if let Ok(fresh) = self.get_track(track.id).await {
+                full_track = fresh;
+                let current_cid = self.ensure_valid_client_id().await?;
+                if let Ok(url) = resolve_stream_url(&self.http, &full_track, &current_cid, oauth_token.as_deref()).await {
+                    return Ok(url);
+                }
+            }
+        }
+
+        // Final fallback: dynamically refresh client_id and resolve unauthenticated
+        info!("Refreshing client_id to recover stream resolution for track {}...", track.id);
+        let fresh_cid = self.session.discover_client_id(&self.http).await?;
+        resolve_stream_url(&self.http, &full_track, &fresh_cid, None).await
     }
 
     /// Fetches waveform point samples
@@ -355,19 +356,13 @@ impl SoundCloudClient {
 
     /// Fetches comments for a track
     pub async fn get_comments(&self, track_id: u64, limit: usize) -> Result<Vec<Comment>> {
-        let client_id = self.ensure_valid_client_id().await?;
-        let oauth_token = self.session.get_oauth_token().await;
-        let url = format!(
-            "{}/tracks/{}/comments?client_id={}&limit={}&offset=0&threaded=0&filter_replies=0",
-            API_V2_BASE, track_id, client_id, limit
-        );
-
-        let mut req = self.http.get(&url);
-        if let Some(ref token) = oauth_token {
-            req = req.header("Authorization", format!("OAuth {}", token));
-        }
-
-        let resp = req.send().await.context("Fetching track comments")?;
+        let resp = self
+            .get_public_api(
+                &format!("tracks/{}/comments?limit={}&offset=0&threaded=0&filter_replies=0", track_id, limit),
+                false,
+            )
+            .await
+            .context("Fetching track comments")?;
         if !resp.status().is_success() {
             bail!("Failed to get comments: HTTP {}", resp.status());
         }
@@ -504,6 +499,30 @@ impl SoundCloudClient {
         let client_id = self.ensure_valid_client_id().await?;
         let oauth_token = self.session.get_oauth_token().await;
         upload_track(&self.http, &client_id, oauth_token.as_deref(), metadata, on_progress).await
+    }
+
+    /// Validates a candidate OAuth token against `GET /me` without persisting it first.
+    pub async fn validate_oauth_token(&self, candidate_token: &str) -> Result<UserProfile> {
+        let clean = crate::api::auth::sanitize_token(candidate_token);
+        if clean.is_empty() || crate::api::auth::is_jwt_expired(&clean) {
+            bail!("Candidate OAuth token is empty or expired");
+        }
+        let client_id = self.ensure_valid_client_id().await?;
+        let url = format!("{}/me?client_id={}", API_V2_BASE, client_id);
+        let resp = self
+            .http
+            .get(&url)
+            .header("Authorization", format!("OAuth {}", clean))
+            .send()
+            .await
+            .context("Validating candidate SoundCloud OAuth token")?;
+
+        if !resp.status().is_success() {
+            bail!("Candidate OAuth token rejected: HTTP {}", resp.status());
+        }
+
+        let user: UserProfile = resp.json().await.context("Parsing validated user profile JSON")?;
+        Ok(user)
     }
 
     /// Fetches the authenticated user's profile (`GET /me`)
@@ -952,17 +971,10 @@ impl SoundCloudClient {
 
     /// Fetches public profile details for any artist / user by ID
     pub async fn get_user_profile(&self, user_id: u64) -> Result<UserProfile> {
-        let client_id = self.ensure_valid_client_id().await?;
-        let oauth_token = self.session.get_oauth_token().await;
-        let url = format!("{}/users/{}?client_id={}", API_V2_BASE, user_id, client_id);
-        let mut req = self
-            .http
-            .get(&url)
-            .header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5");
-        if let Some(token) = oauth_token {
-            req = req.header("Authorization", format!("OAuth {}", token));
-        }
-        let resp = req.send().await.context("Fetching user profile")?;
+        let resp = self
+            .get_public_api(&format!("users/{}", user_id), true)
+            .await
+            .context("Fetching user profile")?;
         if !resp.status().is_success() {
             bail!("Failed to get user profile {}: HTTP {}", user_id, resp.status());
         }
@@ -972,20 +984,10 @@ impl SoundCloudClient {
 
     /// Fetches an artist's tracks
     pub async fn get_user_tracks(&self, user_id: u64, limit: usize) -> Result<Vec<Track>> {
-        let client_id = self.ensure_valid_client_id().await?;
-        let oauth_token = self.session.get_oauth_token().await;
-        let url = format!(
-            "{}/users/{}/tracks?client_id={}&limit={}",
-            API_V2_BASE, user_id, client_id, limit
-        );
-        let mut req = self
-            .http
-            .get(&url)
-            .header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5");
-        if let Some(token) = oauth_token {
-            req = req.header("Authorization", format!("OAuth {}", token));
-        }
-        let resp = req.send().await.context("Fetching user tracks")?;
+        let resp = self
+            .get_public_api(&format!("users/{}/tracks?limit={}", user_id, limit), true)
+            .await
+            .context("Fetching user tracks")?;
         if !resp.status().is_success() {
             bail!("Failed to get user tracks: HTTP {}", resp.status());
         }
@@ -999,20 +1001,10 @@ impl SoundCloudClient {
 
     /// Fetches top tracks or falls back to recent tracks
     pub async fn get_user_top_tracks(&self, user_id: u64, limit: usize) -> Result<Vec<Track>> {
-        let client_id = self.ensure_valid_client_id().await?;
-        let oauth_token = self.session.get_oauth_token().await;
-        let url = format!(
-            "{}/users/{}/toptracks?client_id={}&limit={}",
-            API_V2_BASE, user_id, client_id, limit
-        );
-        let mut req = self
-            .http
-            .get(&url)
-            .header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5");
-        if let Some(token) = oauth_token {
-            req = req.header("Authorization", format!("OAuth {}", token));
-        }
-        if let Ok(resp) = req.send().await {
+        if let Ok(resp) = self
+            .get_public_api(&format!("users/{}/toptracks?limit={}", user_id, limit), true)
+            .await
+        {
             if resp.status().is_success() {
                 #[derive(serde::Deserialize)]
                 struct UserTracksResp {

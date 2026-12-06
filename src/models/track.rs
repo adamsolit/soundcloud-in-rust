@@ -33,6 +33,8 @@ pub struct Track {
     pub created_at: Option<String>,
     #[serde(default)]
     pub user_favorite: Option<bool>,
+    #[serde(default)]
+    pub track_authorization: Option<String>,
     pub media: Option<TrackMedia>,
 }
 

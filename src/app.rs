@@ -1699,26 +1699,40 @@ impl Application {
             let w = Rc::clone(&w_auto);
             glib::spawn_future_local(async move {
                 w.settings_view.set_status("Scanning browser profiles for soundcloud.com cookies...", false);
-                let token_opt = tokio::task::spawn_blocking(crate::api::browser_cookies::scan_for_soundcloud_cookie)
+                let candidates = tokio::task::spawn_blocking(crate::api::browser_cookies::scan_for_soundcloud_cookies)
                     .await
-                    .ok()
-                    .flatten();
-                if let Some(token) = token_opt {
-                    w.settings_view.set_token_input(&token);
-                    w.settings_view.set_status("Found session cookie! Verifying with SoundCloud...", false);
+                    .unwrap_or_default();
 
-                    let _ = s.client.session.set_credentials(None, Some(token)).await;
-                    match s.client.get_current_user().await {
+                let mut matched = None;
+                let mut last_err = None;
+                for token in candidates {
+                    w.settings_view.set_status("Found session cookie! Verifying with SoundCloud...", false);
+                    match s.client.validate_oauth_token(&token).await {
                         Ok(user) => {
-                            w.settings_view.set_user_profile(Some(&user));
-                            w.update_user_profile(Some(&user));
-                            w.settings_view.set_status(&format!("Auto-detected and connected as @{}!", user.username), false);
-                            let _ = sync_user_data_internal(&s, &w).await;
+                            matched = Some((token, user));
+                            break;
                         }
                         Err(e) => {
-                            w.settings_view.set_status(&format!("Cookie expired or invalid: {}", e), true);
+                            warn!("Browser cookie candidate rejected: {}", e);
+                            last_err = Some(e);
                         }
                     }
+                }
+
+                if let Some((token, user)) = matched {
+                    w.settings_view.set_token_input(&token);
+                    let _ = s.client.session.set_credentials(None, Some(token)).await;
+                    *s.client.session.user_id.write().await = Some(user.id);
+                    let _ = s.db.save_user_profile(&user);
+                    w.settings_view.set_user_profile(Some(&user));
+                    w.update_user_profile(Some(&user));
+                    w.settings_view.set_status(&format!("Auto-detected and connected as @{}!", user.username), false);
+                    let _ = sync_user_data_internal(&s, &w).await;
+                } else if let Some(e) = last_err {
+                    w.settings_view.set_status(
+                        &format!("Browser cookie expired or invalid ({}). Refresh soundcloud.com in your browser and try again.", e),
+                        true,
+                    );
                 } else {
                     w.settings_view.set_status(
                         "No active soundcloud.com cookie found in local browser profiles. Please sign in to soundcloud.com in your browser first, or paste the oauth_token manually.",
@@ -1952,15 +1966,19 @@ impl Application {
                 win_c.update_user_profile(Some(&cached_user));
             }
 
-            // 2. If not authenticated, check browser session cookies
+            // 2. If not authenticated, check browser session cookies (validating BEFORE persisting)
             if !state_c.client.session.is_authenticated().await {
-                let token_opt = tokio::task::spawn_blocking(crate::api::browser_cookies::scan_for_soundcloud_cookie)
+                let candidates = tokio::task::spawn_blocking(crate::api::browser_cookies::scan_for_soundcloud_cookies)
                     .await
-                    .ok()
-                    .flatten();
-                if let Some(cookie_token) = token_opt {
-                    let _ = state_c.client.session.set_oauth_token(&cookie_token).await;
-                    info!("Auto-detected active SoundCloud session from browser");
+                    .unwrap_or_default();
+                for cookie_token in candidates {
+                    if state_c.client.validate_oauth_token(&cookie_token).await.is_ok() {
+                        let _ = state_c.client.session.set_oauth_token(&cookie_token).await;
+                        info!("Auto-detected and verified active SoundCloud session from browser");
+                        break;
+                    } else {
+                        warn!("Skipping unverified/expired SoundCloud browser cookie");
+                    }
                 }
             }
 
@@ -1998,11 +2016,33 @@ impl Application {
                         });
                     }
                     Err(e) => {
-                        warn!("Saved session verification failed (offline or network error): {}", e);
-                        // Keep cached profile if network is down
-                        if state_c.db.get_user_profile().ok().flatten().is_none() {
+                        let err_msg = e.to_string();
+                        if err_msg.contains("401") || err_msg.contains("Unauthorized") {
+                            warn!("Saved SoundCloud session rejected (401 Unauthorized); clearing expired token so public discovery & playback keep working");
+                            let _ = state_c.client.session.clear_credentials().await;
                             win_c.settings_view.set_user_profile(None);
                             win_c.update_user_profile(None);
+                            win_c.settings_view.set_status(
+                                "Saved session expired. Sign in again in Settings (public playback & discovery remain active).",
+                                true,
+                            );
+                            // Refresh Home Page charts cleanly without the expired OAuth header
+                            let s_reload = Rc::clone(&state_c);
+                            let w_reload = Rc::clone(&win_c);
+                            glib::spawn_future_local(async move {
+                                w_reload.stream_view.set_loading(true);
+                                if let Ok(tracks) = s_reload.client.get_charts("my_stream", 25, 0).await {
+                                    w_reload.stream_view.set_tracks(tracks);
+                                }
+                                w_reload.stream_view.set_loading(false);
+                            });
+                        } else {
+                            warn!("Saved session verification failed (offline or network error): {}", e);
+                            // Keep cached profile if network is down
+                            if state_c.db.get_user_profile().ok().flatten().is_none() {
+                                win_c.settings_view.set_user_profile(None);
+                                win_c.update_user_profile(None);
+                            }
                         }
                     }
                 }

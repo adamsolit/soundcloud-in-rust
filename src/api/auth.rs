@@ -11,12 +11,68 @@ use crate::keyring::AuthStore;
 pub const DEFAULT_CLIENT_ID: &str = "LhtSg5xg6rKfbiBgb6ua4SevlglR3sJZ";
 
 pub fn sanitize_token(token: &str) -> String {
-    let t = token.trim().trim_matches('"').trim_matches('\'');
+    let cleaned: String = token.chars().filter(|c| !c.is_control()).collect();
+    let t = cleaned.trim().trim_matches('"').trim_matches('\'');
     if let Some(rest) = t.strip_prefix("OAuth ") {
         rest.trim().to_string()
     } else {
         t.to_string()
     }
+}
+
+fn decode_base64url(input: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for b in input.bytes() {
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'-' | b'+' => 62,
+            b'_' | b'/' => 63,
+            b'=' => break,
+            b' ' | b'\t' | b'\r' | b'\n' => continue,
+            _ => return None,
+        };
+        buf = (buf << 6) | (val as u32);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Some(out)
+}
+
+/// Returns `true` if `token` is a JWT whose `exp` claim is already in the past (with a 30s skew buffer).
+/// Non-JWT legacy SoundCloud OAuth tokens (e.g. `2-...`) return `false`.
+pub fn is_jwt_expired(token: &str) -> bool {
+    let t = sanitize_token(token);
+    if !t.starts_with("eyJ") {
+        return false;
+    }
+    let mut parts = t.split('.');
+    let (_hdr, payload_b64, _sig) = match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(h), Some(p), Some(s), None) if !h.is_empty() && !p.is_empty() && !s.is_empty() => (h, p, s),
+        _ => return false,
+    };
+    let decoded = match decode_base64url(payload_b64) {
+        Some(bytes) => bytes,
+        None => return false,
+    };
+    let claims: serde_json::Value = match serde_json::from_slice(&decoded) {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+    if let Some(exp) = claims.get("exp").and_then(|v| v.as_i64()) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        return exp <= now + 30;
+    }
+    false
 }
 
 #[derive(Clone, Debug)]
@@ -33,8 +89,24 @@ impl SoundCloudSession {
         let client_id = auth_store
             .get_client_id()
             .unwrap_or(None)
+            .map(|c| sanitize_token(&c))
+            .filter(|c| !c.is_empty())
             .unwrap_or_else(|| DEFAULT_CLIENT_ID.to_string());
-        let oauth_token = auth_store.get_oauth_token().unwrap_or(None);
+        let oauth_token = auth_store
+            .get_oauth_token()
+            .unwrap_or(None)
+            .map(|t| sanitize_token(&t))
+            .filter(|t| {
+                if t.is_empty() {
+                    return false;
+                }
+                if is_jwt_expired(t) {
+                    warn!("Discarding expired saved SoundCloud JWT OAuth token at startup");
+                    let _ = auth_store.clear_oauth_token();
+                    return false;
+                }
+                true
+            });
 
         Self {
             client_id: Arc::new(RwLock::new(client_id)),

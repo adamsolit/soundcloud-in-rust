@@ -217,11 +217,24 @@ fn test_auth_store_fallback() {
 
 #[test]
 fn test_token_sanitization() {
-    use cloudpulse::api::auth::sanitize_token;
+    use cloudpulse::api::auth::{is_jwt_expired, sanitize_token};
     assert_eq!(sanitize_token("2-293444-10294829"), "2-293444-10294829");
     assert_eq!(sanitize_token("OAuth 2-293444-10294829"), "2-293444-10294829");
     assert_eq!(sanitize_token("  \"2-293444-10294829\"  "), "2-293444-10294829");
     assert_eq!(sanitize_token("'OAuth 2-293444-10294829'"), "2-293444-10294829");
+    assert_eq!(sanitize_token("\0\0OAuth 2-293444-10294829\r\n"), "2-293444-10294829");
+
+    // Legacy non-JWT tokens are never flagged as expired by local JWT inspection
+    assert!(!is_jwt_expired("2-293444-10294829"));
+
+    // JWT with {"exp":1700000000} (Nov 2023) must be detected as expired
+    // base64url({"alg":"HS256"}) = eyJhbGciOiJIUzI1NiJ9
+    // base64url({"exp":1700000000}) = eyJleHAiOjE3MDAwMDAwMDB9
+    assert!(is_jwt_expired("eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjE3MDAwMDAwMDB9.sig"));
+
+    // JWT with {"exp":4102444800} (Jan 2100) must be accepted as non-expired
+    // base64url({"exp":4102444800}) = eyJleHAiOjQxMDI0NDQ4MDB9
+    assert!(!is_jwt_expired("eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjQxMDI0NDQ4MDB9.sig"));
 }
 
 #[test]
@@ -510,6 +523,7 @@ fn create_dummy_track(id: u64, title: &str) -> Track {
         tag_list: Some("synth drone".to_string()),
         created_at: Some("2026-10-30T12:00:00Z".to_string()),
         user_favorite: Some(false),
+        track_authorization: None,
         media: None,
     }
 }

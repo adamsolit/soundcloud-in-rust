@@ -1,6 +1,6 @@
 use anyhow::{bail, Result};
 use reqwest::Client;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 use crate::models::track::{StreamResolutionResponse, Track, Transcoding};
 
@@ -36,10 +36,18 @@ pub async fn resolve_stream_url(
         }
     });
 
+    let mut last_status: Option<u16> = None;
+
     for transcoding in candidates {
         let base_url = &transcoding.url;
         let separator = if base_url.contains('?') { '&' } else { '?' };
-        let request_url = format!("{}{}client_id={}", base_url, separator, client_id);
+        let mut request_url = format!("{}{}client_id={}", base_url, separator, client_id);
+        if let Some(ref ta) = track.track_authorization {
+            if !ta.is_empty() && !request_url.contains("track_authorization=") {
+                request_url.push_str("&track_authorization=");
+                request_url.push_str(&urlencoding::encode(ta));
+            }
+        }
 
         debug!(
             "Attempting transcoding stream: protocol={}, mime={}, url={}",
@@ -51,7 +59,21 @@ pub async fn resolve_stream_url(
             req = req.header("Authorization", format!("OAuth {}", token));
         }
 
-        match req.send().await {
+        let mut resp_res = req.send().await;
+
+        // If an expired/invalid OAuth token causes 401/403, immediately retry unauthenticated
+        if let Ok(ref resp) = resp_res {
+            let code = resp.status().as_u16();
+            if (code == 401 || code == 403) && oauth_token.is_some() {
+                warn!(
+                    "Transcoding {} returned HTTP {} with OAuth token; retrying unauthenticated",
+                    transcoding.format.mime_type, code
+                );
+                resp_res = http.get(&request_url).send().await;
+            }
+        }
+
+        match resp_res {
             Ok(resp) if resp.status().is_success() => {
                 if let Ok(payload) = resp.json::<StreamResolutionResponse>().await {
                     if !payload.url.is_empty() {
@@ -64,17 +86,21 @@ pub async fn resolve_stream_url(
                 }
             }
             Ok(resp) => {
-                debug!(
+                last_status = Some(resp.status().as_u16());
+                warn!(
                     "Transcoding {} returned HTTP {}, trying next candidate...",
                     transcoding.format.mime_type,
                     resp.status()
                 );
             }
             Err(e) => {
-                debug!("Network error requesting transcoding: {}, trying next...", e);
+                warn!("Network error requesting transcoding: {}, trying next...", e);
             }
         }
     }
 
+    if let Some(code) = last_status {
+        bail!("Failed to resolve any valid stream URL for track {} (last HTTP {})", track.id, code)
+    }
     bail!("Failed to resolve any valid stream URL for track {}", track.id)
 }
