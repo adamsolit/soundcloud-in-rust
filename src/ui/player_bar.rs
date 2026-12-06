@@ -54,6 +54,7 @@ pub struct PlayerBar {
     on_add_bookmark: Rc<RefCell<Option<Box<dyn Fn()>>>>,
     on_stash_toggle: Rc<RefCell<Option<Box<dyn Fn()>>>>,
     on_save_bookmark: Rc<RefCell<Option<Box<dyn Fn(u64, String)>>>>,
+    on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
 }
 
 impl PlayerBar {
@@ -283,7 +284,11 @@ impl PlayerBar {
             (btn, img, lbl)
         };
 
-        // Item 1: Bookmark
+        // Item 1: Add to Playlist
+        let (btn_more_add_playlist, _, _) = make_more_item("list-add-symbolic", "Add to Playlist...");
+        more_box.append(&btn_more_add_playlist);
+
+        // Item 2: Bookmark
         let (btn_more_bookmark, _, _) = make_more_item("bookmark-new-symbolic", "Add Bookmark at Position (B)");
         more_box.append(&btn_more_bookmark);
 
@@ -761,6 +766,7 @@ impl PlayerBar {
         let on_speed_change: Rc<RefCell<Option<Box<dyn Fn(f64)>>>> = Rc::new(RefCell::new(None));
         let on_add_bookmark: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
         let on_stash_toggle: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
 
         let clear_cb_c = Rc::clone(&on_queue_clear);
         q_clear_btn.connect_clicked(move |_| {
@@ -784,6 +790,18 @@ impl PlayerBar {
             speed_val_clone.set_label(&format!("{:.2}x", val));
             if let Some(ref cb) = *speed_cb_c.borrow() {
                 cb(val);
+            }
+        });
+
+        let add_pl_cb_c = Rc::clone(&on_add_to_playlist);
+        let track_add_pl_c = Rc::clone(&current_track);
+        let more_pop_pl = more_popover.clone();
+        btn_more_add_playlist.connect_clicked(move |_| {
+            more_pop_pl.popdown();
+            if let Some(ref track) = *track_add_pl_c.borrow() {
+                if let Some(ref cb) = *add_pl_cb_c.borrow() {
+                    cb(track.clone());
+                }
             }
         });
 
@@ -852,6 +870,7 @@ impl PlayerBar {
             on_add_bookmark,
             on_stash_toggle,
             on_save_bookmark,
+            on_add_to_playlist,
         }
     }
 
@@ -907,6 +926,7 @@ impl PlayerBar {
     }
 
     pub fn update_like_ui(&self, liked: bool) {
+        *self.is_liked.borrow_mut() = liked;
         if liked {
             self.like_btn.add_css_class("btn-heart-liked");
             self.like_btn.set_icon_name("starred-symbolic");
@@ -1263,5 +1283,9 @@ impl PlayerBar {
 
     pub fn connect_stash<F: Fn() + 'static>(&self, f: F) {
         *self.on_stash_toggle.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_add_to_playlist<F: Fn(Track) + 'static>(&self, f: F) {
+        *self.on_add_to_playlist.borrow_mut() = Some(Box::new(f));
     }
 }

@@ -8,6 +8,7 @@ use crate::models::track::Track;
 pub struct TrackActions {
     pub on_play: Option<Rc<dyn Fn(Track)>>,
     pub on_add_to_queue: Option<Rc<dyn Fn(Track)>>,
+    pub on_add_to_playlist: Option<Rc<dyn Fn(Track)>>,
     pub on_view_details: Option<Rc<dyn Fn(Track)>>,
     pub on_artist_profile: Option<Rc<dyn Fn(u64)>>,
     pub on_toggle_like: Option<Rc<dyn Fn(Track, bool)>>,
@@ -85,6 +86,18 @@ pub fn attach_track_context_menu(
         btn.connect_clicked(move |_| {
             pop.popdown();
             on_queue(t.clone());
+        });
+        menu_box.append(&btn);
+    }
+
+    // 2b. Add to Playlist
+    if let Some(on_playlist) = actions.on_add_to_playlist.clone() {
+        let btn = make_item("list-add-symbolic", "Add to Playlist...");
+        let t = track.clone();
+        let pop = popover.clone();
+        btn.connect_clicked(move |_| {
+            pop.popdown();
+            on_playlist(t.clone());
         });
         menu_box.append(&btn);
     }

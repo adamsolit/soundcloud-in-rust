@@ -928,6 +928,13 @@ impl Application {
             }
         });
 
+        // Add to Playlist from Player Bar More menu
+        let state_add_pl_pb = Rc::clone(&state_c);
+        let win_add_pl_pb = Rc::clone(&win_c);
+        player_bar.connect_add_to_playlist(move |track| {
+            handle_add_to_playlist_internal(&state_add_pl_pb, &win_add_pl_pb, track);
+        });
+
         // Wire Mini Player controls
         let mini = self.window.mini_player();
 
@@ -1071,6 +1078,30 @@ impl Application {
         let state_c = Rc::clone(&self.state);
         let win_c = Rc::clone(&self.window);
 
+        // Live sync when navigating to Library so mobile/web changes appear immediately
+        let s_nav = Rc::clone(&state_c);
+        let w_nav = Rc::clone(&win_c);
+        self.window.connect_view_changed(move |view_name| {
+            if view_name == "library" {
+                let tab = w_nav.library_view.current_tab();
+                let s = Rc::clone(&s_nav);
+                let w = Rc::clone(&w_nav);
+                glib::spawn_future_local(async move {
+                    if s.client.session.is_authenticated().await {
+                        match tab {
+                            crate::ui::views::LibraryTab::Likes => {
+                                refresh_likes_live(&s, &w).await;
+                            }
+                            crate::ui::views::LibraryTab::Playlists => {
+                                refresh_playlists_live(&s, &w).await;
+                            }
+                            _ => {}
+                        }
+                    }
+                });
+            }
+        });
+
         // 1. Stream / Discover View
         let s_stm_q_play = Rc::clone(&state_c);
         let w_stm_q_play = Rc::clone(&win_c);
@@ -1122,22 +1153,35 @@ impl Application {
             s_stm_chk.db.is_track_stashed(track_id)
         });
 
+        let s_stm_add_pl = Rc::clone(&state_c);
+        let w_stm_add_pl = Rc::clone(&win_c);
+        self.window.stream_view.connect_add_to_playlist(move |track| {
+            handle_add_to_playlist_internal(&s_stm_add_pl, &w_stm_add_pl, track);
+        });
+
+        let s_stm_ref = Rc::clone(&state_c);
+        let w_stm_ref = Rc::clone(&win_c);
+        self.window.stream_view.connect_refresh(move |genre| {
+            let s = Rc::clone(&s_stm_ref);
+            let w = Rc::clone(&w_stm_ref);
+            glib::spawn_future_local(async move {
+                refresh_stream_view(&s, &w, &genre).await;
+            });
+        });
+
+        let w_stm_set = Rc::clone(&win_c);
+        self.window.stream_view.connect_open_settings(move || {
+            w_stm_set.show_view("settings");
+            w_stm_set.sidebar().set_active(crate::ui::sidebar::NavTarget::Settings);
+        });
+
         let s_genre = Rc::clone(&state_c);
         let w_genre = Rc::clone(&win_c);
         self.window.stream_view.connect_genre_change(move |genre| {
             let s = Rc::clone(&s_genre);
             let w = Rc::clone(&w_genre);
             glib::spawn_future_local(async move {
-                w.stream_view.set_loading(true);
-                match s.client.get_charts(&genre, 25, 0).await {
-                    Ok(tracks) => {
-                        w.stream_view.set_tracks(tracks);
-                    }
-                    Err(e) => {
-                        warn!("Failed to fetch genre {}: {}", genre, e);
-                    }
-                }
-                w.stream_view.set_loading(false);
+                refresh_stream_view(&s, &w, &genre).await;
             });
         });
 
@@ -1150,7 +1194,15 @@ impl Application {
             glib::spawn_future_local(async move {
                 w.search_view.set_loading(true);
                 match s.client.search(&query, filter, 30).await {
-                    Ok(results) => {
+                    Ok(mut results) => {
+                        let liked_ids = s.db.get_liked_track_ids();
+                        for item in &mut results.collection {
+                            if let crate::models::search::SearchResultItem::Track(t) = item {
+                                if liked_ids.contains(&t.id) {
+                                    t.user_favorite = Some(true);
+                                }
+                            }
+                        }
                         w.search_view.set_results(results);
                     }
                     Err(e) => {
@@ -1209,6 +1261,25 @@ impl Application {
         let s_srch_chk = Rc::clone(&state_c);
         self.window.search_view.set_stash_checker(move |track_id| {
             s_srch_chk.db.is_track_stashed(track_id)
+        });
+
+        let s_srch_add_pl = Rc::clone(&state_c);
+        let w_srch_add_pl = Rc::clone(&win_c);
+        self.window.search_view.connect_add_to_playlist(move |track| {
+            handle_add_to_playlist_internal(&s_srch_add_pl, &w_srch_add_pl, track);
+        });
+
+        let s_srch_pl = Rc::clone(&state_c);
+        let w_srch_pl = Rc::clone(&win_c);
+        self.window.search_view.connect_select_playlist(move |pl_id| {
+            let s = Rc::clone(&s_srch_pl);
+            let w = Rc::clone(&w_srch_pl);
+            w.library_view.show_playlists_tab();
+            w.show_view("library");
+            w.sidebar().set_active(crate::ui::sidebar::NavTarget::Library);
+            glib::spawn_future_local(async move {
+                open_playlist_detail_live(&s, &w, pl_id).await;
+            });
         });
 
         // 2b. Artist Profile View
@@ -1275,6 +1346,12 @@ impl Application {
             s_art_chk.db.is_track_stashed(track_id)
         });
 
+        let s_art_add_pl = Rc::clone(&state_c);
+        let w_art_add_pl = Rc::clone(&win_c);
+        self.window.artist_profile_view.connect_add_to_playlist(move |track| {
+            handle_add_to_playlist_internal(&s_art_add_pl, &w_art_add_pl, track);
+        });
+
         // 3. Library View
         let s_lib_q = Rc::clone(&state_c);
         let w_lib_q = Rc::clone(&win_c);
@@ -1318,18 +1395,29 @@ impl Application {
                     if let Ok(tracks) = s_lib_tab.db.get_liked_tracks() {
                         w_lib_tab.library_view.set_tracks(tracks);
                     }
-                }
-                crate::ui::views::LibraryTab::Playlists => {
                     let s = Rc::clone(&s_lib_tab);
                     let w = Rc::clone(&w_lib_tab);
                     glib::spawn_future_local(async move {
-                        if let Ok(pls) = s.client.get_my_playlists(30).await {
-                            w.library_view.set_playlists(pls);
+                        if s.client.session.is_authenticated().await {
+                            refresh_likes_live(&s, &w).await;
+                        }
+                    });
+                }
+                crate::ui::views::LibraryTab::Playlists => {
+                    if let Ok(cached_pls) = s_lib_tab.db.get_cached_playlists() {
+                        w_lib_tab.library_view.set_playlists(cached_pls);
+                    }
+                    let s = Rc::clone(&s_lib_tab);
+                    let w = Rc::clone(&w_lib_tab);
+                    glib::spawn_future_local(async move {
+                        if s.client.session.is_authenticated().await {
+                            refresh_playlists_live(&s, &w).await;
                         }
                     });
                 }
                 crate::ui::views::LibraryTab::History => {
-                    if let Ok(tracks) = s_lib_tab.db.get_playback_history(50) {
+                    if let Ok(mut tracks) = s_lib_tab.db.get_playback_history(50) {
+                        stamp_liked_tracks(&s_lib_tab.db, &mut tracks);
                         w_lib_tab.library_view.set_tracks(tracks);
                     }
                 }
@@ -1339,6 +1427,48 @@ impl Application {
                     }
                 }
             }
+        });
+
+        let s_lib_ref = Rc::clone(&state_c);
+        let w_lib_ref = Rc::clone(&win_c);
+        self.window.library_view.connect_refresh(move |tab| {
+            let s = Rc::clone(&s_lib_ref);
+            let w = Rc::clone(&w_lib_ref);
+            glib::spawn_future_local(async move {
+                match tab {
+                    crate::ui::views::LibraryTab::Likes => {
+                        if s.client.session.is_authenticated().await {
+                            refresh_likes_live(&s, &w).await;
+                        } else if let Ok(tracks) = s.db.get_liked_tracks() {
+                            w.library_view.set_tracks(tracks);
+                        }
+                    }
+                    crate::ui::views::LibraryTab::Playlists => {
+                        if s.client.session.is_authenticated().await {
+                            refresh_playlists_live(&s, &w).await;
+                        } else if let Ok(pls) = s.db.get_cached_playlists() {
+                            w.library_view.set_playlists(pls);
+                        }
+                    }
+                    crate::ui::views::LibraryTab::History => {
+                        if let Ok(mut tracks) = s.db.get_playback_history(50) {
+                            stamp_liked_tracks(&s.db, &mut tracks);
+                            w.library_view.set_tracks(tracks);
+                        }
+                    }
+                    crate::ui::views::LibraryTab::Stash => {
+                        if let Ok(stashed) = s.db.get_stashed_tracks() {
+                            w.library_view.set_stashed_tracks(stashed);
+                        }
+                    }
+                }
+            });
+        });
+
+        let s_lib_add_pl = Rc::clone(&state_c);
+        let w_lib_add_pl = Rc::clone(&win_c);
+        self.window.library_view.connect_add_to_playlist(move |track| {
+            handle_add_to_playlist_internal(&s_lib_add_pl, &w_lib_add_pl, track);
         });
 
         let s_lib_rem_st = Rc::clone(&state_c);
@@ -1428,16 +1558,68 @@ impl Application {
 
         let s_pl_unlike = Rc::clone(&state_c);
         let w_pl_unlike = Rc::clone(&win_c);
-        self.window.library_view.playlist_view.connect_unlike_playlist(move |playlist_id| {
+        self.window.library_view.playlist_view.connect_unlike_playlist(move |playlist_id, is_owned| {
             let s = Rc::clone(&s_pl_unlike);
             let w = Rc::clone(&w_pl_unlike);
             glib::spawn_future_local(async move {
-                if let Err(e) = s.client.toggle_like_playlist(playlist_id, false).await {
-                    warn!("Failed to unlike playlist {}: {}", playlist_id, e);
+                let res = if is_owned {
+                    s.client.delete_playlist(playlist_id).await
+                } else {
+                    s.client.toggle_like_playlist(playlist_id, false).await
+                };
+                if let Err(e) = res {
+                    warn!("Failed to {} playlist {}: {}", if is_owned { "delete" } else { "unlike" }, playlist_id, e);
                 }
-                if let Ok(pls) = s.client.get_my_playlists(30).await {
-                    w.library_view.set_playlists(pls);
+                refresh_playlists_live(&s, &w).await;
+            });
+        });
+
+        let s_pl_add_pl = Rc::clone(&state_c);
+        let w_pl_add_pl = Rc::clone(&win_c);
+        self.window.library_view.playlist_view.connect_add_to_playlist(move |track| {
+            handle_add_to_playlist_internal(&s_pl_add_pl, &w_pl_add_pl, track);
+        });
+
+        let s_pl_rem_trk = Rc::clone(&state_c);
+        let w_pl_rem_trk = Rc::clone(&win_c);
+        self.window.library_view.playlist_view.connect_remove_track(move |playlist_id, track_id| {
+            let s = Rc::clone(&s_pl_rem_trk);
+            let w = Rc::clone(&w_pl_rem_trk);
+            glib::spawn_future_local(async move {
+                w.library_view.playlist_view.set_loading(true);
+                match s.client.remove_track_from_playlist(playlist_id, track_id).await {
+                    Ok(_) => {
+                        open_playlist_detail_live(&s, &w, playlist_id).await;
+                        refresh_playlists_live(&s, &w).await;
+                    }
+                    Err(e) => {
+                        warn!("Failed to remove track {} from playlist {}: {}", track_id, playlist_id, e);
+                        open_playlist_detail_live(&s, &w, playlist_id).await;
+                    }
                 }
+                w.library_view.playlist_view.set_loading(false);
+            });
+        });
+
+        let s_pl_ref_list = Rc::clone(&state_c);
+        let w_pl_ref_list = Rc::clone(&win_c);
+        self.window.library_view.playlist_view.connect_refresh_list(move || {
+            let s = Rc::clone(&s_pl_ref_list);
+            let w = Rc::clone(&w_pl_ref_list);
+            glib::spawn_future_local(async move {
+                if s.client.session.is_authenticated().await {
+                    refresh_playlists_live(&s, &w).await;
+                }
+            });
+        });
+
+        let s_pl_ref_det = Rc::clone(&state_c);
+        let w_pl_ref_det = Rc::clone(&win_c);
+        self.window.library_view.playlist_view.connect_refresh_detail(move |pl_id| {
+            let s = Rc::clone(&s_pl_ref_det);
+            let w = Rc::clone(&w_pl_ref_det);
+            glib::spawn_future_local(async move {
+                open_playlist_detail_live(&s, &w, pl_id).await;
             });
         });
 
@@ -1467,18 +1649,7 @@ impl Application {
             let s = Rc::clone(&s_pl_sel);
             let w = Rc::clone(&w_pl_sel);
             glib::spawn_future_local(async move {
-                w.library_view.playlist_view.set_loading(true);
-                match s.client.get_playlist_details(pl_id).await {
-                    Ok(detail) => {
-                        w.library_view.playlist_view.open_playlist_detail(detail);
-                        let is_shuf = s.audio.get_queue().lock().unwrap().shuffle;
-                        w.library_view.playlist_view.set_shuffle_active(is_shuf);
-                    }
-                    Err(e) => {
-                        warn!("Failed to load playlist {}: {}", pl_id, e);
-                    }
-                }
-                w.library_view.playlist_view.set_loading(false);
+                open_playlist_detail_live(&s, &w, pl_id).await;
             });
         });
 
@@ -1490,10 +1661,8 @@ impl Application {
             glib::spawn_future_local(async move {
                 match s.client.create_playlist(payload).await {
                     Ok(pl) => {
-                        info!("Created playlist: {}", pl.title);
-                        if let Ok(pls) = s.client.get_my_playlists(30).await {
-                            w.library_view.set_playlists(pls);
-                        }
+                        info!("Created playlist '{}' (ID: {}) on SoundCloud", pl.title, pl.id);
+                        refresh_playlists_live(&s, &w).await;
                     }
                     Err(e) => {
                         warn!("Could not create playlist: {}", e);
@@ -1676,15 +1845,14 @@ impl Application {
                 let _ = s.client.session.set_credentials(None, Some(tok)).await;
                 match s.client.get_current_user().await {
                     Ok(user) => {
-                        w.settings_view.set_user_profile(Some(&user));
-                        w.update_user_profile(Some(&user));
+                        let _ = s.db.save_user_profile(&user);
+                        apply_auth_ui_state(&w, Some(&user));
                         w.settings_view.set_status(&format!("Connected successfully as @{}!", user.username), false);
                         let _ = sync_user_data_internal(&s, &w).await;
                     }
                     Err(e) => {
                         let _ = s.client.session.clear_credentials().await;
-                        w.settings_view.set_user_profile(None);
-                        w.update_user_profile(None);
+                        apply_auth_ui_state(&w, None);
                         w.settings_view.set_status(&format!("Authentication failed: {}. Please verify that your oauth_token is valid.", e), true);
                     }
                 }
@@ -1724,8 +1892,7 @@ impl Application {
                     let _ = s.client.session.set_credentials(None, Some(token)).await;
                     *s.client.session.user_id.write().await = Some(user.id);
                     let _ = s.db.save_user_profile(&user);
-                    w.settings_view.set_user_profile(Some(&user));
-                    w.update_user_profile(Some(&user));
+                    apply_auth_ui_state(&w, Some(&user));
                     w.settings_view.set_status(&format!("Auto-detected and connected as @{}!", user.username), false);
                     let _ = sync_user_data_internal(&s, &w).await;
                 } else if let Some(e) = last_err {
@@ -1749,9 +1916,16 @@ impl Application {
             let w = Rc::clone(&w_signout);
             glib::spawn_future_local(async move {
                 let _ = s.client.session.clear_credentials().await;
-                w.settings_view.set_user_profile(None);
-                w.update_user_profile(None);
+                let _ = s.db.clear_cached_playlists();
+                let _ = s.db.sync_liked_tracks(&[]);
+                apply_auth_ui_state(&w, None);
+                if w.library_view.current_tab() == crate::ui::views::LibraryTab::Likes {
+                    w.library_view.set_tracks(Vec::new());
+                }
+                w.library_view.set_playlists(Vec::new());
                 w.settings_view.set_status("Signed out. Session credentials cleared from keyring.", false);
+                let genre = w.stream_view.current_genre();
+                refresh_stream_view(&s, &w, &genre).await;
             });
         });
 
@@ -1987,9 +2161,7 @@ impl Application {
                 match state_c.client.get_current_user().await {
                     Ok(user) => {
                         let _ = state_c.db.save_user_profile(&user);
-                        win_c.settings_view.set_user_profile(Some(&user));
-                        win_c.update_user_profile(Some(&user));
-                        win_c.messages_view.set_current_user_id(user.id);
+                        apply_auth_ui_state(&win_c, Some(&user));
                         info!("Session active for user @{}", user.username);
                         let _ = sync_user_data_internal(&state_c, &win_c).await;
 
@@ -2020,8 +2192,7 @@ impl Application {
                         if err_msg.contains("401") || err_msg.contains("Unauthorized") {
                             warn!("Saved SoundCloud session rejected (401 Unauthorized); clearing expired token so public discovery & playback keep working");
                             let _ = state_c.client.session.clear_credentials().await;
-                            win_c.settings_view.set_user_profile(None);
-                            win_c.update_user_profile(None);
+                            apply_auth_ui_state(&win_c, None);
                             win_c.settings_view.set_status(
                                 "Saved session expired. Sign in again in Settings (public playback & discovery remain active).",
                                 true,
@@ -2030,25 +2201,23 @@ impl Application {
                             let s_reload = Rc::clone(&state_c);
                             let w_reload = Rc::clone(&win_c);
                             glib::spawn_future_local(async move {
-                                w_reload.stream_view.set_loading(true);
-                                if let Ok(tracks) = s_reload.client.get_charts("my_stream", 25, 0).await {
-                                    w_reload.stream_view.set_tracks(tracks);
-                                }
-                                w_reload.stream_view.set_loading(false);
+                                let genre = w_reload.stream_view.current_genre();
+                                refresh_stream_view(&s_reload, &w_reload, &genre).await;
                             });
                         } else {
                             warn!("Saved session verification failed (offline or network error): {}", e);
                             // Keep cached profile if network is down
                             if state_c.db.get_user_profile().ok().flatten().is_none() {
-                                win_c.settings_view.set_user_profile(None);
-                                win_c.update_user_profile(None);
+                                apply_auth_ui_state(&win_c, None);
                             }
                         }
                     }
                 }
-            } else if state_c.db.get_user_profile().ok().flatten().is_none() {
-                win_c.settings_view.set_user_profile(None);
-                win_c.update_user_profile(None);
+            } else {
+                apply_auth_ui_state(&win_c, None);
+                if let Ok(pls) = state_c.db.get_cached_playlists() {
+                    win_c.library_view.set_playlists(pls);
+                }
             }
         });
 
@@ -2056,27 +2225,41 @@ impl Application {
         let s_charts = Rc::clone(&self.state);
         let w_charts = Rc::clone(&self.window);
         glib::spawn_future_local(async move {
-            w_charts.stream_view.set_loading(true);
-            match s_charts.client.get_charts("my_stream", 25, 0).await {
-                Ok(tracks) => {
-                    w_charts.stream_view.set_tracks(tracks);
-                }
-                Err(e) => {
-                    warn!("Initial charts fetch: {}", e);
-                }
-            }
-            w_charts.stream_view.set_loading(false);
+            refresh_stream_view(&s_charts, &w_charts, "my_stream").await;
         });
 
-        // Load liked tracks into library
+        // Load cached liked tracks and playlists immediately into library
         let s_lib = Rc::clone(&self.state);
         let w_lib = Rc::clone(&self.window);
         if let Ok(liked) = s_lib.db.get_liked_tracks() {
             w_lib.library_view.set_tracks(liked);
         }
+        if let Ok(cached_pls) = s_lib.db.get_cached_playlists() {
+            if !cached_pls.is_empty() {
+                w_lib.library_view.set_playlists(cached_pls);
+            }
+        }
+
+        // Periodic background two-way sync every 3 minutes so changes on mobile/web appear automatically
+        let s_bg = Rc::clone(&self.state);
+        let w_bg = Rc::clone(&self.window);
+        glib::timeout_add_local(Duration::from_secs(180), move || {
+            let s = Rc::clone(&s_bg);
+            let w = Rc::clone(&w_bg);
+            glib::spawn_future_local(async move {
+                if s.client.session.is_authenticated().await {
+                    refresh_likes_live(&s, &w).await;
+                    refresh_playlists_live(&s, &w).await;
+                }
+            });
+            glib::ControlFlow::Continue
+        });
 
         // Restore last played track & exact playback position from database
-        if let Ok(Some(saved)) = self.state.db.get_playback_state() {
+        if let Ok(Some(mut saved)) = self.state.db.get_playback_state() {
+            if self.state.db.is_track_liked(saved.track.id) {
+                saved.track.user_favorite = Some(true);
+            }
             info!(
                 "Restoring last played track on startup: '{}' by {} at position {}ms",
                 saved.track.title,
@@ -2141,43 +2324,201 @@ fn refresh_personalized_genres(state: &AppState, window: &MainWindow) {
     window.stream_view.set_genres(genres);
 }
 
+fn apply_auth_ui_state(window: &MainWindow, user: Option<&crate::models::user::UserProfile>) {
+    let authed = user.is_some();
+    window.settings_view.set_user_profile(user);
+    window.update_user_profile(user);
+    window.stream_view.set_authenticated(authed);
+    window.library_view.set_authenticated(authed);
+    window.library_view.playlist_view.set_current_user_id(user.map(|u| u.id));
+    if let Some(u) = user {
+        window.messages_view.set_current_user_id(u.id);
+    }
+}
+
+fn stamp_liked_tracks(db: &Database, tracks: &mut [Track]) {
+    let liked_ids = db.get_liked_track_ids();
+    for t in tracks.iter_mut() {
+        if liked_ids.contains(&t.id) {
+            t.user_favorite = Some(true);
+        } else if t.user_favorite.is_none() {
+            t.user_favorite = Some(false);
+        }
+    }
+}
+
+async fn refresh_stream_view(state: &Rc<AppState>, window: &Rc<MainWindow>, genre: &str) {
+    window.stream_view.set_loading(true);
+    match state.client.get_charts(genre, 25, 0).await {
+        Ok(mut tracks) => {
+            stamp_liked_tracks(&state.db, &mut tracks);
+            window.stream_view.set_tracks(tracks);
+        }
+        Err(e) => {
+            warn!("Failed to fetch stream '{}': {}", genre, e);
+        }
+    }
+    window.stream_view.set_loading(false);
+}
+
+async fn refresh_likes_live(state: &Rc<AppState>, window: &Rc<MainWindow>) {
+    window.library_view.set_loading(true);
+    match state.client.get_my_liked_tracks(200).await {
+        Ok(tracks) => {
+            let count = tracks.len();
+            if let Err(e) = state.db.sync_liked_tracks(&tracks) {
+                warn!("Failed to persist synced liked tracks: {}", e);
+            }
+            if window.library_view.current_tab() == crate::ui::views::LibraryTab::Likes {
+                window.library_view.set_tracks(tracks);
+            }
+            if let Some(ref cur) = *state.current_track.borrow() {
+                let is_liked = state.db.is_track_liked(cur.id);
+                window.player_bar().update_like_ui(is_liked);
+                window.mini_player().set_liked(is_liked);
+            }
+            info!("Synced {} liked tracks from SoundCloud", count);
+        }
+        Err(e) => {
+            warn!("Could not refresh liked tracks: {}", e);
+        }
+    }
+    window.library_view.set_loading(false);
+}
+
+async fn refresh_playlists_live(state: &Rc<AppState>, window: &Rc<MainWindow>) {
+    window.library_view.set_loading(true);
+    match state.client.get_my_playlists(100).await {
+        Ok(playlists) => {
+            let count = playlists.len();
+            if let Err(e) = state.db.cache_playlists(&playlists) {
+                warn!("Failed to cache synced playlists: {}", e);
+            }
+            window.library_view.set_playlists(playlists);
+            info!("Synced {} playlists from SoundCloud", count);
+            if window.library_view.playlist_view.is_detail_visible() {
+                if let Some(pl_id) = window.library_view.playlist_view.current_detail_playlist_id() {
+                    open_playlist_detail_live(state, window, pl_id).await;
+                }
+            }
+        }
+        Err(e) => {
+            warn!("Could not refresh user playlists: {}", e);
+        }
+    }
+    window.library_view.set_loading(false);
+}
+
+async fn open_playlist_detail_live(state: &Rc<AppState>, window: &Rc<MainWindow>, pl_id: u64) {
+    window.library_view.playlist_view.set_loading(true);
+    match state.client.get_playlist_details(pl_id).await {
+        Ok(mut detail) => {
+            stamp_liked_tracks(&state.db, &mut detail.tracks);
+            window.library_view.playlist_view.open_playlist_detail(detail);
+            let is_shuf = state.audio.get_queue().lock().unwrap().shuffle;
+            window.library_view.playlist_view.set_shuffle_active(is_shuf);
+        }
+        Err(e) => {
+            warn!("Failed to load playlist {}: {}", pl_id, e);
+        }
+    }
+    window.library_view.playlist_view.set_loading(false);
+}
+
+fn handle_add_to_playlist_internal(state: &Rc<AppState>, window: &Rc<MainWindow>, track: Track) {
+    let s = Rc::clone(state);
+    let w = Rc::clone(window);
+    glib::spawn_future_local(async move {
+        let authed = s.client.session.is_authenticated().await;
+        let current_uid = *s.client.session.user_id.read().await;
+        let all_playlists = if authed {
+            match s.client.get_my_playlists(100).await {
+                Ok(pls) => {
+                    let _ = s.db.cache_playlists(&pls);
+                    pls
+                }
+                Err(_) => s.db.get_cached_playlists().unwrap_or_default(),
+            }
+        } else {
+            Vec::new()
+        };
+
+        let owned: Vec<_> = all_playlists
+            .into_iter()
+            .filter(|pl| match current_uid {
+                Some(uid) => pl.owner_id() == Some(uid),
+                None => true,
+            })
+            .collect();
+
+        let s_add = Rc::clone(&s);
+        let w_add = Rc::clone(&w);
+        let track_id = track.id;
+        let track_title = track.title.clone();
+
+        let s_create = Rc::clone(&s);
+        let w_create = Rc::clone(&w);
+
+        crate::ui::views::playlist::show_add_to_playlist_dialog(
+            w.window(),
+            &track,
+            owned,
+            authed,
+            move |playlist_id| {
+                let s_inner = Rc::clone(&s_add);
+                let w_inner = Rc::clone(&w_add);
+                let t_title = track_title.clone();
+                glib::spawn_future_local(async move {
+                    match s_inner.client.add_track_to_playlist(playlist_id, track_id).await {
+                        Ok(_) => {
+                            info!("Added '{}' (ID: {}) to playlist {} on SoundCloud", t_title, track_id, playlist_id);
+                            refresh_playlists_live(&s_inner, &w_inner).await;
+                        }
+                        Err(e) => {
+                            warn!("Failed to add track {} to playlist {}: {}", track_id, playlist_id, e);
+                        }
+                    }
+                });
+            },
+            move |payload| {
+                let s_inner = Rc::clone(&s_create);
+                let w_inner = Rc::clone(&w_create);
+                glib::spawn_future_local(async move {
+                    match s_inner.client.create_playlist(payload).await {
+                        Ok(pl) => {
+                            info!("Created playlist '{}' (ID: {}) with track on SoundCloud", pl.title, pl.id);
+                            refresh_playlists_live(&s_inner, &w_inner).await;
+                        }
+                        Err(e) => {
+                            warn!("Failed to create playlist with track: {}", e);
+                        }
+                    }
+                });
+            },
+        );
+    });
+}
+
 async fn sync_user_data_internal(
     state: &Rc<AppState>,
     window: &Rc<MainWindow>,
 ) -> Result<()> {
-    info!("Starting user library & playlist sync...");
+    info!("Starting full two-way user library, playlist & stream sync...");
     window.settings_view.set_loading(true);
-    window.settings_view.set_status("Syncing personal likes and playlists from SoundCloud...", false);
+    window.settings_view.set_status("Syncing personal likes, playlists, and stream from SoundCloud...", false);
 
-    // 1. Liked tracks
-    match state.client.get_my_liked_tracks(50).await {
-        Ok(tracks) => {
-            let count = tracks.len();
-            for t in &tracks {
-                let _ = state.db.cache_track(t, true);
-            }
-            window.library_view.set_tracks(tracks);
-            info!("Synced {} personal liked tracks from SoundCloud account", count);
-        }
-        Err(e) => {
-            warn!("Could not sync liked tracks: {}", e);
-        }
-    }
+    // 1. Liked tracks (authoritative paginated sync)
+    refresh_likes_live(state, window).await;
 
-    // 2. Playlists
-    match state.client.get_my_playlists(30).await {
-        Ok(playlists) => {
-            let count = playlists.len();
-            window.library_view.set_playlists(playlists);
-            info!("Synced {} personal playlists from SoundCloud account", count);
-        }
-        Err(e) => {
-            warn!("Could not sync user playlists: {}", e);
-        }
-    }
+    // 2. Playlists (created + saved, cached locally)
+    refresh_playlists_live(state, window).await;
 
     // 3. Refresh personalized genre tabs based on updated library and listening tastes
     refresh_personalized_genres(state, window);
+
+    // 4. Refresh Home / Personal Stream now that OAuth session is verified
+    let active_genre = window.stream_view.current_genre();
+    refresh_stream_view(state, window, &active_genre).await;
 
     window.settings_view.set_loading(false);
     window.settings_view.set_status("Account data synchronized successfully.", false);
@@ -2282,7 +2623,9 @@ async fn play_track_internal_with_seek(
         return Ok(());
     }
 
-    // 2. Update UI PlayerBar & MiniPlayer immediately
+    // 2. Update UI PlayerBar & MiniPlayer immediately (syncing local liked state)
+    let is_liked = track.user_favorite.unwrap_or(false) || state.db.is_track_liked(track.id);
+    track.user_favorite = Some(is_liked);
     window.player_bar().set_track(&track, samples.clone());
     window.mini_player().set_track(&track, samples.clone());
     if seek_to_ms > 0 {
@@ -2536,7 +2879,8 @@ fn show_artist_profile_internal(
         w.artist_profile_view.set_following(following);
 
         // 3. Fetch top tracks
-        if let Ok(tracks) = s.client.get_user_top_tracks(user_id, 35).await {
+        if let Ok(mut tracks) = s.client.get_user_top_tracks(user_id, 35).await {
+            stamp_liked_tracks(&s.db, &mut tracks);
             w.artist_profile_view.set_tracks(tracks);
         }
 
@@ -2558,15 +2902,23 @@ fn handle_track_like_internal(
     let _ = db.cache_track(&t, liked);
     let _ = db.set_track_liked(track_id, liked);
 
-    if let Some(ref cur) = *state.current_track.borrow() {
+    if let Some(ref mut cur) = *state.current_track.borrow_mut() {
         if cur.id == track_id {
+            cur.user_favorite = Some(liked);
             window.player_bar().update_like_ui(liked);
+            window.mini_player().set_liked(liked);
+        }
+    }
+
+    if window.library_view.current_tab() == crate::ui::views::LibraryTab::Likes {
+        if let Ok(tracks) = db.get_liked_tracks() {
+            window.library_view.set_tracks(tracks);
         }
     }
 
     glib::spawn_future_local(async move {
         if let Err(e) = client.toggle_like(track_id, liked).await {
-            warn!("Failed to toggle like on track {}: {}", track_id, e);
+            warn!("Failed to sync like status ({}) for track {} to SoundCloud: {}", liked, track_id, e);
         }
     });
 }

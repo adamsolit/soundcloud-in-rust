@@ -18,15 +18,22 @@ pub struct PlaylistView {
     detail_tracks_flow: gtk::Box,
     detail_spinner: gtk::Spinner,
     btn_shuffle: gtk::ToggleButton,
+    btn_unlike_playlist: gtk::Button,
     current_detail_playlist: Rc<RefCell<Option<Playlist>>>,
+    is_authenticated: Rc<std::cell::Cell<bool>>,
+    current_user_id: Rc<std::cell::Cell<Option<u64>>>,
     // Callbacks
     on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>>,
     on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>>,
-    on_unlike_playlist: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
+    on_unlike_playlist: Rc<RefCell<Option<Box<dyn Fn(u64, bool)>>>>,
     on_select_playlist: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
     on_create_playlist: Rc<RefCell<Option<Box<dyn Fn(CreatePlaylistPayload)>>>>,
     on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
+    on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
+    on_remove_track: Rc<RefCell<Option<Box<dyn Fn(u64, u64)>>>>,
+    on_refresh_list: Rc<RefCell<Option<Box<dyn Fn()>>>>,
+    on_refresh_detail: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
     on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     on_artist_click: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
     on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
@@ -72,12 +79,20 @@ impl PlaylistView {
             .hexpand(true)
             .build();
 
+        let btn_refresh_list = gtk::Button::builder()
+            .icon_name("view-refresh-symbolic")
+            .css_classes(["btn-transport"])
+            .tooltip_text("Refresh playlists from SoundCloud")
+            .valign(gtk::Align::Center)
+            .build();
+
         let btn_new_playlist = gtk::Button::builder()
             .label("+ New Playlist")
             .css_classes(["filter-chip", "active"])
             .build();
 
         list_header.append(&title);
+        list_header.append(&btn_refresh_list);
         list_header.append(&btn_new_playlist);
         list_page.append(&list_header);
 
@@ -123,10 +138,21 @@ impl PlaylistView {
         let detail_spinner = gtk::Spinner::builder()
             .spinning(false)
             .valign(gtk::Align::Center)
+            .hexpand(true)
+            .halign(gtk::Align::Start)
+            .build();
+
+        let btn_refresh_detail = gtk::Button::builder()
+            .icon_name("view-refresh-symbolic")
+            .css_classes(["btn-transport"])
+            .tooltip_text("Refresh tracks from SoundCloud")
+            .margin_end(14)
+            .valign(gtk::Align::Center)
             .build();
 
         detail_nav_bar.append(&btn_back);
         detail_nav_bar.append(&detail_spinner);
+        detail_nav_bar.append(&btn_refresh_detail);
         detail_page.append(&detail_nav_bar);
 
         // Playlist Hero Card
@@ -174,17 +200,40 @@ impl PlaylistView {
             .build();
 
         let current_detail_playlist: Rc<RefCell<Option<Playlist>>> = Rc::new(RefCell::new(None));
+        let is_authenticated = Rc::new(std::cell::Cell::new(false));
+        let current_user_id: Rc<std::cell::Cell<Option<u64>>> = Rc::new(std::cell::Cell::new(None));
         let on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
         let on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>> = Rc::new(RefCell::new(None));
         let on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>> = Rc::new(RefCell::new(None));
-        let on_unlike_playlist: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
+        let on_unlike_playlist: Rc<RefCell<Option<Box<dyn Fn(u64, bool)>>>> = Rc::new(RefCell::new(None));
         let on_select_playlist: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
         let on_create_playlist: Rc<RefCell<Option<Box<dyn Fn(CreatePlaylistPayload)>>>> = Rc::new(RefCell::new(None));
         let on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
+        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
+        let on_remove_track: Rc<RefCell<Option<Box<dyn Fn(u64, u64)>>>> = Rc::new(RefCell::new(None));
+        let on_refresh_list: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+        let on_refresh_detail: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
         let on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
         let on_artist_click: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
         let on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
         let is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>> = Rc::new(RefCell::new(None));
+
+        let ref_list_cb = Rc::clone(&on_refresh_list);
+        btn_refresh_list.connect_clicked(move |_| {
+            if let Some(ref cb) = *ref_list_cb.borrow() {
+                cb();
+            }
+        });
+
+        let ref_det_cb = Rc::clone(&on_refresh_detail);
+        let ref_det_pl = Rc::clone(&current_detail_playlist);
+        btn_refresh_detail.connect_clicked(move |_| {
+            if let Some(ref pl) = *ref_det_pl.borrow() {
+                if let Some(ref cb) = *ref_det_cb.borrow() {
+                    cb(pl.id);
+                }
+            }
+        });
 
         let play_actions_row = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
@@ -246,15 +295,30 @@ impl PlaylistView {
             .build();
 
         let cur_pl_unlike = Rc::clone(&current_detail_playlist);
+        let cur_uid_unlike = Rc::clone(&current_user_id);
         let unlike_cb = Rc::clone(&on_unlike_playlist);
         let vs_clone2 = view_stack.clone();
+        let cont_del = container.clone();
         btn_unlike_playlist.connect_clicked(move |_| {
             if let Some(ref pl) = *cur_pl_unlike.borrow() {
                 let id = pl.id;
-                if let Some(ref cb) = *unlike_cb.borrow() {
-                    cb(id);
+                let title = pl.title.clone();
+                let is_owned = pl.owner_id().is_some() && pl.owner_id() == cur_uid_unlike.get();
+                if is_owned {
+                    let cb_c = Rc::clone(&unlike_cb);
+                    let vs_c = vs_clone2.clone();
+                    show_confirm_delete_playlist_dialog(&cont_del, &title, move || {
+                        if let Some(ref cb) = *cb_c.borrow() {
+                            cb(id, true);
+                        }
+                        vs_c.set_visible_child_name("list");
+                    });
+                } else {
+                    if let Some(ref cb) = *unlike_cb.borrow() {
+                        cb(id, false);
+                    }
+                    vs_clone2.set_visible_child_name("list");
                 }
-                vs_clone2.set_visible_child_name("list");
             }
         });
 
@@ -318,7 +382,10 @@ impl PlaylistView {
             detail_tracks_flow,
             detail_spinner,
             btn_shuffle,
+            btn_unlike_playlist,
             current_detail_playlist,
+            is_authenticated,
+            current_user_id,
             on_play_track,
             on_play_queue,
             on_like_track,
@@ -326,6 +393,10 @@ impl PlaylistView {
             on_select_playlist,
             on_create_playlist,
             on_queue_track,
+            on_add_to_playlist,
+            on_remove_track,
+            on_refresh_list,
+            on_refresh_detail,
             on_select_track,
             on_artist_click,
             on_stash_track,
@@ -337,16 +408,38 @@ impl PlaylistView {
         &self.container
     }
 
+    pub fn set_authenticated(&self, authenticated: bool) {
+        self.is_authenticated.set(authenticated);
+    }
+
+    pub fn set_current_user_id(&self, user_id: Option<u64>) {
+        self.current_user_id.set(user_id);
+    }
+
+    pub fn is_detail_visible(&self) -> bool {
+        self.view_stack.visible_child_name().as_deref() == Some("detail")
+    }
+
+    pub fn current_detail_playlist_id(&self) -> Option<u64> {
+        self.current_detail_playlist.borrow().as_ref().map(|p| p.id)
+    }
+
     pub fn set_playlists(&self, playlists: Vec<Playlist>) {
         while let Some(child) = self.playlists_flow.first_child() {
             self.playlists_flow.remove(&child);
         }
 
         if playlists.is_empty() {
+            let msg = if self.is_authenticated.get() {
+                "You have no playlists yet. Click '+ New Playlist' to create one."
+            } else {
+                "Sign in to your SoundCloud account in Settings to view and sync your playlists."
+            };
             let empty_lbl = gtk::Label::builder()
-                .label("You have no playlists yet. Click '+ New Playlist' to create one.")
+                .label(msg)
                 .css_classes(["player-artist"])
                 .margin_top(40)
+                .wrap(true)
                 .build();
             self.playlists_flow.append(&empty_lbl);
             return;
@@ -433,23 +526,48 @@ impl PlaylistView {
         });
         click_area.add_controller(click_gesture);
 
-        // 2. Unlike button & Open button indicator
-        let unlike_btn = gtk::Button::builder()
-            .icon_name("starred-symbolic")
-            .css_classes(["btn-card-like", "btn-heart-liked"])
-            .valign(gtk::Align::Center)
-            .tooltip_text("Unlike and remove playlist")
-            .build();
+        // 2. Delete (if owned) or Unlike (if saved) button & Open button indicator
+        let is_owned = playlist.owner_id().is_some() && playlist.owner_id() == self.current_user_id.get();
+        let unlike_btn = if is_owned {
+            gtk::Button::builder()
+                .icon_name("user-trash-symbolic")
+                .css_classes(["btn-card-like"])
+                .valign(gtk::Align::Center)
+                .tooltip_text("Delete playlist from SoundCloud")
+                .build()
+        } else {
+            gtk::Button::builder()
+                .icon_name("starred-symbolic")
+                .css_classes(["btn-card-like", "btn-heart-liked"])
+                .valign(gtk::Align::Center)
+                .tooltip_text("Unlike and remove playlist")
+                .build()
+        };
 
         let pl_id_unlike = playlist.id;
+        let pl_title_del = playlist.title.clone();
         let unlike_cb = Rc::clone(&self.on_unlike_playlist);
         let card_weak = card.downgrade();
+        let cont_card_del = self.container.clone();
         unlike_btn.connect_clicked(move |_| {
-            if let Some(c) = card_weak.upgrade() {
-                c.set_visible(false);
-            }
-            if let Some(ref cb) = *unlike_cb.borrow() {
-                cb(pl_id_unlike);
+            if is_owned {
+                let cb_c = Rc::clone(&unlike_cb);
+                let cw = card_weak.clone();
+                show_confirm_delete_playlist_dialog(&cont_card_del, &pl_title_del, move || {
+                    if let Some(c) = cw.upgrade() {
+                        c.set_visible(false);
+                    }
+                    if let Some(ref cb) = *cb_c.borrow() {
+                        cb(pl_id_unlike, true);
+                    }
+                });
+            } else {
+                if let Some(c) = card_weak.upgrade() {
+                    c.set_visible(false);
+                }
+                if let Some(ref cb) = *unlike_cb.borrow() {
+                    cb(pl_id_unlike, false);
+                }
             }
         });
 
@@ -477,13 +595,28 @@ impl PlaylistView {
 
     /// Sets and opens the playlist detail view with all tracks
     pub fn open_playlist_detail(&self, playlist: Playlist) {
+        let is_owned = playlist.owner_id().is_some() && playlist.owner_id() == self.current_user_id.get();
+        let playlist_id = playlist.id;
         *self.current_detail_playlist.borrow_mut() = Some(playlist.clone());
 
         self.detail_title.set_label(&playlist.title);
         self.detail_author.set_label(&format!("By {}", playlist.author_name()));
 
         let count = playlist.track_count.unwrap_or(playlist.tracks.len() as u64);
-        self.detail_meta.set_label(&format!("Playlist • {} tracks", count));
+        let visibility = if playlist.is_public == Some(false) { "Private Playlist" } else { "Playlist" };
+        self.detail_meta.set_label(&format!("{} • {} tracks", visibility, count));
+
+        if is_owned {
+            self.btn_unlike_playlist.set_label("Delete Playlist");
+            self.btn_unlike_playlist.set_icon_name("user-trash-symbolic");
+            self.btn_unlike_playlist.remove_css_class("active");
+            self.btn_unlike_playlist.set_tooltip_text(Some("Permanently delete this playlist from SoundCloud"));
+        } else {
+            self.btn_unlike_playlist.set_label("Unlike");
+            self.btn_unlike_playlist.set_icon_name("starred-symbolic");
+            self.btn_unlike_playlist.add_css_class("active");
+            self.btn_unlike_playlist.set_tooltip_text(Some("Unlike and remove this playlist from your library"));
+        }
 
         let cover_url = playlist.cover_url();
         crate::ui::image_loader::load_into_image(
@@ -499,15 +632,16 @@ impl PlaylistView {
 
         if playlist.tracks.is_empty() {
             let empty_lbl = gtk::Label::builder()
-                .label("This playlist has no tracks.")
+                .label("This playlist has no tracks yet. Right-click any track and choose 'Add to Playlist...' to add tracks.")
                 .css_classes(["player-artist"])
                 .margin_top(20)
+                .wrap(true)
                 .build();
             self.detail_tracks_flow.append(&empty_lbl);
         } else {
             let all_tracks = playlist.tracks.clone();
             for (idx, track) in playlist.tracks.iter().enumerate() {
-                let row = self.create_detail_track_row(track.clone(), idx, all_tracks.clone());
+                let row = self.create_detail_track_row(track.clone(), idx, all_tracks.clone(), playlist_id, is_owned);
                 self.detail_tracks_flow.append(&row);
             }
         }
@@ -515,7 +649,14 @@ impl PlaylistView {
         self.view_stack.set_visible_child_name("detail");
     }
 
-    fn create_detail_track_row(&self, track: Track, index: usize, all_tracks: Vec<Track>) -> gtk::Box {
+    fn create_detail_track_row(
+        &self,
+        track: Track,
+        index: usize,
+        all_tracks: Vec<Track>,
+        playlist_id: u64,
+        is_owned: bool,
+    ) -> gtk::Box {
         let row = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .spacing(12)
@@ -641,11 +782,32 @@ impl PlaylistView {
 
         row.append(&click_area);
         row.append(&like_btn);
+        if is_owned {
+            let rem_btn = gtk::Button::builder()
+                .icon_name("list-remove-symbolic")
+                .css_classes(["btn-card-like"])
+                .valign(gtk::Align::Center)
+                .tooltip_text("Remove track from playlist")
+                .build();
+            let rem_cb = Rc::clone(&self.on_remove_track);
+            let tid = track.id;
+            let row_weak = row.downgrade();
+            rem_btn.connect_clicked(move |_| {
+                if let Some(r) = row_weak.upgrade() {
+                    r.set_visible(false);
+                }
+                if let Some(ref cb) = *rem_cb.borrow() {
+                    cb(playlist_id, tid);
+                }
+            });
+            row.append(&rem_btn);
+        }
         row.append(&dur_lbl);
 
         // Right-click context menu
         let play_cb_ctx = Rc::clone(&self.on_play_track);
         let queue_cb_ctx = Rc::clone(&self.on_queue_track);
+        let add_pl_ctx = Rc::clone(&self.on_add_to_playlist);
         let like_cb_ctx = Rc::clone(&self.on_like_track);
         let detail_cb_ctx = Rc::clone(&self.on_select_track);
         let artist_cb_ctx = Rc::clone(&self.on_artist_click);
@@ -660,6 +822,11 @@ impl PlaylistView {
             })),
             on_add_to_queue: Some(Rc::new(move |t| {
                 if let Some(ref cb) = *queue_cb_ctx.borrow() {
+                    cb(t);
+                }
+            })),
+            on_add_to_playlist: Some(Rc::new(move |t| {
+                if let Some(ref cb) = *add_pl_ctx.borrow() {
                     cb(t);
                 }
             })),
@@ -724,8 +891,24 @@ impl PlaylistView {
         *self.on_like_track.borrow_mut() = Some(Box::new(f));
     }
 
-    pub fn connect_unlike_playlist<F: Fn(u64) + 'static>(&self, f: F) {
+    pub fn connect_unlike_playlist<F: Fn(u64, bool) + 'static>(&self, f: F) {
         *self.on_unlike_playlist.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_add_to_playlist<F: Fn(Track) + 'static>(&self, f: F) {
+        *self.on_add_to_playlist.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_remove_track<F: Fn(u64, u64) + 'static>(&self, f: F) {
+        *self.on_remove_track.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_refresh_list<F: Fn() + 'static>(&self, f: F) {
+        *self.on_refresh_list.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_refresh_detail<F: Fn(u64) + 'static>(&self, f: F) {
+        *self.on_refresh_detail.borrow_mut() = Some(Box::new(f));
     }
 
     pub fn connect_select_playlist<F: Fn(u64) + 'static>(&self, f: F) {
@@ -841,6 +1024,273 @@ fn show_create_playlist_dialog(
     vbox.append(&desc_entry);
     vbox.append(&check_private);
     vbox.append(&btn_submit);
+
+    dialog.set_child(Some(&vbox));
+    dialog.present();
+}
+
+fn show_confirm_delete_playlist_dialog<F: Fn() + 'static>(
+    parent: &gtk::Box,
+    title: &str,
+    on_confirm: F,
+) {
+    let window = parent.root().and_downcast::<gtk::Window>();
+    let mut builder = gtk::Window::builder()
+        .title("Delete Playlist")
+        .modal(true)
+        .default_width(360)
+        .css_classes(["account-card"]);
+    if let Some(ref win) = window {
+        builder = builder.transient_for(win);
+    }
+    let dialog = builder.build();
+
+    let vbox = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(14)
+        .margin_top(16)
+        .margin_bottom(16)
+        .margin_start(16)
+        .margin_end(16)
+        .build();
+
+    let lbl = gtk::Label::builder()
+        .label(&format!(
+            "Delete '{}' from your SoundCloud account? This also removes it on web and mobile.",
+            title
+        ))
+        .wrap(true)
+        .xalign(0.0)
+        .css_classes(["track-card-title"])
+        .build();
+
+    let btn_row = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(8)
+        .halign(gtk::Align::End)
+        .build();
+
+    let btn_cancel = gtk::Button::builder()
+        .label("Cancel")
+        .css_classes(["filter-chip"])
+        .build();
+
+    let btn_del = gtk::Button::builder()
+        .label("Delete")
+        .css_classes(["filter-chip", "active"])
+        .build();
+
+    let d1 = dialog.clone();
+    btn_cancel.connect_clicked(move |_| d1.close());
+
+    let d2 = dialog.clone();
+    btn_del.connect_clicked(move |_| {
+        on_confirm();
+        d2.close();
+    });
+
+    btn_row.append(&btn_cancel);
+    btn_row.append(&btn_del);
+    vbox.append(&lbl);
+    vbox.append(&btn_row);
+    dialog.set_child(Some(&vbox));
+    dialog.present();
+}
+
+pub fn show_add_to_playlist_dialog<FAdd, FCreate>(
+    parent: &impl IsA<gtk::Window>,
+    track: &Track,
+    owned_playlists: Vec<Playlist>,
+    is_authenticated: bool,
+    on_add: FAdd,
+    on_create_and_add: FCreate,
+) where
+    FAdd: Fn(u64) + 'static,
+    FCreate: Fn(CreatePlaylistPayload) + 'static,
+{
+    let dialog = gtk::Window::builder()
+        .title("Add to Playlist")
+        .modal(true)
+        .transient_for(parent)
+        .default_width(420)
+        .default_height(380)
+        .css_classes(["account-card"])
+        .build();
+
+    let vbox = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(12)
+        .margin_top(16)
+        .margin_bottom(16)
+        .margin_start(16)
+        .margin_end(16)
+        .build();
+
+    let hdr = gtk::Label::builder()
+        .label(&format!("Add \"{}\"", track.title))
+        .css_classes(["track-card-title"])
+        .xalign(0.0)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .build();
+    vbox.append(&hdr);
+
+    if !is_authenticated {
+        let msg = gtk::Label::builder()
+            .label("Sign in via Settings to add tracks to your SoundCloud playlists.")
+            .css_classes(["player-artist"])
+            .wrap(true)
+            .xalign(0.0)
+            .margin_top(12)
+            .build();
+        let btn_close = gtk::Button::builder()
+            .label("Close")
+            .css_classes(["filter-chip", "active"])
+            .halign(gtk::Align::End)
+            .build();
+        let dc = dialog.clone();
+        btn_close.connect_clicked(move |_| dc.close());
+        vbox.append(&msg);
+        vbox.append(&btn_close);
+        dialog.set_child(Some(&vbox));
+        dialog.present();
+        return;
+    }
+
+    let on_add_rc = Rc::new(on_add);
+
+    let scroller = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .hexpand(true)
+        .vexpand(true)
+        .build();
+
+    let list_box = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(6)
+        .build();
+
+    if owned_playlists.is_empty() {
+        let empty = gtk::Label::builder()
+            .label("No playlists created yet. Create a new playlist below to add this track.")
+            .css_classes(["player-artist"])
+            .wrap(true)
+            .xalign(0.0)
+            .margin_top(8)
+            .build();
+        list_box.append(&empty);
+    } else {
+        for pl in owned_playlists {
+            let row_box = gtk::Box::builder()
+                .orientation(gtk::Orientation::Horizontal)
+                .spacing(10)
+                .margin_start(6)
+                .margin_end(6)
+                .margin_top(4)
+                .margin_bottom(4)
+                .build();
+
+            let icon = gtk::Image::builder()
+                .icon_name("media-playlist-consecutive-symbolic")
+                .pixel_size(18)
+                .build();
+
+            let title_lbl = gtk::Label::builder()
+                .label(&pl.title)
+                .css_classes(["track-card-title"])
+                .xalign(0.0)
+                .hexpand(true)
+                .ellipsize(gtk::pango::EllipsizeMode::End)
+                .build();
+
+            let count = pl.track_count.unwrap_or(pl.tracks.len() as u64);
+            let meta = gtk::Label::builder()
+                .label(&format!("{} tracks", count))
+                .css_classes(["time-label"])
+                .build();
+
+            row_box.append(&icon);
+            row_box.append(&title_lbl);
+            row_box.append(&meta);
+
+            let btn = gtk::Button::builder()
+                .child(&row_box)
+                .css_classes(["track-card"])
+                .build();
+
+            let pl_id = pl.id;
+            let add_cb = Rc::clone(&on_add_rc);
+            let d_c = dialog.clone();
+            btn.connect_clicked(move |_| {
+                add_cb(pl_id);
+                d_c.close();
+            });
+            list_box.append(&btn);
+        }
+    }
+
+    scroller.set_child(Some(&list_box));
+    vbox.append(&scroller);
+
+    let sep = gtk::Separator::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .build();
+    vbox.append(&sep);
+
+    let new_lbl = gtk::Label::builder()
+        .label("Or create a new playlist with this track:")
+        .css_classes(["track-card-artist"])
+        .halign(gtk::Align::Start)
+        .build();
+    vbox.append(&new_lbl);
+
+    let new_row = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(8)
+        .build();
+
+    let title_entry = gtk::Entry::builder()
+        .placeholder_text("New playlist title...")
+        .css_classes(["sc-search-entry"])
+        .hexpand(true)
+        .build();
+
+    let check_priv = gtk::CheckButton::builder()
+        .label("Private")
+        .active(false)
+        .build();
+
+    let btn_create = gtk::Button::builder()
+        .label("Create & Add")
+        .css_classes(["filter-chip", "active"])
+        .build();
+
+    let track_id = track.id;
+    let d_create = dialog.clone();
+    let t_ent = title_entry.clone();
+    let priv_c = check_priv.clone();
+    btn_create.connect_clicked(move |_| {
+        let title = t_ent.text().trim().to_string();
+        if !title.is_empty() {
+            let payload = CreatePlaylistPayload {
+                title,
+                description: None,
+                sharing: if priv_c.is_active() {
+                    "private".to_string()
+                } else {
+                    "public".to_string()
+                },
+                tracks: vec![track_id],
+            };
+            on_create_and_add(payload);
+            d_create.close();
+        }
+    });
+
+    new_row.append(&title_entry);
+    new_row.append(&check_priv);
+    new_row.append(&btn_create);
+    vbox.append(&new_row);
 
     dialog.set_child(Some(&vbox));
     dialog.present();

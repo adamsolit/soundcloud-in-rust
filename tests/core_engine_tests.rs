@@ -148,7 +148,7 @@ fn test_playback_queue_shuffle_plays_exact_requested_track_and_retains_all_track
 
 #[test]
 fn test_database_caching_and_history() {
-    let db = Database::new().expect("Failed to initialize SQLite test DB");
+    let db = Database::new_in_memory().expect("Failed to initialize SQLite test DB");
     let track = create_dummy_track(999, "Test Underground Ambient");
 
     // Cache track
@@ -278,6 +278,7 @@ fn test_playlist_cover_resolution() {
         artwork_url: Some("https://i1.sndcdn.com/artworks-playlist.jpg".to_string()),
         permalink_url: None,
         is_public: Some(true),
+        user_id: Some(777),
         user: None,
         tracks: vec![],
         created_at: None,
@@ -285,6 +286,7 @@ fn test_playlist_cover_resolution() {
         likes_count: Some(5),
     };
 
+    assert_eq!(pl.owner_id(), Some(777));
     assert_eq!(pl.cover_url(), Some("https://i1.sndcdn.com/artworks-playlist.jpg".to_string()));
 
     // Fallback to first track's cover if playlist artwork is None
@@ -381,7 +383,7 @@ fn test_conversation_other_user_resolution() {
 
 #[test]
 fn test_bookmarks_crud() {
-    let db = Database::new().expect("Failed to initialize database");
+    let db = Database::new_in_memory().expect("Failed to initialize database");
     let track_id = 99901;
 
     let bm_id = db.add_bookmark(track_id, 45000, "Drop at 0:45").expect("Failed to add bookmark");
@@ -407,7 +409,7 @@ fn test_bookmarks_crud() {
 
 #[test]
 fn test_stashed_tracks_crud() {
-    let db = Database::new().expect("Failed to initialize database");
+    let db = Database::new_in_memory().expect("Failed to initialize database");
     let track = create_dummy_track(88801, "Stashed Local Audio");
 
     let tmp_file = std::env::temp_dir().join("cloudpulse_test_88801.m4a");
@@ -503,6 +505,81 @@ fn test_mpv_ipc_smoke() {
 
     driver.terminate();
     let _ = std::fs::remove_file(&wav_path);
+}
+
+#[test]
+fn test_two_way_sync_db_preserves_likes_and_caches_playlists() {
+    use cloudpulse::models::playlist::Playlist;
+
+    let db = Database::new_in_memory().expect("In-memory DB");
+    let t1 = create_dummy_track(1001, "Liked First");
+    let t2 = create_dummy_track(1002, "Liked Second");
+    let t3 = create_dummy_track(1003, "Newly Liked On Mobile");
+
+    // 1. Sync authoritative likes [t1, t2]
+    db.sync_liked_tracks(&[t1.clone(), t2.clone()]).expect("Initial sync_liked_tracks");
+    let liked = db.get_liked_tracks().expect("Get liked");
+    assert_eq!(liked.len(), 2);
+    assert_eq!(liked[0].id, 1001);
+    assert_eq!(liked[1].id, 1002);
+    assert_eq!(liked[0].user_favorite, Some(true));
+    assert!(db.is_track_liked(1001));
+    assert!(db.get_liked_track_ids().contains(&1002));
+
+    // 2. Playing a liked track calls cache_track(&t1, false) — must NOT wipe is_liked = 1!
+    db.cache_track(&t1, false).expect("Cache played track");
+    assert!(db.is_track_liked(1001), "Playing a liked track must preserve is_liked=1");
+
+    // 3. Remote sync where t2 was unliked on phone and t3 was newly liked on phone
+    db.sync_liked_tracks(&[t3.clone(), t1.clone()]).expect("Second sync_liked_tracks");
+    let synced = db.get_liked_tracks().expect("Get synced likes");
+    assert_eq!(synced.len(), 2);
+    assert_eq!(synced[0].id, 1003);
+    assert_eq!(synced[1].id, 1001);
+    assert!(!db.is_track_liked(1002), "Unliked remote track must be removed from local likes");
+
+    // 4. Playlist cache round-trip & clear
+    let pl1 = Playlist {
+        id: 5001,
+        title: "Playlist Alpha".to_string(),
+        description: Some("First".to_string()),
+        duration: Some(360_000),
+        track_count: Some(2),
+        artwork_url: None,
+        permalink_url: None,
+        is_public: Some(false),
+        user_id: Some(99),
+        user: None,
+        tracks: vec![t1.clone()],
+        created_at: None,
+        release_date: None,
+        likes_count: Some(0),
+    };
+    let pl2 = Playlist {
+        id: 5002,
+        title: "Playlist Beta".to_string(),
+        description: None,
+        duration: Some(180_000),
+        track_count: Some(1),
+        artwork_url: None,
+        permalink_url: None,
+        is_public: Some(true),
+        user_id: Some(88),
+        user: None,
+        tracks: vec![],
+        created_at: None,
+        release_date: None,
+        likes_count: Some(10),
+    };
+
+    db.cache_playlists(&[pl1, pl2]).expect("Cache playlists");
+    let cached = db.get_cached_playlists().expect("Get cached playlists");
+    assert_eq!(cached.len(), 2);
+    assert_eq!(cached[0].id, 5001);
+    assert_eq!(cached[1].id, 5002);
+
+    db.clear_cached_playlists().expect("Clear playlists");
+    assert!(db.get_cached_playlists().unwrap().is_empty());
 }
 
 fn create_dummy_track(id: u64, title: &str) -> Track {

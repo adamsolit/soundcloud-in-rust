@@ -23,7 +23,9 @@ pub struct SearchView {
     on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>>,
     on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     on_select_user: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
+    on_select_playlist: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
     on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
+    on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>>,
     current_tracks: Rc<RefCell<Vec<Track>>>,
@@ -179,7 +181,9 @@ impl SearchView {
         let on_like_track = Rc::new(RefCell::new(None));
         let on_select_track = Rc::new(RefCell::new(None));
         let on_select_user = Rc::new(RefCell::new(None));
+        let on_select_playlist = Rc::new(RefCell::new(None));
         let on_queue_track = Rc::new(RefCell::new(None));
+        let on_add_to_playlist = Rc::new(RefCell::new(None));
         let on_stash_track = Rc::new(RefCell::new(None));
         let is_stashed_fn = Rc::new(RefCell::new(None));
         let current_tracks = Rc::new(RefCell::new(Vec::new()));
@@ -199,7 +203,9 @@ impl SearchView {
             on_like_track,
             on_select_track,
             on_select_user,
+            on_select_playlist,
             on_queue_track,
+            on_add_to_playlist,
             on_stash_track,
             is_stashed_fn,
             current_tracks,
@@ -418,6 +424,7 @@ impl SearchView {
         let queue_cb_ctx = Rc::clone(&self.on_play_queue);
         let cur_tracks_ctx = Rc::clone(&self.current_tracks);
         let q_up_next_ctx = Rc::clone(&self.on_queue_track);
+        let add_pl_ctx = Rc::clone(&self.on_add_to_playlist);
         let detail_cb_ctx = Rc::clone(&self.on_select_track);
         let artist_cb_ctx = Rc::clone(&self.on_select_user);
         let like_cb_ctx = Rc::clone(&self.on_like_track);
@@ -435,6 +442,11 @@ impl SearchView {
             })),
             on_add_to_queue: Some(Rc::new(move |t| {
                 if let Some(ref cb) = *q_up_next_ctx.borrow() {
+                    cb(t);
+                }
+            })),
+            on_add_to_playlist: Some(Rc::new(move |t| {
+                if let Some(ref cb) = *add_pl_ctx.borrow() {
                     cb(t);
                 }
             })),
@@ -517,6 +529,18 @@ impl SearchView {
 
         row.append(&icon);
         row.append(&info_box);
+
+        let click_g = gtk::GestureClick::new();
+        let pl_id = playlist.id;
+        let select_pl_cb = Rc::clone(&self.on_select_playlist);
+        click_g.connect_pressed(move |_g, _n, _x, _y| {
+            if let Some(ref cb) = *select_pl_cb.borrow() {
+                cb(pl_id);
+            }
+        });
+        row.add_controller(click_g);
+        row.set_tooltip_text(Some("Click to open playlist"));
+
         row
     }
 
@@ -621,5 +645,13 @@ impl SearchView {
 
     pub fn connect_queue_track<F: Fn(Track) + 'static>(&self, f: F) {
         *self.on_queue_track.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_add_to_playlist<F: Fn(Track) + 'static>(&self, f: F) {
+        *self.on_add_to_playlist.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_select_playlist<F: Fn(u64) + 'static>(&self, f: F) {
+        *self.on_select_playlist.borrow_mut() = Some(Box::new(f));
     }
 }

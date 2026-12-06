@@ -19,17 +19,21 @@ pub struct LibraryView {
     container: gtk::Box,
     stack: gtk::Stack,
     tracks_flow: gtk::Box,
+    sync_spinner: gtk::Spinner,
     pub playlist_view: Rc<PlaylistView>,
     tab_likes_btn: gtk::Button,
     tab_playlists_btn: gtk::Button,
     tab_history_btn: gtk::Button,
     tab_stash_btn: gtk::Button,
     current_tab: Rc<RefCell<LibraryTab>>,
+    is_authenticated: Rc<std::cell::Cell<bool>>,
     on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>>,
     on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>>,
     on_tab_change: Rc<RefCell<Option<Box<dyn Fn(LibraryTab)>>>>,
+    on_refresh: Rc<RefCell<Option<Box<dyn Fn(LibraryTab)>>>>,
     on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
+    on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     on_artist_click: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
     on_remove_stash: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
@@ -64,7 +68,22 @@ impl LibraryView {
             .halign(gtk::Align::Start)
             .build();
 
+        let sync_spinner = gtk::Spinner::builder()
+            .spinning(false)
+            .halign(gtk::Align::Start)
+            .hexpand(true)
+            .build();
+
+        let btn_refresh = gtk::Button::builder()
+            .icon_name("view-refresh-symbolic")
+            .css_classes(["btn-transport"])
+            .tooltip_text("Sync Likes & Playlists with SoundCloud")
+            .valign(gtk::Align::Center)
+            .build();
+
         header_row.append(&title);
+        header_row.append(&sync_spinner);
+        header_row.append(&btn_refresh);
         container.append(&header_row);
 
         // Tab buttons: Liked Tracks | Playlists | Listening History
@@ -134,17 +153,29 @@ impl LibraryView {
         container.append(&stack);
 
         let current_tab = Rc::new(RefCell::new(LibraryTab::Likes));
+        let is_authenticated = Rc::new(std::cell::Cell::new(false));
         let on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
         let on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>> = Rc::new(RefCell::new(None));
         let on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>> = Rc::new(RefCell::new(None));
         let on_tab_change: Rc<RefCell<Option<Box<dyn Fn(LibraryTab)>>>> = Rc::new(RefCell::new(None));
+        let on_refresh: Rc<RefCell<Option<Box<dyn Fn(LibraryTab)>>>> = Rc::new(RefCell::new(None));
         let on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
+        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
         let on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
         let on_artist_click: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
         let on_remove_stash: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
         let on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
         let is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>> = Rc::new(RefCell::new(None));
         let current_tracks = Rc::new(RefCell::new(Vec::new()));
+
+        let refresh_tab_c = Rc::clone(&current_tab);
+        let refresh_cb_c = Rc::clone(&on_refresh);
+        btn_refresh.connect_clicked(move |_| {
+            let tab = *refresh_tab_c.borrow();
+            if let Some(ref cb) = *refresh_cb_c.borrow() {
+                cb(tab);
+            }
+        });
 
         // Connect tab switching
         let stack_likes = stack.clone();
@@ -231,17 +262,21 @@ impl LibraryView {
             container,
             stack,
             tracks_flow,
+            sync_spinner,
             playlist_view,
             tab_likes_btn,
             tab_playlists_btn,
             tab_history_btn,
             tab_stash_btn,
             current_tab,
+            is_authenticated,
             on_play_track,
             on_play_queue,
             on_like_track,
             on_tab_change,
+            on_refresh,
             on_queue_track,
+            on_add_to_playlist,
             on_select_track,
             on_artist_click,
             on_remove_stash,
@@ -255,6 +290,28 @@ impl LibraryView {
         &self.container
     }
 
+    pub fn current_tab(&self) -> LibraryTab {
+        *self.current_tab.borrow()
+    }
+
+    pub fn set_loading(&self, loading: bool) {
+        self.sync_spinner.set_spinning(loading);
+    }
+
+    pub fn set_authenticated(&self, authenticated: bool) {
+        self.is_authenticated.set(authenticated);
+        self.playlist_view.set_authenticated(authenticated);
+    }
+
+    pub fn show_playlists_tab(&self) {
+        self.tab_playlists_btn.add_css_class("active");
+        self.tab_likes_btn.remove_css_class("active");
+        self.tab_history_btn.remove_css_class("active");
+        self.tab_stash_btn.remove_css_class("active");
+        self.stack.set_visible_child_name("playlists");
+        *self.current_tab.borrow_mut() = LibraryTab::Playlists;
+    }
+
     pub fn set_tracks(&self, tracks: Vec<Track>) {
         while let Some(child) = self.tracks_flow.first_child() {
             self.tracks_flow.remove(&child);
@@ -265,7 +322,13 @@ impl LibraryView {
         if tracks.is_empty() {
             let tab = *self.current_tab.borrow();
             let msg = match tab {
-                LibraryTab::Likes => "No liked tracks found. Click the star icon on any track to add it here.",
+                LibraryTab::Likes => {
+                    if self.is_authenticated.get() {
+                        "No liked tracks found. Click the star icon on any track to add it here."
+                    } else {
+                        "Sign in via Settings to sync your SoundCloud liked tracks."
+                    }
+                }
                 LibraryTab::History => "No playback history recorded yet.",
                 LibraryTab::Stash => "No offline stashed tracks yet. Click the download icon on any track to stash it for offline playback.",
                 LibraryTab::Playlists => "",
@@ -445,6 +508,7 @@ impl LibraryView {
         let queue_cb_ctx = Rc::clone(&self.on_play_queue);
         let cur_tracks_ctx = Rc::clone(&self.current_tracks);
         let q_up_next_ctx = Rc::clone(&self.on_queue_track);
+        let add_pl_ctx = Rc::clone(&self.on_add_to_playlist);
         let like_cb_ctx = Rc::clone(&self.on_like_track);
         let detail_cb_ctx = Rc::clone(&self.on_select_track);
         let artist_cb_ctx = Rc::clone(&self.on_artist_click);
@@ -462,6 +526,11 @@ impl LibraryView {
             })),
             on_add_to_queue: Some(Rc::new(move |t| {
                 if let Some(ref cb) = *q_up_next_ctx.borrow() {
+                    cb(t);
+                }
+            })),
+            on_add_to_playlist: Some(Rc::new(move |t| {
+                if let Some(ref cb) = *add_pl_ctx.borrow() {
                     cb(t);
                 }
             })),
@@ -536,6 +605,14 @@ impl LibraryView {
 
     pub fn set_stash_checker<F: Fn(u64) -> bool + 'static>(&self, f: F) {
         *self.is_stashed_fn.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_refresh<F: Fn(LibraryTab) + 'static>(&self, f: F) {
+        *self.on_refresh.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_add_to_playlist<F: Fn(Track) + 'static>(&self, f: F) {
+        *self.on_add_to_playlist.borrow_mut() = Some(Box::new(f));
     }
 
     pub fn set_stashed_tracks(&self, items: Vec<(Track, String, u64)>) {
@@ -723,6 +800,7 @@ impl LibraryView {
         let queue_cb_ctx = Rc::clone(&self.on_play_queue);
         let cur_tracks_ctx = Rc::clone(&self.current_tracks);
         let q_up_next_ctx = Rc::clone(&self.on_queue_track);
+        let add_pl_ctx = Rc::clone(&self.on_add_to_playlist);
         let like_cb_ctx = Rc::clone(&self.on_like_track);
         let detail_cb_ctx = Rc::clone(&self.on_select_track);
         let artist_cb_ctx = Rc::clone(&self.on_artist_click);
@@ -740,6 +818,11 @@ impl LibraryView {
             })),
             on_add_to_queue: Some(Rc::new(move |t| {
                 if let Some(ref cb) = *q_up_next_ctx.borrow() {
+                    cb(t);
+                }
+            })),
+            on_add_to_playlist: Some(Rc::new(move |t| {
+                if let Some(ref cb) = *add_pl_ctx.borrow() {
                     cb(t);
                 }
             })),

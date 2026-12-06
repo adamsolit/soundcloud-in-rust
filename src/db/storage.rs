@@ -34,6 +34,15 @@ impl Database {
         Ok(db)
     }
 
+    pub fn new_in_memory() -> Result<Self> {
+        let conn = Connection::open_in_memory().context("Opening in-memory SQLite database")?;
+        let db = Self {
+            conn: Arc::new(Mutex::new(conn)),
+        };
+        db.init_schema()?;
+        Ok(db)
+    }
+
     fn init_schema(&self) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute_batch(
@@ -116,7 +125,7 @@ impl Database {
                 artwork_url = excluded.artwork_url,
                 waveform_url = excluded.waveform_url,
                 permalink_url = excluded.permalink_url,
-                is_liked = excluded.is_liked,
+                is_liked = CASE WHEN excluded.is_liked = 1 THEN 1 ELSE cached_tracks.is_liked END,
                 json_payload = excluded.json_payload,
                 cached_at = CURRENT_TIMESTAMP
             "#,
@@ -139,7 +148,7 @@ impl Database {
     pub fn get_liked_tracks(&self) -> Result<Vec<Track>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT json_payload FROM cached_tracks WHERE is_liked = 1 ORDER BY cached_at DESC LIMIT 100",
+            "SELECT json_payload FROM cached_tracks WHERE is_liked = 1 ORDER BY cached_at DESC LIMIT 250",
         )?;
         let rows = stmt.query_map([], |row| {
             let json_str: String = row.get(0)?;
@@ -149,11 +158,94 @@ impl Database {
         let mut tracks = Vec::new();
         for row in rows {
             let json_str = row?;
-            if let Ok(track) = serde_json::from_str::<Track>(&json_str) {
+            if let Ok(mut track) = serde_json::from_str::<Track>(&json_str) {
+                track.user_favorite = Some(true);
                 tracks.push(track);
             }
         }
         Ok(tracks)
+    }
+
+    /// Replaces the local liked-track set with SoundCloud's authoritative list (newest-first).
+    pub fn sync_liked_tracks(&self, tracks: &[Track]) -> Result<()> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute("UPDATE cached_tracks SET is_liked = 0 WHERE is_liked = 1", [])?;
+
+        // Assign monotonic descending timestamps so `ORDER BY cached_at DESC` preserves SoundCloud order
+        let base_secs = chrono::Utc::now().timestamp();
+        let total = tracks.len() as i64;
+        for (idx, track) in tracks.iter().enumerate() {
+            let mut t = track.clone();
+            t.user_favorite = Some(true);
+            let payload = serde_json::to_string(&t)?;
+            let ts = chrono::DateTime::from_timestamp(base_secs - idx as i64, 0)
+                .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
+                .unwrap_or_else(|| format!("{:012}", total - idx as i64));
+            tx.execute(
+                r#"
+                INSERT INTO cached_tracks (id, title, artist, duration, artwork_url, waveform_url, permalink_url, is_liked, json_payload, cached_at)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9)
+                ON CONFLICT(id) DO UPDATE SET
+                    title = excluded.title,
+                    artist = excluded.artist,
+                    duration = excluded.duration,
+                    artwork_url = excluded.artwork_url,
+                    waveform_url = excluded.waveform_url,
+                    permalink_url = excluded.permalink_url,
+                    is_liked = 1,
+                    json_payload = excluded.json_payload,
+                    cached_at = excluded.cached_at
+                "#,
+                params![
+                    t.id as i64,
+                    t.title,
+                    t.artist_name(),
+                    t.duration as i64,
+                    t.artwork_url,
+                    t.waveform_url,
+                    t.permalink_url,
+                    payload,
+                    ts
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn cache_playlists(&self, playlists: &[crate::models::playlist::Playlist]) -> Result<()> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM offline_playlists", [])?;
+        let base_secs = chrono::Utc::now().timestamp();
+        for (idx, pl) in playlists.iter().enumerate() {
+            let json = serde_json::to_string(pl)?;
+            let ts = chrono::DateTime::from_timestamp(base_secs - idx as i64, 0)
+                .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
+                .unwrap_or_default();
+            tx.execute(
+                "INSERT OR REPLACE INTO offline_playlists (id, title, description, tracks_json, synced_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![pl.id as i64, pl.title, pl.description, json, ts],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn get_cached_playlists(&self) -> Result<Vec<crate::models::playlist::Playlist>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare("SELECT tracks_json FROM offline_playlists ORDER BY synced_at DESC")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        let mut playlists = Vec::new();
+        for row in rows {
+            if let Ok(json_str) = row {
+                if let Ok(pl) = serde_json::from_str::<crate::models::playlist::Playlist>(&json_str) {
+                    playlists.push(pl);
+                }
+            }
+        }
+        Ok(playlists)
     }
 
     pub fn set_track_liked(&self, track_id: u64, liked: bool) -> Result<()> {
@@ -174,6 +266,27 @@ impl Database {
         )
         .map(|v| v == 1)
         .unwrap_or(false)
+    }
+
+    pub fn get_liked_track_ids(&self) -> std::collections::HashSet<u64> {
+        let conn = self.conn.lock().unwrap();
+        let mut ids = std::collections::HashSet::new();
+        if let Ok(mut stmt) = conn.prepare("SELECT id FROM cached_tracks WHERE is_liked = 1") {
+            if let Ok(rows) = stmt.query_map([], |row| row.get::<_, i64>(0)) {
+                for id in rows.flatten() {
+                    if id >= 0 {
+                        ids.insert(id as u64);
+                    }
+                }
+            }
+        }
+        ids
+    }
+
+    pub fn clear_cached_playlists(&self) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM offline_playlists", [])?;
+        Ok(())
     }
 
     pub fn record_playback(&self, track_id: u64) -> Result<()> {

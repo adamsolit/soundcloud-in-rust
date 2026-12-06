@@ -18,6 +18,8 @@ pub struct Playlist {
     pub permalink_url: Option<String>,
     #[serde(default)]
     pub is_public: Option<bool>,
+    #[serde(default)]
+    pub user_id: Option<u64>,
     pub user: Option<UserProfile>,
     #[serde(default)]
     pub tracks: Vec<Track>,
@@ -67,6 +69,10 @@ impl Playlist {
             .as_ref()
             .map(|u| u.username.as_str())
             .unwrap_or("SoundCloud Creator")
+    }
+
+    pub fn owner_id(&self) -> Option<u64> {
+        self.user.as_ref().map(|u| u.id).or(self.user_id)
     }
 }
 

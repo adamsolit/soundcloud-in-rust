@@ -12,15 +12,20 @@ pub struct StreamView {
     tracks_flow: gtk::Box,
     genre_box: gtk::Box,
     loading_spinner: gtk::Spinner,
+    auth_banner: gtk::Box,
+    is_authenticated: Rc<std::cell::Cell<bool>>,
     on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>>,
     on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>>,
     on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     on_genre_change: Rc<RefCell<Option<Box<dyn Fn(String)>>>>,
     on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
+    on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     on_artist_click: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
     on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>>,
+    on_refresh: Rc<RefCell<Option<Box<dyn Fn(String)>>>>,
+    on_open_settings: Rc<RefCell<Option<Box<dyn Fn()>>>>,
     current_genre: Rc<RefCell<String>>,
     current_tracks: Rc<RefCell<Vec<Track>>>,
 }
@@ -54,10 +59,19 @@ impl StreamView {
         let loading_spinner = gtk::Spinner::builder()
             .spinning(false)
             .halign(gtk::Align::Start)
+            .hexpand(true)
+            .build();
+
+        let btn_refresh = gtk::Button::builder()
+            .icon_name("view-refresh-symbolic")
+            .css_classes(["btn-transport"])
+            .tooltip_text("Refresh Stream")
+            .valign(gtk::Align::Center)
             .build();
 
         header_row.append(&title);
         header_row.append(&loading_spinner);
+        header_row.append(&btn_refresh);
         container.append(&header_row);
 
         // Genre pills bar
@@ -77,6 +91,33 @@ impl StreamView {
         genre_scroller.set_child(Some(&genre_box));
         container.append(&genre_scroller);
 
+        // Guest-mode banner shown on Personal Stream / Mixed For You when not signed in
+        let auth_banner = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(12)
+            .margin_end(14)
+            .css_classes(["account-card"])
+            .visible(false)
+            .build();
+
+        let banner_lbl = gtk::Label::builder()
+            .label("Guest mode: sign in via Settings to load your personalized SoundCloud stream, likes, and playlists.")
+            .css_classes(["track-card-artist"])
+            .xalign(0.0)
+            .hexpand(true)
+            .wrap(true)
+            .build();
+
+        let btn_banner_settings = gtk::Button::builder()
+            .label("Open Settings")
+            .css_classes(["filter-chip", "active"])
+            .valign(gtk::Align::Center)
+            .build();
+
+        auth_banner.append(&banner_lbl);
+        auth_banner.append(&btn_banner_settings);
+        container.append(&auth_banner);
+
         // Tracks listing area inside a scrolled window
         let scrolled = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -95,32 +136,57 @@ impl StreamView {
         scrolled.set_child(Some(&tracks_flow));
         container.append(&scrolled);
 
+        let is_authenticated = Rc::new(std::cell::Cell::new(false));
         let on_play_track = Rc::new(RefCell::new(None));
         let on_play_queue = Rc::new(RefCell::new(None));
         let on_like_track = Rc::new(RefCell::new(None));
         let on_select_track = Rc::new(RefCell::new(None));
         let on_genre_change = Rc::new(RefCell::new(None));
         let on_queue_track = Rc::new(RefCell::new(None));
+        let on_add_to_playlist = Rc::new(RefCell::new(None));
         let on_artist_click = Rc::new(RefCell::new(None));
         let on_stash_track = Rc::new(RefCell::new(None));
         let is_stashed_fn = Rc::new(RefCell::new(None));
+        let on_refresh: Rc<RefCell<Option<Box<dyn Fn(String)>>>> = Rc::new(RefCell::new(None));
+        let on_open_settings: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
         let current_genre = Rc::new(RefCell::new("my_stream".to_string()));
         let current_tracks = Rc::new(RefCell::new(Vec::new()));
+
+        let refresh_cb = Rc::clone(&on_refresh);
+        let cur_g_ref = Rc::clone(&current_genre);
+        btn_refresh.connect_clicked(move |_| {
+            let g = cur_g_ref.borrow().clone();
+            if let Some(ref cb) = *refresh_cb.borrow() {
+                cb(g);
+            }
+        });
+
+        let open_set_cb = Rc::clone(&on_open_settings);
+        btn_banner_settings.connect_clicked(move |_| {
+            if let Some(ref cb) = *open_set_cb.borrow() {
+                cb();
+            }
+        });
 
         let view = Self {
             container,
             tracks_flow,
             genre_box,
             loading_spinner,
+            auth_banner,
+            is_authenticated,
             on_play_track,
             on_play_queue,
             on_like_track,
             on_select_track,
             on_genre_change,
             on_queue_track,
+            on_add_to_playlist,
             on_artist_click,
             on_stash_track,
             is_stashed_fn,
+            on_refresh,
+            on_open_settings,
             current_genre,
             current_tracks,
         };
@@ -163,6 +229,8 @@ impl StreamView {
             let current_g = Rc::clone(&self.current_genre);
             let chip_clone = chip.clone();
             let genre_box_clone = self.genre_box.clone();
+            let banner_clone = self.auth_banner.clone();
+            let auth_clone = Rc::clone(&self.is_authenticated);
 
             chip.connect_clicked(move |_| {
                 let mut child = genre_box_clone.first_child();
@@ -172,6 +240,9 @@ impl StreamView {
                 }
                 chip_clone.add_css_class("active");
                 *current_g.borrow_mut() = key_str.clone();
+                let show_guest = !auth_clone.get()
+                    && (key_str == "my_stream" || key_str == "mixed_for_you");
+                banner_clone.set_visible(show_guest);
 
                 if let Some(ref cb) = *genre_cb.borrow() {
                     cb(key_str.clone());
@@ -180,6 +251,17 @@ impl StreamView {
 
             self.genre_box.append(&chip);
         }
+    }
+
+    pub fn set_authenticated(&self, authenticated: bool) {
+        self.is_authenticated.set(authenticated);
+        let cur = self.current_genre.borrow().clone();
+        let show_guest = !authenticated && (cur == "my_stream" || cur == "mixed_for_you");
+        self.auth_banner.set_visible(show_guest);
+    }
+
+    pub fn current_genre(&self) -> String {
+        self.current_genre.borrow().clone()
     }
 
     pub fn set_loading(&self, loading: bool) {
@@ -416,6 +498,7 @@ impl StreamView {
         let queue_cb_ctx = Rc::clone(&self.on_play_queue);
         let cur_tracks_ctx = Rc::clone(&self.current_tracks);
         let q_up_next_ctx = Rc::clone(&self.on_queue_track);
+        let add_pl_ctx = Rc::clone(&self.on_add_to_playlist);
         let detail_cb_ctx = Rc::clone(&self.on_select_track);
         let artist_cb_ctx = Rc::clone(&self.on_artist_click);
         let like_cb_ctx = Rc::clone(&self.on_like_track);
@@ -433,6 +516,11 @@ impl StreamView {
             })),
             on_add_to_queue: Some(Rc::new(move |t| {
                 if let Some(ref cb) = *q_up_next_ctx.borrow() {
+                    cb(t);
+                }
+            })),
+            on_add_to_playlist: Some(Rc::new(move |t| {
+                if let Some(ref cb) = *add_pl_ctx.borrow() {
                     cb(t);
                 }
             })),
@@ -503,6 +591,18 @@ impl StreamView {
 
     pub fn connect_genre_change<F: Fn(String) + 'static>(&self, f: F) {
         *self.on_genre_change.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_add_to_playlist<F: Fn(Track) + 'static>(&self, f: F) {
+        *self.on_add_to_playlist.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_refresh<F: Fn(String) + 'static>(&self, f: F) {
+        *self.on_refresh.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_open_settings<F: Fn() + 'static>(&self, f: F) {
+        *self.on_open_settings.borrow_mut() = Some(Box::new(f));
     }
 }
 

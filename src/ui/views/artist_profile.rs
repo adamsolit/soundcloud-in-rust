@@ -33,6 +33,7 @@ pub struct ArtistProfileView {
     on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     on_toggle_follow: Rc<RefCell<Option<Box<dyn Fn(u64, bool)>>>>,
     on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
+    on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>>,
     on_back: Rc<RefCell<Option<Box<dyn Fn()>>>>,
@@ -222,6 +223,7 @@ impl ArtistProfileView {
         let on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
         let on_toggle_follow: Rc<RefCell<Option<Box<dyn Fn(u64, bool)>>>> = Rc::new(RefCell::new(None));
         let on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
+        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
         let on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
         let is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>> = Rc::new(RefCell::new(None));
         let on_back: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
@@ -298,6 +300,7 @@ impl ArtistProfileView {
             on_select_track,
             on_toggle_follow,
             on_queue_track,
+            on_add_to_playlist,
             on_stash_track,
             is_stashed_fn,
             on_back,
@@ -583,6 +586,7 @@ impl ArtistProfileView {
         let queue_cb_ctx = Rc::clone(&self.on_play_queue);
         let cur_tracks_ctx = Rc::clone(&self.current_tracks);
         let q_up_next_ctx = Rc::clone(&self.on_queue_track);
+        let add_pl_ctx = Rc::clone(&self.on_add_to_playlist);
         let detail_cb_ctx = Rc::clone(&self.on_select_track);
         let like_cb_ctx = Rc::clone(&self.on_like_track);
         let stash_cb_ctx = Rc::clone(&self.on_stash_track);
@@ -599,6 +603,11 @@ impl ArtistProfileView {
             })),
             on_add_to_queue: Some(Rc::new(move |t| {
                 if let Some(ref cb) = *q_up_next_ctx.borrow() {
+                    cb(t);
+                }
+            })),
+            on_add_to_playlist: Some(Rc::new(move |t| {
+                if let Some(ref cb) = *add_pl_ctx.borrow() {
                     cb(t);
                 }
             })),
@@ -669,5 +678,9 @@ impl ArtistProfileView {
 
     pub fn connect_back<F: Fn() + 'static>(&self, f: F) {
         *self.on_back.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_add_to_playlist<F: Fn(Track) + 'static>(&self, f: F) {
+        *self.on_add_to_playlist.borrow_mut() = Some(Box::new(f));
     }
 }

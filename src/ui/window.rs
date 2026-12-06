@@ -32,6 +32,7 @@ pub struct MainWindow {
     pub upload_view: Rc<UploadView>,
     pub track_detail_view: Rc<TrackDetailView>,
     pub settings_view: Rc<SettingsView>,
+    on_view_changed: Rc<std::cell::RefCell<Option<Box<dyn Fn(&str)>>>>,
 }
 
 impl MainWindow {
@@ -200,11 +201,14 @@ impl MainWindow {
         window.set_content(Some(&root_box));
 
         let previous_view = Rc::new(std::cell::RefCell::new("discover".to_string()));
+        let on_view_changed: Rc<std::cell::RefCell<Option<Box<dyn Fn(&str)>>>> =
+            Rc::new(std::cell::RefCell::new(None));
 
         // Connect sidebar navigation
         let stack_clone = view_stack.clone();
         let sidebar_clone = Rc::clone(&sidebar);
         let prev_view_clone = Rc::clone(&previous_view);
+        let view_cb_clone = Rc::clone(&on_view_changed);
         sidebar.connect_navigate(move |target| {
             let view_name = match target {
                 NavTarget::Discover => "discover",
@@ -217,6 +221,9 @@ impl MainWindow {
             *prev_view_clone.borrow_mut() = view_name.to_string();
             stack_clone.set_visible_child_name(view_name);
             sidebar_clone.set_active(target);
+            if let Some(ref cb) = *view_cb_clone.borrow() {
+                cb(view_name);
+            }
         });
 
         // Connect top-right profile button to open Account & Settings
@@ -265,6 +272,7 @@ impl MainWindow {
             upload_view,
             track_detail_view,
             settings_view,
+            on_view_changed,
         }
     }
 
@@ -333,6 +341,13 @@ impl MainWindow {
             }
         }
         self.view_stack.set_visible_child_name(name);
+        if let Some(ref cb) = *self.on_view_changed.borrow() {
+            cb(name);
+        }
+    }
+
+    pub fn connect_view_changed<F: Fn(&str) + 'static>(&self, f: F) {
+        *self.on_view_changed.borrow_mut() = Some(Box::new(f));
     }
 
     pub fn go_back(&self) {

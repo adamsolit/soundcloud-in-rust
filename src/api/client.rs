@@ -100,6 +100,11 @@ impl SoundCloudClient {
                         return Ok(stream);
                     }
                 }
+                if let Ok(mixed) = self.get_mixed_selections().await {
+                    if !mixed.is_empty() {
+                        return Ok(mixed);
+                    }
+                }
             }
         }
 
@@ -410,33 +415,53 @@ impl SoundCloudClient {
         Ok(comment)
     }
 
-    /// Toggles like status for a track
+    /// Toggles like status for a track using the official SoundCloud API v2 `track_likes` endpoint
     pub async fn toggle_like(&self, track_id: u64, is_liked: bool) -> Result<()> {
         let client_id = self.ensure_valid_client_id().await?;
-        let oauth_token = self.session.get_oauth_token().await;
+        let oauth_token = self
+            .session
+            .get_oauth_token()
+            .await
+            .context("Authentication required to sync track likes to SoundCloud")?;
 
-        let url = format!("{}/likes/tracks/{}?client_id={}", API_V2_BASE, track_id, client_id);
-        let mut req = if is_liked {
-            self.http.post(&url)
-        } else {
-            self.http.delete(&url)
+        let user_id = match *self.session.user_id.read().await {
+            Some(id) => id,
+            None => {
+                let me = self.get_current_user().await?;
+                me.id
+            }
         };
 
-        if let Some(token) = oauth_token {
-            req = req.header("Authorization", format!("OAuth {}", token));
+        let url = format!(
+            "{}/users/{}/track_likes/{}?client_id={}",
+            API_V2_BASE, user_id, track_id, client_id
+        );
+        let req = if is_liked {
+            self.http.put(&url)
+        } else {
+            self.http.delete(&url)
         }
+        .header("Authorization", format!("OAuth {}", oauth_token));
 
-        let resp = req.send().await.context("Toggling like status")?;
+        let resp = req.send().await.context("Toggling track like status")?;
         if !resp.status().is_success() {
-            debug!("SoundCloud remote like endpoint returned {}, updated locally", resp.status());
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            warn!("SoundCloud remote track_likes returned {}: {}", status, body);
+            bail!("SoundCloud track_likes failed with HTTP {}", status);
         }
+        info!("Synced track {} like status={} to SoundCloud", track_id, is_liked);
         Ok(())
     }
 
     /// Toggles like/save status for a playlist
     pub async fn toggle_like_playlist(&self, playlist_id: u64, is_liked: bool) -> Result<()> {
         let client_id = self.ensure_valid_client_id().await?;
-        let oauth_token = self.session.get_oauth_token().await;
+        let oauth_token = self
+            .session
+            .get_oauth_token()
+            .await
+            .context("Authentication required to sync playlist likes")?;
 
         let user_id = match *self.session.user_id.read().await {
             Some(id) => id,
@@ -450,44 +475,144 @@ impl SoundCloudClient {
             "{}/users/{}/playlist_likes/{}?client_id={}",
             API_V2_BASE, user_id, playlist_id, client_id
         );
-        let mut req = if is_liked {
+        let req = if is_liked {
             self.http.put(&url)
         } else {
             self.http.delete(&url)
-        };
-
-        if let Some(token) = oauth_token {
-            req = req.header("Authorization", format!("OAuth {}", token));
         }
+        .header("Authorization", format!("OAuth {}", oauth_token));
 
         let resp = req.send().await.context("Toggling playlist like status")?;
         if !resp.status().is_success() {
-            warn!("SoundCloud remote playlist like endpoint returned {}: {}", resp.status(), resp.text().await.unwrap_or_default());
-        } else {
-            info!("Successfully updated playlist {} like status to {}", playlist_id, is_liked);
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            warn!("SoundCloud remote playlist like endpoint returned {}: {}", status, body);
+            bail!("Failed to update playlist like status: HTTP {}", status);
         }
+        info!("Successfully updated playlist {} like status to {}", playlist_id, is_liked);
         Ok(())
     }
 
-    /// Creates a new playlist
+    /// Deletes a playlist owned by the authenticated user
+    pub async fn delete_playlist(&self, playlist_id: u64) -> Result<()> {
+        let client_id = self.ensure_valid_client_id().await?;
+        let oauth_token = self
+            .session
+            .get_oauth_token()
+            .await
+            .context("Authentication required to delete playlist")?;
+
+        let url = format!("{}/playlists/{}?client_id={}", API_V2_BASE, playlist_id, client_id);
+        let resp = self
+            .http
+            .delete(&url)
+            .header("Authorization", format!("OAuth {}", oauth_token))
+            .send()
+            .await
+            .context("Deleting playlist")?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            warn!("Failed to delete playlist {}: HTTP {} ({})", playlist_id, status, body);
+            bail!("Failed to delete playlist: HTTP {}", status);
+        }
+        info!("Deleted playlist {} on SoundCloud", playlist_id);
+        Ok(())
+    }
+
+    /// Creates a new playlist on SoundCloud (using API v2 wrapped `{"playlist": ...}` payload)
     pub async fn create_playlist(&self, payload: CreatePlaylistPayload) -> Result<Playlist> {
         let client_id = self.ensure_valid_client_id().await?;
-        let oauth_token = self.session.get_oauth_token().await;
+        let oauth_token = self
+            .session
+            .get_oauth_token()
+            .await
+            .context("Authentication required to create playlist")?;
 
         let url = format!("{}/playlists?client_id={}", API_V2_BASE, client_id);
-        let mut req = self.http.post(&url).json(&payload);
+        let wrapped = serde_json::json!({
+            "playlist": {
+                "title": payload.title,
+                "description": payload.description.unwrap_or_default(),
+                "sharing": payload.sharing,
+                "tracks": payload.tracks,
+            }
+        });
 
-        if let Some(token) = oauth_token {
-            req = req.header("Authorization", format!("OAuth {}", token));
-        }
+        let resp = self
+            .http
+            .post(&url)
+            .header("Authorization", format!("OAuth {}", oauth_token))
+            .json(&wrapped)
+            .send()
+            .await
+            .context("Creating playlist")?;
 
-        let resp = req.send().await.context("Creating playlist")?;
         if !resp.status().is_success() {
-            bail!("Failed to create playlist, HTTP status: {}", resp.status());
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            warn!("Failed to create playlist on SoundCloud: HTTP {} ({})", status, body);
+            bail!("Failed to create playlist, HTTP status: {}", status);
         }
 
-        let playlist = resp.json::<Playlist>().await?;
+        let playlist = resp.json::<Playlist>().await.context("Parsing created playlist JSON")?;
+        info!("Created playlist '{}' (ID: {}) on SoundCloud", playlist.title, playlist.id);
         Ok(playlist)
+    }
+
+    /// Replaces the track ID list of an owned playlist on SoundCloud (`PUT /playlists/{id}`)
+    pub async fn update_playlist_tracks(&self, playlist_id: u64, track_ids: Vec<u64>) -> Result<Playlist> {
+        let client_id = self.ensure_valid_client_id().await?;
+        let oauth_token = self
+            .session
+            .get_oauth_token()
+            .await
+            .context("Authentication required to edit playlist tracks")?;
+
+        let url = format!("{}/playlists/{}?client_id={}", API_V2_BASE, playlist_id, client_id);
+        let body = serde_json::json!({
+            "playlist": {
+                "tracks": track_ids,
+            }
+        });
+
+        let resp = self
+            .http
+            .put(&url)
+            .header("Authorization", format!("OAuth {}", oauth_token))
+            .json(&body)
+            .send()
+            .await
+            .context("Updating playlist tracks")?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let err_body = resp.text().await.unwrap_or_default();
+            warn!("Failed to update playlist {} tracks: HTTP {} ({})", playlist_id, status, err_body);
+            bail!("Failed to update playlist tracks: HTTP {}", status);
+        }
+
+        let updated = resp.json::<Playlist>().await.context("Parsing updated playlist JSON")?;
+        info!("Synced playlist {} ({} tracks) to SoundCloud", playlist_id, updated.tracks.len());
+        Ok(updated)
+    }
+
+    /// Appends a track to an owned playlist on SoundCloud (preserving all existing tracks)
+    pub async fn add_track_to_playlist(&self, playlist_id: u64, track_id: u64) -> Result<Playlist> {
+        let current = self.get_playlist_details(playlist_id).await?;
+        let mut ids: Vec<u64> = current.tracks.iter().map(|t| t.id).collect();
+        if !ids.contains(&track_id) {
+            ids.push(track_id);
+        }
+        self.update_playlist_tracks(playlist_id, ids).await
+    }
+
+    /// Removes a track from an owned playlist on SoundCloud
+    pub async fn remove_track_from_playlist(&self, playlist_id: u64, track_id: u64) -> Result<Playlist> {
+        let current = self.get_playlist_details(playlist_id).await?;
+        let ids: Vec<u64> = current.tracks.iter().map(|t| t.id).filter(|&id| id != track_id).collect();
+        self.update_playlist_tracks(playlist_id, ids).await
     }
 
     /// Uploads a new track with progress callback
@@ -553,7 +678,7 @@ impl SoundCloudClient {
         Ok(user)
     }
 
-    /// Fetches the authenticated user's liked tracks
+    /// Fetches the authenticated user's liked tracks with full pagination up to `limit`
     pub async fn get_my_liked_tracks(&self, limit: usize) -> Result<Vec<Track>> {
         let client_id = self.ensure_valid_client_id().await?;
         let oauth_token = self
@@ -570,38 +695,69 @@ impl SoundCloudClient {
             }
         };
 
-        let url = format!(
-            "{}/users/{}/track_likes?client_id={}&limit={}",
-            API_V2_BASE, user_id, client_id, limit
-        );
-
-        let resp = self
-            .http
-            .get(&url)
-            .header("Authorization", format!("OAuth {}", oauth_token))
-            .send()
-            .await
-            .context("Fetching user liked tracks")?;
-
-        if !resp.status().is_success() {
-            bail!("Failed to fetch liked tracks: HTTP {}", resp.status());
-        }
-
         #[derive(serde::Deserialize)]
         struct LikeItem {
-            track: Track,
+            track: Option<Track>,
         }
 
         #[derive(serde::Deserialize)]
         struct LikesResp {
             collection: Vec<LikeItem>,
+            next_href: Option<String>,
         }
 
-        let body: LikesResp = resp.json().await.context("Parsing liked tracks JSON")?;
-        let mut tracks = Vec::with_capacity(body.collection.len());
-        for mut item in body.collection {
-            item.track.user_favorite = Some(true);
-            tracks.push(item.track);
+        let page_size = limit.min(50);
+        let mut next_url = Some(format!(
+            "{}/users/{}/track_likes?client_id={}&limit={}",
+            API_V2_BASE, user_id, client_id, page_size
+        ));
+
+        let mut tracks = Vec::new();
+        let mut seen_ids = std::collections::HashSet::new();
+        let mut pages = 0usize;
+
+        while let Some(mut url) = next_url.take() {
+            if tracks.len() >= limit || pages >= 8 {
+                break;
+            }
+            pages += 1;
+            if !url.contains("client_id=") {
+                let sep = if url.contains('?') { '&' } else { '?' };
+                url.push_str(&format!("{}client_id={}", sep, client_id));
+            }
+
+            let resp = self
+                .http
+                .get(&url)
+                .header("Authorization", format!("OAuth {}", oauth_token))
+                .send()
+                .await
+                .context("Fetching user liked tracks")?;
+
+            if !resp.status().is_success() {
+                if tracks.is_empty() {
+                    bail!("Failed to fetch liked tracks: HTTP {}", resp.status());
+                }
+                warn!("Liked tracks pagination stopped at HTTP {}", resp.status());
+                break;
+            }
+
+            let body: LikesResp = resp.json().await.context("Parsing liked tracks JSON")?;
+            if body.collection.is_empty() {
+                break;
+            }
+            for item in body.collection {
+                if let Some(mut track) = item.track {
+                    if seen_ids.insert(track.id) {
+                        track.user_favorite = Some(true);
+                        tracks.push(track);
+                        if tracks.len() >= limit {
+                            break;
+                        }
+                    }
+                }
+            }
+            next_url = body.next_href;
         }
         Ok(tracks)
     }
@@ -632,6 +788,7 @@ impl SoundCloudClient {
         #[derive(serde::Deserialize)]
         struct StreamItem {
             track: Option<Track>,
+            playlist: Option<Playlist>,
         }
 
         #[derive(serde::Deserialize)]
@@ -641,15 +798,24 @@ impl SoundCloudClient {
 
         let body: StreamResp = resp.json().await.context("Parsing stream JSON")?;
         let mut tracks = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         for item in body.collection {
             if let Some(t) = item.track {
-                tracks.push(t);
+                if seen.insert(t.id) {
+                    tracks.push(t);
+                }
+            } else if let Some(pl) = item.playlist {
+                for t in pl.tracks.into_iter().take(3) {
+                    if t.media.as_ref().map(|m| !m.transcodings.is_empty()).unwrap_or(false) && seen.insert(t.id) {
+                        tracks.push(t);
+                    }
+                }
             }
         }
         Ok(tracks)
     }
 
-    /// Fetches both created and liked/saved playlists for the authenticated user
+    /// Fetches both created and liked/saved playlists for the authenticated user (with pagination)
     pub async fn get_my_playlists(&self, limit: usize) -> Result<Vec<Playlist>> {
         let client_id = self.ensure_valid_client_id().await?;
         let oauth_token = self
@@ -668,65 +834,124 @@ impl SoundCloudClient {
 
         let mut all_playlists = Vec::new();
         let mut seen_ids = std::collections::HashSet::new();
+        let page_size = limit.min(50);
 
-        // 1. Fetch created playlists (/users/{id}/playlists)
-        let created_url = format!(
+        // 1. Fetch created playlists (/users/{id}/playlists) with pagination
+        #[derive(serde::Deserialize)]
+        struct CreatedResp {
+            collection: Vec<Playlist>,
+            next_href: Option<String>,
+        }
+
+        let mut next_created = Some(format!(
             "{}/users/{}/playlists?client_id={}&limit={}",
-            API_V2_BASE, user_id, client_id, limit
-        );
-
-        if let Ok(resp) = self
-            .http
-            .get(&created_url)
-            .header("Authorization", format!("OAuth {}", oauth_token))
-            .header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5")
-            .send()
-            .await
-        {
-            if resp.status().is_success() {
-                #[derive(serde::Deserialize)]
-                struct CreatedResp {
-                    collection: Vec<Playlist>,
-                }
-                if let Ok(body) = resp.json::<CreatedResp>().await {
-                    for pl in body.collection {
-                        if seen_ids.insert(pl.id) {
-                            all_playlists.push(pl);
+            API_V2_BASE, user_id, client_id, page_size
+        ));
+        let mut pages = 0usize;
+        while let Some(mut url) = next_created.take() {
+            if all_playlists.len() >= limit || pages >= 5 {
+                break;
+            }
+            pages += 1;
+            if !url.contains("client_id=") {
+                let sep = if url.contains('?') { '&' } else { '?' };
+                url.push_str(&format!("{}client_id={}", sep, client_id));
+            }
+            match self
+                .http
+                .get(&url)
+                .header("Authorization", format!("OAuth {}", oauth_token))
+                .header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5")
+                .send()
+                .await
+            {
+                Ok(resp) if resp.status().is_success() => match resp.json::<CreatedResp>().await {
+                    Ok(body) => {
+                        if body.collection.is_empty() {
+                            break;
                         }
+                        for pl in body.collection {
+                            if seen_ids.insert(pl.id) {
+                                all_playlists.push(pl);
+                            }
+                        }
+                        next_created = body.next_href;
                     }
+                    Err(e) => {
+                        warn!("Failed to parse created playlists JSON: {}", e);
+                        break;
+                    }
+                },
+                Ok(resp) => {
+                    warn!("Created playlists endpoint returned HTTP {}", resp.status());
+                    break;
+                }
+                Err(e) => {
+                    warn!("Failed to fetch created playlists: {}", e);
+                    break;
                 }
             }
         }
 
-        // 2. Fetch liked/saved playlists (/users/{id}/playlist_likes)
-        let liked_url = format!(
-            "{}/users/{}/playlist_likes?client_id={}&limit={}",
-            API_V2_BASE, user_id, client_id, limit
-        );
+        // 2. Fetch liked/saved playlists (/users/{id}/playlist_likes) with pagination
+        #[derive(serde::Deserialize)]
+        struct LikedPlaylistItem {
+            playlist: Option<Playlist>,
+        }
+        #[derive(serde::Deserialize)]
+        struct LikedPlaylistsResp {
+            collection: Vec<LikedPlaylistItem>,
+            next_href: Option<String>,
+        }
 
-        if let Ok(resp) = self
-            .http
-            .get(&liked_url)
-            .header("Authorization", format!("OAuth {}", oauth_token))
-            .header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5")
-            .send()
-            .await
-        {
-            if resp.status().is_success() {
-                #[derive(serde::Deserialize)]
-                struct LikedPlaylistItem {
-                    playlist: Playlist,
-                }
-                #[derive(serde::Deserialize)]
-                struct LikedPlaylistsResp {
-                    collection: Vec<LikedPlaylistItem>,
-                }
-                if let Ok(body) = resp.json::<LikedPlaylistsResp>().await {
-                    for item in body.collection {
-                        if seen_ids.insert(item.playlist.id) {
-                            all_playlists.push(item.playlist);
+        let mut next_liked = Some(format!(
+            "{}/users/{}/playlist_likes?client_id={}&limit={}",
+            API_V2_BASE, user_id, client_id, page_size
+        ));
+        pages = 0;
+        while let Some(mut url) = next_liked.take() {
+            if all_playlists.len() >= limit || pages >= 5 {
+                break;
+            }
+            pages += 1;
+            if !url.contains("client_id=") {
+                let sep = if url.contains('?') { '&' } else { '?' };
+                url.push_str(&format!("{}client_id={}", sep, client_id));
+            }
+            match self
+                .http
+                .get(&url)
+                .header("Authorization", format!("OAuth {}", oauth_token))
+                .header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5")
+                .send()
+                .await
+            {
+                Ok(resp) if resp.status().is_success() => match resp.json::<LikedPlaylistsResp>().await {
+                    Ok(body) => {
+                        if body.collection.is_empty() {
+                            break;
                         }
+                        for item in body.collection {
+                            if let Some(pl) = item.playlist {
+                                if seen_ids.insert(pl.id) {
+                                    all_playlists.push(pl);
+                                }
+                            }
+                        }
+                        next_liked = body.next_href;
                     }
+                    Err(e) => {
+                        warn!("Failed to parse liked playlists JSON: {}", e);
+                        break;
+                    }
+                },
+                Ok(resp) => {
+                    warn!("Liked playlists endpoint returned HTTP {}", resp.status());
+                    break;
+                }
+                Err(e) => {
+                    warn!("Failed to fetch liked playlists: {}", e);
+                    break;
                 }
             }
         }
