@@ -308,7 +308,7 @@ fn connect_ipc(sock_path: &str) -> std::io::Result<(IpcWriter, IpcReader)> {
     }
 }
 
-pub type EofCallback = Box<dyn Fn() + Send + Sync + 'static>;
+pub type EofCallback = Box<dyn Fn(bool) + Send + Sync + 'static>;
 
 pub struct MpvDriver {
     process: Mutex<Option<Child>>,
@@ -350,7 +350,8 @@ impl MpvDriver {
             }
         }
 
-        let mut cmd = Command::new(mpv_path);
+        info!("Spawning MPV process: {:?} (ipc: {})", mpv_path, sock_path);
+        let mut cmd = Command::new(&mpv_path);
         cmd.arg("--idle=yes")
             .arg("--no-video")
             .arg("--vo=null")
@@ -375,6 +376,10 @@ impl MpvDriver {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
             cmd.arg("--ao=wasapi");
+            let mpv_log = crate::paths::data_dir().join("mpv.log");
+            let _ = std::fs::create_dir_all(crate::paths::data_dir());
+            cmd.arg(format!("--log-file={}", mpv_log.to_string_lossy()));
+            cmd.arg("--msg-level=all=warn");
         }
 
         #[cfg(unix)]
@@ -493,11 +498,17 @@ impl MpvDriver {
                                     debug!("MPV reached EOF on current stream");
                                     if let Ok(guard) = cb_arc.lock() {
                                         if let Some(ref cb) = *guard {
-                                            cb();
+                                            cb(true);
                                         }
                                     }
                                 } else if reason == "error" {
-                                    warn!("MPV end-file due to playback error");
+                                    let file_err = val.get("file_error").and_then(|v| v.as_str()).unwrap_or("unknown");
+                                    tracing::error!("MPV end-file due to playback error (file_error: {}): {}", file_err, val);
+                                    if let Ok(guard) = cb_arc.lock() {
+                                        if let Some(ref cb) = *guard {
+                                            cb(false);
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -530,7 +541,7 @@ impl MpvDriver {
         Ok(driver)
     }
 
-    pub fn set_on_eof<F: Fn() + Send + Sync + 'static>(&self, f: F) {
+    pub fn set_on_eof<F: Fn(bool) + Send + Sync + 'static>(&self, f: F) {
         let mut guard = self.eof_cb.lock().unwrap();
         *guard = Some(Box::new(f));
     }

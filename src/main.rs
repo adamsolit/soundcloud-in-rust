@@ -11,7 +11,46 @@ use tracing::{error, info};
 const APP_ID: &str = "org.cloudpulse.SoundCloud";
 
 fn main() {
-    // Initialize structured logging
+    // Initialize structured logging (also tee to cloudpulse.log on Windows where GUI subsystem hides stdout)
+    #[cfg(target_os = "windows")]
+    {
+        let log_dir = cloudpulse::paths::data_dir();
+        let _ = std::fs::create_dir_all(&log_dir);
+        let log_path = log_dir.join("cloudpulse.log");
+        let log_file = std::fs::File::create(&log_path).ok().map(std::sync::Mutex::new);
+        let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
+            .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,cloudpulse=debug"));
+
+        if let Some(file_mutex) = log_file {
+            use std::io::Write;
+            struct TeeWriter(std::sync::Arc<std::sync::Mutex<std::fs::File>>);
+            impl Write for TeeWriter {
+                fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                    let _ = std::io::stderr().write_all(buf);
+                    if let Ok(mut f) = self.0.lock() {
+                        let _ = f.write_all(buf);
+                    }
+                    Ok(buf.len())
+                }
+                fn flush(&mut self) -> std::io::Result<()> {
+                    let _ = std::io::stderr().flush();
+                    if let Ok(mut f) = self.0.lock() {
+                        let _ = f.flush();
+                    }
+                    Ok(())
+                }
+            }
+            let file_arc = std::sync::Arc::new(file_mutex);
+            tracing_subscriber::fmt()
+                .with_env_filter(env_filter)
+                .with_ansi(false)
+                .with_writer(move || TeeWriter(std::sync::Arc::clone(&file_arc)))
+                .init();
+        } else {
+            tracing_subscriber::fmt().with_env_filter(env_filter).init();
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -48,6 +87,21 @@ fn main() {
                 if loader_cache.exists() && std::env::var_os("GDK_PIXBUF_MODULE_FILE").is_none() {
                     unsafe {
                         std::env::set_var("GDK_PIXBUF_MODULE_FILE", &loader_cache);
+                    }
+                }
+
+                // TLS CA certificate bundle for bundled curl/ffmpeg/mpv HTTPS streams
+                let ca_bundle = dir.join("etc").join("ssl").join("certs").join("ca-bundle.crt");
+                if ca_bundle.exists() {
+                    if std::env::var_os("SSL_CERT_FILE").is_none() {
+                        unsafe {
+                            std::env::set_var("SSL_CERT_FILE", &ca_bundle);
+                        }
+                    }
+                    if std::env::var_os("CURL_CA_BUNDLE").is_none() {
+                        unsafe {
+                            std::env::set_var("CURL_CA_BUNDLE", &ca_bundle);
+                        }
                     }
                 }
 

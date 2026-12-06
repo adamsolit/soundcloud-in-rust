@@ -36,6 +36,10 @@ if [ -d "$SYSROOT/etc/fonts" ]; then
   mkdir -p "$DIST_DIR/etc"
   cp -r "$SYSROOT/etc/fonts" "$DIST_DIR/etc/"
 fi
+if [ -f "$SYSROOT/etc/ssl/certs/ca-bundle.crt" ]; then
+  mkdir -p "$DIST_DIR/etc/ssl/certs"
+  cp "$SYSROOT/etc/ssl/certs/ca-bundle.crt" "$DIST_DIR/etc/ssl/certs/"
+fi
 
 mkdir -p "$DIST_DIR/lib/gdk-pixbuf-2.0/2.10.0/loaders"
 if [ -f "$SYSROOT/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache" ]; then

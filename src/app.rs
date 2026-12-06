@@ -2260,7 +2260,14 @@ async fn play_track_internal_with_seek(
     // 3. Resolve playable audio stream: Check if stashed locally for zero-latency offline playback
     let local_file = if let Some(path) = state.db.get_stashed_file_path(track.id) {
         if std::path::Path::new(&path).exists() {
-            Some(format!("file://{}", path))
+            #[cfg(windows)]
+            {
+                Some(path)
+            }
+            #[cfg(not(windows))]
+            {
+                Some(format!("file://{}", path))
+            }
         } else {
             None
         }

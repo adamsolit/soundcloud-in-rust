@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
 use std::sync::{Arc, Mutex};
 #[cfg(feature = "gstreamer")]
-use tracing::error;
-use tracing::{info, warn};
+use tracing::{error, warn};
+use tracing::info;
 
 use crate::audio::mpv::MpvDriver;
 use crate::audio::queue::PlaybackQueue;
@@ -12,7 +12,7 @@ use crate::models::track::Track;
 pub type AudioCallback = Arc<dyn Fn(AudioEvent) + Send + Sync + 'static>;
 
 pub struct AudioEngine {
-    mpv: Option<Arc<MpvDriver>>,
+    mpv: Mutex<Option<Arc<MpvDriver>>>,
     #[cfg(feature = "gstreamer")]
     gst_pipeline: Option<gstreamer::Element>,
     #[cfg(feature = "gstreamer")]
@@ -34,32 +34,8 @@ impl AudioEngine {
         let volume = Arc::new(std::sync::atomic::AtomicU64::new(1000));
         let speed = Arc::new(std::sync::atomic::AtomicU64::new(1000));
 
-        // 1. Prefer hardware-accelerated PipeWire/ALSA MPV backend
-        let mpv_driver = match MpvDriver::new() {
-            Ok(driver) => {
-                let driver_arc = Arc::new(driver);
-                let state_c = Arc::clone(&state);
-                let cb_c = Arc::clone(&callback);
+        let mpv_driver = Self::spawn_mpv_driver(&state, &callback);
 
-                driver_arc.set_on_eof(move || {
-                    *state_c.lock().unwrap() = PlaybackState::Stopped;
-                    if let Ok(guard) = cb_c.lock() {
-                        if let Some(ref cb) = *guard {
-                            cb(AudioEvent::TrackEnded);
-                            cb(AudioEvent::StateChanged(PlaybackState::Stopped));
-                        }
-                    }
-                });
-
-                Some(driver_arc)
-            }
-            Err(e) => {
-                warn!("MPV backend not available: {}", e);
-                None
-            }
-        };
-
-        // 2. Initialize GStreamer if MPV is unavailable (optional fallback)
         #[cfg(feature = "gstreamer")]
         let (gst_pipeline, _bus_watch) = if mpv_driver.is_none() {
             match gstreamer::init() {
@@ -80,7 +56,7 @@ impl AudioEngine {
         };
 
         let engine = Self {
-            mpv: mpv_driver,
+            mpv: Mutex::new(mpv_driver),
             #[cfg(feature = "gstreamer")]
             gst_pipeline,
             #[cfg(feature = "gstreamer")]
@@ -100,6 +76,39 @@ impl AudioEngine {
 
         info!("CloudPulse Audio Engine successfully initialized");
         Ok(engine)
+    }
+
+    fn spawn_mpv_driver(
+        state: &Arc<Mutex<PlaybackState>>,
+        callback: &Arc<Mutex<Option<AudioCallback>>>,
+    ) -> Option<Arc<MpvDriver>> {
+        match MpvDriver::new() {
+            Ok(driver) => {
+                let driver_arc = Arc::new(driver);
+                let state_c = Arc::clone(state);
+                let cb_c = Arc::clone(callback);
+                driver_arc.set_on_eof(move |is_eof| {
+                    *state_c.lock().unwrap() = PlaybackState::Stopped;
+                    if let Ok(guard) = cb_c.lock() {
+                        if let Some(ref cb) = *guard {
+                            if is_eof {
+                                cb(AudioEvent::TrackEnded);
+                            }
+                            cb(AudioEvent::StateChanged(PlaybackState::Stopped));
+                        }
+                    }
+                });
+                Some(driver_arc)
+            }
+            Err(e) => {
+                tracing::error!("MPV backend not available: {:#}", e);
+                None
+            }
+        }
+    }
+
+    fn get_mpv(&self) -> Option<Arc<MpvDriver>> {
+        self.mpv.lock().unwrap().clone()
     }
 
     pub fn set_callback(&self, cb: AudioCallback) {
@@ -154,9 +163,34 @@ impl AudioEngine {
 
         *self.current_duration_ms.lock().unwrap() = track.duration;
 
-        if let Some(ref mpv) = self.mpv {
-            mpv.load_file(uri, track.duration, start_pos_ms)
-                .context("Loading stream in MPV driver")?;
+        let mpv_opt = match self.get_mpv() {
+            Some(m) => Some(m),
+            None => {
+                let spawned = Self::spawn_mpv_driver(&self.state, &self.callback);
+                if let Some(ref d) = spawned {
+                    d.set_volume(self.get_volume());
+                    d.set_speed(self.get_speed());
+                    *self.mpv.lock().unwrap() = Some(Arc::clone(d));
+                }
+                spawned
+            }
+        };
+
+        if let Some(ref mpv) = mpv_opt {
+            if let Err(first_err) = mpv.load_file(uri, track.duration, start_pos_ms) {
+                tracing::warn!("MPV load_file failed ({:#}), respawning MPV driver...", first_err);
+                mpv.terminate();
+                if let Some(fresh) = Self::spawn_mpv_driver(&self.state, &self.callback) {
+                    fresh.set_volume(self.get_volume());
+                    fresh.set_speed(self.get_speed());
+                    *self.mpv.lock().unwrap() = Some(Arc::clone(&fresh));
+                    fresh
+                        .load_file(uri, track.duration, start_pos_ms)
+                        .context("Loading stream in respawned MPV driver")?;
+                } else {
+                    return Err(first_err).context("Loading stream in MPV driver");
+                }
+            }
             *self.state.lock().unwrap() = PlaybackState::Playing;
         } else {
             #[cfg(feature = "gstreamer")]
@@ -187,7 +221,7 @@ impl AudioEngine {
     }
 
     pub fn pause(&self) {
-        if let Some(ref mpv) = self.mpv {
+        if let Some(ref mpv) = self.get_mpv() {
             mpv.pause();
         } else {
             #[cfg(feature = "gstreamer")]
@@ -205,7 +239,7 @@ impl AudioEngine {
     }
 
     pub fn resume(&self) {
-        if let Some(ref mpv) = self.mpv {
+        if let Some(ref mpv) = self.get_mpv() {
             mpv.resume();
         } else {
             #[cfg(feature = "gstreamer")]
@@ -228,7 +262,7 @@ impl AudioEngine {
             PlaybackState::Playing => self.pause(),
             PlaybackState::Paused => self.resume(),
             PlaybackState::Stopped => {
-                if let Some(ref mpv) = self.mpv {
+                if let Some(ref mpv) = self.get_mpv() {
                     if mpv.get_position_ms() > 0 {
                         self.resume();
                     }
@@ -239,7 +273,7 @@ impl AudioEngine {
     }
 
     pub fn stop(&self) {
-        if let Some(ref mpv) = self.mpv {
+        if let Some(ref mpv) = self.get_mpv() {
             mpv.stop();
         } else {
             #[cfg(feature = "gstreamer")]
@@ -257,7 +291,7 @@ impl AudioEngine {
     }
 
     pub fn terminate(&self) {
-        if let Some(ref mpv) = self.mpv {
+        if let Some(ref mpv) = self.get_mpv() {
             mpv.terminate();
         } else {
             #[cfg(feature = "gstreamer")]
@@ -270,7 +304,7 @@ impl AudioEngine {
     }
 
     pub fn seek(&self, position_ms: u64) -> Result<()> {
-        if let Some(ref mpv) = self.mpv {
+        if let Some(ref mpv) = self.get_mpv() {
             mpv.seek(position_ms)?;
         } else {
             #[cfg(feature = "gstreamer")]
@@ -287,7 +321,7 @@ impl AudioEngine {
 
     pub fn set_volume(&self, volume: f64) {
         self.volume.store((volume * 1000.0) as u64, std::sync::atomic::Ordering::Relaxed);
-        if let Some(ref mpv) = self.mpv {
+        if let Some(ref mpv) = self.get_mpv() {
             mpv.set_volume(volume);
         } else {
             #[cfg(feature = "gstreamer")]
@@ -305,13 +339,13 @@ impl AudioEngine {
 
     pub fn set_speed(&self, speed: f64) {
         self.speed.store((speed * 1000.0) as u64, std::sync::atomic::Ordering::Relaxed);
-        if let Some(ref mpv) = self.mpv {
+        if let Some(ref mpv) = self.get_mpv() {
             mpv.set_speed(speed);
         }
     }
 
     pub fn get_speed(&self) -> f64 {
-        if let Some(ref mpv) = self.mpv {
+        if let Some(ref mpv) = self.get_mpv() {
             mpv.get_speed()
         } else {
             self.speed.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1000.0
@@ -319,13 +353,13 @@ impl AudioEngine {
     }
 
     pub fn set_audio_normalization(&self, enabled: bool) {
-        if let Some(ref mpv) = self.mpv {
+        if let Some(ref mpv) = self.get_mpv() {
             mpv.set_audio_normalization(enabled);
         }
     }
 
     pub fn get_position_ms(&self) -> u64 {
-        if let Some(ref mpv) = self.mpv {
+        if let Some(ref mpv) = self.get_mpv() {
             mpv.get_position_ms()
         } else {
             #[cfg(feature = "gstreamer")]
@@ -341,7 +375,7 @@ impl AudioEngine {
     }
 
     pub fn get_duration_ms(&self) -> u64 {
-        if let Some(ref mpv) = self.mpv {
+        if let Some(ref mpv) = self.get_mpv() {
             let dur = mpv.get_duration_ms();
             if dur > 0 {
                 return dur;
@@ -363,7 +397,7 @@ impl AudioEngine {
     }
 
     pub fn is_loaded(&self) -> bool {
-        if let Some(ref mpv) = self.mpv {
+        if let Some(ref mpv) = self.get_mpv() {
             mpv.is_loaded()
         } else {
             *self.state.lock().unwrap() != PlaybackState::Stopped
@@ -371,7 +405,7 @@ impl AudioEngine {
     }
 
     pub fn get_state(&self) -> PlaybackState {
-        if let Some(ref mpv) = self.mpv {
+        if let Some(ref mpv) = self.get_mpv() {
             if mpv.is_playing() {
                 PlaybackState::Playing
             } else if mpv.is_paused() {
