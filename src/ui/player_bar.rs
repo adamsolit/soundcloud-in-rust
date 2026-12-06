@@ -151,20 +151,9 @@ impl PlayerBar {
             .height_request(34)
             .build();
 
-        let btn_add_playlist = gtk::Button::builder()
-            .icon_name("list-add-symbolic")
-            .css_classes(["btn-transport"])
-            .tooltip_text("Add to Playlist")
-            .valign(gtk::Align::Center)
-            .halign(gtk::Align::Center)
-            .width_request(34)
-            .height_request(34)
-            .build();
-
         info_box.append(&artwork);
         info_box.append(&titles_vbox);
         info_box.append(&like_btn);
-        info_box.append(&btn_add_playlist);
 
         // 2. Center section: Transport Buttons
         let center_box = gtk::Box::builder()
@@ -812,17 +801,6 @@ impl PlayerBar {
             let track_opt = track_add_pl_c.borrow().clone();
             if let Some(track) = track_opt {
                 if let Some(ref cb) = *add_pl_cb_c.borrow() {
-                    cb(track);
-                }
-            }
-        });
-
-        let add_pl_btn_cb = Rc::clone(&on_add_to_playlist);
-        let track_add_pl_btn = Rc::clone(&current_track);
-        btn_add_playlist.connect_clicked(move |_| {
-            let track_opt = track_add_pl_btn.borrow().clone();
-            if let Some(track) = track_opt {
-                if let Some(ref cb) = *add_pl_btn_cb.borrow() {
                     cb(track);
                 }
             }

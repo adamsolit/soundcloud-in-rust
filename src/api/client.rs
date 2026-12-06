@@ -553,6 +553,9 @@ impl SoundCloudClient {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();
             warn!("Failed to create playlist on SoundCloud: HTTP {} ({})", status, body);
+            if status.as_u16() == 403 && body.contains("captcha-delivery.com") {
+                bail!("SoundCloud blocked playlist creation with a DataDome anti-bot CAPTCHA (HTTP 403)");
+            }
             bail!("Failed to create playlist, HTTP status: {}", status);
         }
 
@@ -590,6 +593,9 @@ impl SoundCloudClient {
             let status = resp.status();
             let err_body = resp.text().await.unwrap_or_default();
             warn!("Failed to update playlist {} tracks: HTTP {} ({})", playlist_id, status, err_body);
+            if status.as_u16() == 403 && err_body.contains("captcha-delivery.com") {
+                bail!("SoundCloud blocked playlist editing with a DataDome anti-bot CAPTCHA (HTTP 403)");
+            }
             bail!("Failed to update playlist tracks: HTTP {}", status);
         }
 

@@ -2490,7 +2490,12 @@ fn handle_add_to_playlist_internal(state: &Rc<AppState>, window: &Rc<MainWindow>
                         }
                         Err(e) => {
                             warn!("Failed to add track {} to playlist {}: {}", track_id, playlist_id, e);
-                            w_inner.show_toast(&format!("Failed to add track to '{}'", pl_title));
+                            let msg = if e.to_string().contains("DataDome") {
+                                "SoundCloud blocked playlist edit (anti-bot CAPTCHA). Edit on web/mobile; changes sync here.".to_string()
+                            } else {
+                                format!("Failed to add track to '{}'", pl_title)
+                            };
+                            w_inner.show_toast(&msg);
                         }
                     }
                 });
@@ -2507,7 +2512,12 @@ fn handle_add_to_playlist_internal(state: &Rc<AppState>, window: &Rc<MainWindow>
                         }
                         Err(e) => {
                             warn!("Failed to create playlist with track: {}", e);
-                            w_inner.show_toast("Failed to create playlist on SoundCloud");
+                            let msg = if e.to_string().contains("DataDome") {
+                                "SoundCloud blocked playlist creation (anti-bot CAPTCHA). Create on web/mobile; changes sync here."
+                            } else {
+                                "Failed to create playlist on SoundCloud"
+                            };
+                            w_inner.show_toast(msg);
                         }
                     }
                 });
