@@ -448,6 +448,9 @@ impl SoundCloudClient {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();
             warn!("SoundCloud remote track_likes returned {}: {}", status, body);
+            if status.as_u16() == 403 && body.contains("captcha-delivery.com") {
+                bail!("SoundCloud blocked track like with a DataDome anti-bot CAPTCHA (HTTP 403)");
+            }
             bail!("SoundCloud track_likes failed with HTTP {}", status);
         }
         info!("Synced track {} like status={} to SoundCloud", track_id, is_liked);
@@ -487,6 +490,9 @@ impl SoundCloudClient {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();
             warn!("SoundCloud remote playlist like endpoint returned {}: {}", status, body);
+            if status.as_u16() == 403 && body.contains("captcha-delivery.com") {
+                bail!("SoundCloud blocked playlist like with a DataDome anti-bot CAPTCHA (HTTP 403)");
+            }
             bail!("Failed to update playlist like status: HTTP {}", status);
         }
         info!("Successfully updated playlist {} like status to {}", playlist_id, is_liked);

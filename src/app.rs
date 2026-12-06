@@ -3005,6 +3005,10 @@ fn handle_track_like_internal(
             warn!("Failed to sync like status ({}) for track {} to SoundCloud: {}", liked, track_id, e);
             if !client.session.is_authenticated().await {
                 w_toast.show_toast("Sign in via Settings to sync likes with SoundCloud");
+            } else if e.to_string().contains("DataDome") {
+                w_toast.show_toast("SoundCloud blocked like sync (anti-bot CAPTCHA). Saved locally; like on web/mobile to sync.");
+            } else {
+                w_toast.show_toast("Saved locally, but failed to sync like to SoundCloud");
             }
         }
     });
