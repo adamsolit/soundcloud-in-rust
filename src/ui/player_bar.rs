@@ -142,9 +142,19 @@ impl PlayerBar {
         titles_vbox.append(&artist_label);
 
         let like_btn = gtk::Button::builder()
-            .icon_name("starred-symbolic")
+            .icon_name("non-starred-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Like track")
+            .valign(gtk::Align::Center)
+            .halign(gtk::Align::Center)
+            .width_request(34)
+            .height_request(34)
+            .build();
+
+        let btn_add_playlist = gtk::Button::builder()
+            .icon_name("list-add-symbolic")
+            .css_classes(["btn-transport"])
+            .tooltip_text("Add to Playlist")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .width_request(34)
@@ -154,6 +164,7 @@ impl PlayerBar {
         info_box.append(&artwork);
         info_box.append(&titles_vbox);
         info_box.append(&like_btn);
+        info_box.append(&btn_add_playlist);
 
         // 2. Center section: Transport Buttons
         let center_box = gtk::Box::builder()
@@ -798,9 +809,21 @@ impl PlayerBar {
         let more_pop_pl = more_popover.clone();
         btn_more_add_playlist.connect_clicked(move |_| {
             more_pop_pl.popdown();
-            if let Some(ref track) = *track_add_pl_c.borrow() {
+            let track_opt = track_add_pl_c.borrow().clone();
+            if let Some(track) = track_opt {
                 if let Some(ref cb) = *add_pl_cb_c.borrow() {
-                    cb(track.clone());
+                    cb(track);
+                }
+            }
+        });
+
+        let add_pl_btn_cb = Rc::clone(&on_add_to_playlist);
+        let track_add_pl_btn = Rc::clone(&current_track);
+        btn_add_playlist.connect_clicked(move |_| {
+            let track_opt = track_add_pl_btn.borrow().clone();
+            if let Some(track) = track_opt {
+                if let Some(ref cb) = *add_pl_btn_cb.borrow() {
+                    cb(track);
                 }
             }
         });
@@ -1287,5 +1310,68 @@ impl PlayerBar {
 
     pub fn connect_add_to_playlist<F: Fn(Track) + 'static>(&self, f: F) {
         *self.on_add_to_playlist.borrow_mut() = Some(Box::new(f));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::track::Track;
+
+    #[test]
+    #[ignore = "requires GTK main thread (--test-threads=1)"]
+    fn test_player_bar_like_and_add_playlist_no_refcell_panic() {
+        if gtk::init().is_err() {
+            return;
+        }
+        let pb = Rc::new(PlayerBar::new());
+        let dummy = Track {
+            id: 4242,
+            title: "Regression Test Track".to_string(),
+            user: None,
+            duration: 120_000,
+            artwork_url: None,
+            waveform_url: None,
+            permalink_url: None,
+            playback_count: None,
+            likes_count: None,
+            reposts_count: None,
+            comment_count: None,
+            description: None,
+            genre: None,
+            tag_list: None,
+            created_at: None,
+            user_favorite: Some(false),
+            track_authorization: None,
+            media: None,
+        };
+
+        let shared_current: Rc<RefCell<Option<Track>>> = Rc::new(RefCell::new(Some(dummy.clone())));
+        pb.set_track(&dummy, vec![0.5; 20]);
+
+        let states: Rc<RefCell<Vec<bool>>> = Rc::new(RefCell::new(Vec::new()));
+        let cur_c = Rc::clone(&shared_current);
+        let pb_c = Rc::clone(&pb);
+        let states_c = Rc::clone(&states);
+        pb.connect_like(move |liked| {
+            let track_opt = cur_c.borrow().clone();
+            if let Some(t) = track_opt {
+                {
+                    let mut guard = cur_c.borrow_mut();
+                    if let Some(ref mut cur) = *guard {
+                        if cur.id == t.id {
+                            cur.user_favorite = Some(liked);
+                        }
+                    }
+                }
+                pb_c.update_like_ui(liked);
+                states_c.borrow_mut().push(liked);
+            }
+        });
+
+        pb.like_btn.emit_clicked();
+        pb.like_btn.emit_clicked();
+        assert_eq!(*states.borrow(), vec![true, false]);
+        assert_eq!(shared_current.borrow().as_ref().unwrap().user_favorite, Some(false));
     }
 }

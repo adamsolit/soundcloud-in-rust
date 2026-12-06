@@ -12,6 +12,7 @@ use crate::ui::views::{
 
 pub struct MainWindow {
     window: adw::ApplicationWindow,
+    toast_overlay: adw::ToastOverlay,
     sidebar: Rc<Sidebar>,
     view_stack: gtk::Stack,
     player_bar: Rc<PlayerBar>,
@@ -198,7 +199,9 @@ impl MainWindow {
         let player_bar = Rc::new(PlayerBar::new());
         root_box.append(player_bar.widget());
 
-        window.set_content(Some(&root_box));
+        let toast_overlay = adw::ToastOverlay::new();
+        toast_overlay.set_child(Some(&root_box));
+        window.set_content(Some(&toast_overlay));
 
         let previous_view = Rc::new(std::cell::RefCell::new("discover".to_string()));
         let on_view_changed: Rc<std::cell::RefCell<Option<Box<dyn Fn(&str)>>>> =
@@ -252,6 +255,7 @@ impl MainWindow {
 
         Self {
             window,
+            toast_overlay,
             sidebar,
             view_stack,
             player_bar,
@@ -348,6 +352,14 @@ impl MainWindow {
 
     pub fn connect_view_changed<F: Fn(&str) + 'static>(&self, f: F) {
         *self.on_view_changed.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn show_toast(&self, message: &str) {
+        let toast = adw::Toast::builder()
+            .title(message)
+            .timeout(3)
+            .build();
+        self.toast_overlay.add_toast(toast);
     }
 
     pub fn go_back(&self) {

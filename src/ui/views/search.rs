@@ -403,8 +403,23 @@ impl SearchView {
         });
         click_area.add_controller(click_g);
 
+        let add_pl_btn = gtk::Button::builder()
+            .icon_name("list-add-symbolic")
+            .css_classes(["btn-card-like"])
+            .tooltip_text("Add to Playlist")
+            .valign(gtk::Align::Center)
+            .build();
+        let track_add_pl = track.clone();
+        let add_pl_btn_cb = Rc::clone(&self.on_add_to_playlist);
+        add_pl_btn.connect_clicked(move |_| {
+            if let Some(ref cb) = *add_pl_btn_cb.borrow() {
+                cb(track_add_pl.clone());
+            }
+        });
+
         row.append(&click_area);
         row.append(&like_btn);
+        row.append(&add_pl_btn);
         row.append(&dur_lbl);
 
         // Click title to view track detail

@@ -810,8 +810,9 @@ impl Application {
         let state_like = Rc::clone(&state_c);
         let win_like = Rc::clone(&win_c);
         player_bar.connect_like(move |liked| {
-            if let Some(ref track) = *state_like.current_track.borrow() {
-                handle_track_like_internal(&state_like, &win_like, track.clone(), liked);
+            let track_opt = state_like.current_track.borrow().clone();
+            if let Some(track) = track_opt {
+                handle_track_like_internal(&state_like, &win_like, track, liked);
             }
         });
 
@@ -923,8 +924,9 @@ impl Application {
         let state_st_pb = Rc::clone(&state_c);
         let win_st_pb = Rc::clone(&win_c);
         player_bar.connect_stash(move || {
-            if let Some(ref track) = *state_st_pb.current_track.borrow() {
-                handle_toggle_stash_internal(&state_st_pb, &win_st_pb, track.clone());
+            let track_opt = state_st_pb.current_track.borrow().clone();
+            if let Some(track) = track_opt {
+                handle_toggle_stash_internal(&state_st_pb, &win_st_pb, track);
             }
         });
 
@@ -1062,8 +1064,9 @@ impl Application {
         let state_mini_like = Rc::clone(&state_c);
         let win_mini_like = Rc::clone(&win_c);
         mini.connect_like(move |liked| {
-            if let Some(ref track) = *state_mini_like.current_track.borrow() {
-                handle_track_like_internal(&state_mini_like, &win_mini_like, track.clone(), liked);
+            let track_opt = state_mini_like.current_track.borrow().clone();
+            if let Some(track) = track_opt {
+                handle_track_like_internal(&state_mini_like, &win_mini_like, track, liked);
             }
         });
 
@@ -1589,11 +1592,13 @@ impl Application {
                 w.library_view.playlist_view.set_loading(true);
                 match s.client.remove_track_from_playlist(playlist_id, track_id).await {
                     Ok(_) => {
+                        w.show_toast("Removed track from playlist");
                         open_playlist_detail_live(&s, &w, playlist_id).await;
                         refresh_playlists_live(&s, &w).await;
                     }
                     Err(e) => {
                         warn!("Failed to remove track {} from playlist {}: {}", track_id, playlist_id, e);
+                        w.show_toast("Could not remove track from playlist");
                         open_playlist_detail_live(&s, &w, playlist_id).await;
                     }
                 }
@@ -1796,6 +1801,18 @@ impl Application {
             {
                 handle_toggle_stash_internal(&s_td_stash, &w_td_stash, track);
             }
+        });
+
+        let s_td_like = Rc::clone(&state_c);
+        let w_td_like = Rc::clone(&win_c);
+        self.window.track_detail_view.connect_like_track(move |track, liked| {
+            handle_track_like_internal(&s_td_like, &w_td_like, track, liked);
+        });
+
+        let s_td_add_pl = Rc::clone(&state_c);
+        let w_td_add_pl = Rc::clone(&win_c);
+        self.window.track_detail_view.connect_add_to_playlist(move |track| {
+            handle_add_to_playlist_internal(&s_td_add_pl, &w_td_add_pl, track);
         });
 
         // 6. Upload View
@@ -2430,26 +2447,20 @@ fn handle_add_to_playlist_internal(state: &Rc<AppState>, window: &Rc<MainWindow>
     let w = Rc::clone(window);
     glib::spawn_future_local(async move {
         let authed = s.client.session.is_authenticated().await;
-        let current_uid = *s.client.session.user_id.read().await;
-        let all_playlists = if authed {
-            match s.client.get_my_playlists(100).await {
-                Ok(pls) => {
-                    let _ = s.db.cache_playlists(&pls);
-                    pls
-                }
-                Err(_) => s.db.get_cached_playlists().unwrap_or_default(),
-            }
+        let cached_uid = (*s.client.session.user_id.read().await)
+            .or_else(|| s.db.get_user_profile().ok().flatten().map(|u| u.id));
+        let cached_owned: Vec<_> = if authed {
+            s.db.get_cached_playlists()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|pl| match cached_uid {
+                    Some(uid) => pl.owner_id() == Some(uid),
+                    None => true,
+                })
+                .collect()
         } else {
             Vec::new()
         };
-
-        let owned: Vec<_> = all_playlists
-            .into_iter()
-            .filter(|pl| match current_uid {
-                Some(uid) => pl.owner_id() == Some(uid),
-                None => true,
-            })
-            .collect();
 
         let s_add = Rc::clone(&s);
         let w_add = Rc::clone(&w);
@@ -2459,23 +2470,27 @@ fn handle_add_to_playlist_internal(state: &Rc<AppState>, window: &Rc<MainWindow>
         let s_create = Rc::clone(&s);
         let w_create = Rc::clone(&w);
 
-        crate::ui::views::playlist::show_add_to_playlist_dialog(
+        let update_dialog_list = crate::ui::views::playlist::show_add_to_playlist_dialog(
             w.window(),
             &track,
-            owned,
+            cached_owned,
             authed,
-            move |playlist_id| {
+            authed,
+            move |playlist_id, playlist_title| {
                 let s_inner = Rc::clone(&s_add);
                 let w_inner = Rc::clone(&w_add);
                 let t_title = track_title.clone();
+                let pl_title = playlist_title.clone();
                 glib::spawn_future_local(async move {
                     match s_inner.client.add_track_to_playlist(playlist_id, track_id).await {
                         Ok(_) => {
-                            info!("Added '{}' (ID: {}) to playlist {} on SoundCloud", t_title, track_id, playlist_id);
+                            info!("Added '{}' (ID: {}) to playlist '{}' ({}) on SoundCloud", t_title, track_id, pl_title, playlist_id);
+                            w_inner.show_toast(&format!("Added to '{}'", pl_title));
                             refresh_playlists_live(&s_inner, &w_inner).await;
                         }
                         Err(e) => {
                             warn!("Failed to add track {} to playlist {}: {}", track_id, playlist_id, e);
+                            w_inner.show_toast(&format!("Failed to add track to '{}'", pl_title));
                         }
                     }
                 });
@@ -2487,15 +2502,50 @@ fn handle_add_to_playlist_internal(state: &Rc<AppState>, window: &Rc<MainWindow>
                     match s_inner.client.create_playlist(payload).await {
                         Ok(pl) => {
                             info!("Created playlist '{}' (ID: {}) with track on SoundCloud", pl.title, pl.id);
+                            w_inner.show_toast(&format!("Created '{}' and added track", pl.title));
                             refresh_playlists_live(&s_inner, &w_inner).await;
                         }
                         Err(e) => {
                             warn!("Failed to create playlist with track: {}", e);
+                            w_inner.show_toast("Failed to create playlist on SoundCloud");
                         }
                     }
                 });
             },
         );
+
+        // Fetch fresh playlists in the background and update the open dialog list live
+        if authed {
+            match s.client.get_my_playlists(100).await {
+                Ok(pls) => {
+                    let _ = s.db.cache_playlists(&pls);
+                    let live_uid = (*s.client.session.user_id.read().await)
+                        .or_else(|| s.db.get_user_profile().ok().flatten().map(|u| u.id));
+                    let owned: Vec<_> = pls
+                        .into_iter()
+                        .filter(|pl| match live_uid {
+                            Some(uid) => pl.owner_id() == Some(uid),
+                            None => true,
+                        })
+                        .collect();
+                    update_dialog_list(owned);
+                }
+                Err(e) => {
+                    warn!("Could not refresh playlists for Add-to-Playlist dialog: {}", e);
+                    let fallback_owned: Vec<_> = s
+                        .db
+                        .get_cached_playlists()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|pl| match cached_uid {
+                            Some(uid) => pl.owner_id() == Some(uid),
+                            None => true,
+                        })
+                        .collect();
+                    update_dialog_list(fallback_owned);
+                }
+            }
+        }
     });
 }
 
@@ -2819,6 +2869,8 @@ fn show_track_detail_internal(
         }
         let track_id = track.id;
         let dur = track.duration;
+        let is_liked = track.user_favorite.unwrap_or(false) || s_c.db.is_track_liked(track_id);
+        track.user_favorite = Some(is_liked);
         let samples = crate::api::waveform::generate_synthetic_waveform(track.id, 140);
 
         win_c.track_detail_view.set_track(track, samples);
@@ -2902,23 +2954,48 @@ fn handle_track_like_internal(
     let _ = db.cache_track(&t, liked);
     let _ = db.set_track_liked(track_id, liked);
 
-    if let Some(ref mut cur) = *state.current_track.borrow_mut() {
-        if cur.id == track_id {
-            cur.user_favorite = Some(liked);
-            window.player_bar().update_like_ui(liked);
-            window.mini_player().set_liked(liked);
+    let is_current = {
+        let mut cur_guard = state.current_track.borrow_mut();
+        if let Some(ref mut cur) = *cur_guard {
+            if cur.id == track_id {
+                cur.user_favorite = Some(liked);
+                true
+            } else {
+                false
+            }
+        } else {
+            false
         }
+    };
+
+    if is_current {
+        window.player_bar().update_like_ui(liked);
+        window.mini_player().set_liked(liked);
+    }
+    if window.track_detail_view.current_track_id() == Some(track_id) {
+        window.track_detail_view.set_liked(liked);
     }
 
+    // Defer rebuilding Library Likes rows until the current click handler finishes
     if window.library_view.current_tab() == crate::ui::views::LibraryTab::Likes {
-        if let Ok(tracks) = db.get_liked_tracks() {
-            window.library_view.set_tracks(tracks);
-        }
+        let w_lib = Rc::clone(window);
+        let db_lib = db.clone();
+        glib::idle_add_local_once(move || {
+            if w_lib.library_view.current_tab() == crate::ui::views::LibraryTab::Likes {
+                if let Ok(tracks) = db_lib.get_liked_tracks() {
+                    w_lib.library_view.set_tracks(tracks);
+                }
+            }
+        });
     }
 
+    let w_toast = Rc::clone(window);
     glib::spawn_future_local(async move {
         if let Err(e) = client.toggle_like(track_id, liked).await {
             warn!("Failed to sync like status ({}) for track {} to SoundCloud: {}", liked, track_id, e);
+            if !client.session.is_authenticated().await {
+                w_toast.show_toast("Sign in via Settings to sync likes with SoundCloud");
+            }
         }
     });
 }

@@ -16,6 +16,7 @@ pub struct TrackDetailView {
     genre_label: gtk::Label,
     btn_play: gtk::Button,
     btn_like: gtk::Button,
+    btn_add_playlist: gtk::Button,
     btn_stash: gtk::Button,
     waveform: Rc<WaveformWidget>,
     comment_input: gtk::Entry,
@@ -29,8 +30,11 @@ pub struct TrackDetailView {
     tab_comments_btn: gtk::Button,
     tab_bookmarks_btn: gtk::Button,
     current_track: Rc<RefCell<Option<Track>>>,
+    is_liked: Rc<std::cell::Cell<bool>>,
     current_position_ms: Rc<RefCell<u64>>,
     on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
+    on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>>,
+    on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     on_seek: Rc<RefCell<Option<Box<dyn Fn(f64)>>>>,
     on_jump_timestamp: Rc<RefCell<Option<Box<dyn Fn(Track, u64)>>>>,
     on_post_comment: Rc<RefCell<Option<Box<dyn Fn(u64, String, u64)>>>>,
@@ -117,9 +121,15 @@ impl TrackDetailView {
             .build();
 
         let btn_like = gtk::Button::builder()
-            .icon_name("starred-symbolic")
+            .icon_name("non-starred-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Like track")
+            .build();
+
+        let btn_add_playlist = gtk::Button::builder()
+            .icon_name("list-add-symbolic")
+            .css_classes(["btn-transport"])
+            .tooltip_text("Add to Playlist")
             .build();
 
         let btn_stash = gtk::Button::builder()
@@ -130,6 +140,7 @@ impl TrackDetailView {
 
         actions_row.append(&btn_play);
         actions_row.append(&btn_like);
+        actions_row.append(&btn_add_playlist);
         actions_row.append(&btn_stash);
 
         meta_box.append(&title_label);
@@ -284,8 +295,11 @@ impl TrackDetailView {
         });
 
         let current_track: Rc<RefCell<Option<Track>>> = Rc::new(RefCell::new(None));
+        let is_liked = Rc::new(std::cell::Cell::new(false));
         let current_position_ms = Rc::new(RefCell::new(0));
         let on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
+        let on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>> = Rc::new(RefCell::new(None));
+        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
         let on_seek: Rc<RefCell<Option<Box<dyn Fn(f64)>>>> = Rc::new(RefCell::new(None));
         let on_jump_timestamp: Rc<RefCell<Option<Box<dyn Fn(Track, u64)>>>> = Rc::new(RefCell::new(None));
         let on_post_comment: Rc<RefCell<Option<Box<dyn Fn(u64, String, u64)>>>> = Rc::new(RefCell::new(None));
@@ -300,11 +314,10 @@ impl TrackDetailView {
         let track_user_c = Rc::clone(&current_track);
         let artist_click = gtk::GestureClick::new();
         artist_click.connect_pressed(move |_g, _n, _x, _y| {
-            if let Some(ref t) = *track_user_c.borrow() {
-                if let Some(ref u) = t.user {
-                    if let Some(ref cb) = *user_sel_cb.borrow() {
-                        cb(u.id);
-                    }
+            let uid_opt = track_user_c.borrow().as_ref().and_then(|t| t.user.as_ref().map(|u| u.id));
+            if let Some(uid) = uid_opt {
+                if let Some(ref cb) = *user_sel_cb.borrow() {
+                    cb(uid);
                 }
             }
         });
@@ -315,9 +328,47 @@ impl TrackDetailView {
         let track_play = Rc::clone(&current_track);
         let play_cb = Rc::clone(&on_play_track);
         btn_play.connect_clicked(move |_| {
-            if let Some(ref t) = *track_play.borrow() {
+            let track_opt = track_play.borrow().clone();
+            if let Some(t) = track_opt {
                 if let Some(ref cb) = *play_cb.borrow() {
-                    cb(t.clone());
+                    cb(t);
+                }
+            }
+        });
+
+        // Connect like button
+        let track_like_c = Rc::clone(&current_track);
+        let is_liked_c = Rc::clone(&is_liked);
+        let like_cb = Rc::clone(&on_like_track);
+        let btn_like_c = btn_like.clone();
+        btn_like.connect_clicked(move |_| {
+            let track_opt = track_like_c.borrow().clone();
+            if let Some(t) = track_opt {
+                let next = !is_liked_c.get();
+                is_liked_c.set(next);
+                if next {
+                    btn_like_c.add_css_class("btn-heart-liked");
+                    btn_like_c.set_icon_name("starred-symbolic");
+                    btn_like_c.set_tooltip_text(Some("Unlike track"));
+                } else {
+                    btn_like_c.remove_css_class("btn-heart-liked");
+                    btn_like_c.set_icon_name("non-starred-symbolic");
+                    btn_like_c.set_tooltip_text(Some("Like track"));
+                }
+                if let Some(ref cb) = *like_cb.borrow() {
+                    cb(t, next);
+                }
+            }
+        });
+
+        // Connect add to playlist button
+        let track_add_pl_c = Rc::clone(&current_track);
+        let add_pl_cb = Rc::clone(&on_add_to_playlist);
+        btn_add_playlist.connect_clicked(move |_| {
+            let track_opt = track_add_pl_c.borrow().clone();
+            if let Some(t) = track_opt {
+                if let Some(ref cb) = *add_pl_cb.borrow() {
+                    cb(t);
                 }
             }
         });
@@ -396,6 +447,7 @@ impl TrackDetailView {
             genre_label,
             btn_play,
             btn_like,
+            btn_add_playlist,
             btn_stash,
             waveform,
             comment_input,
@@ -409,8 +461,11 @@ impl TrackDetailView {
             tab_comments_btn,
             tab_bookmarks_btn,
             current_track,
+            is_liked,
             current_position_ms,
             on_play_track,
+            on_like_track,
+            on_add_to_playlist,
             on_seek,
             on_jump_timestamp,
             on_post_comment,
@@ -443,9 +498,23 @@ impl TrackDetailView {
 
         self.waveform.set_samples(samples);
         self.waveform.set_duration_ms(track.duration);
+        self.set_liked(track.user_favorite.unwrap_or(false));
         if switched_track {
             self.waveform.set_progress(0.0);
             self.update_position(0, track.duration);
+        }
+    }
+
+    pub fn set_liked(&self, liked: bool) {
+        self.is_liked.set(liked);
+        if liked {
+            self.btn_like.add_css_class("btn-heart-liked");
+            self.btn_like.set_icon_name("starred-symbolic");
+            self.btn_like.set_tooltip_text(Some("Unlike track"));
+        } else {
+            self.btn_like.remove_css_class("btn-heart-liked");
+            self.btn_like.set_icon_name("non-starred-symbolic");
+            self.btn_like.set_tooltip_text(Some("Like track"));
         }
     }
 
@@ -854,6 +923,14 @@ impl TrackDetailView {
 
     pub fn connect_stash<F: Fn() + 'static>(&self, f: F) {
         *self.on_stash_toggle.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_like_track<F: Fn(Track, bool) + 'static>(&self, f: F) {
+        *self.on_like_track.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_add_to_playlist<F: Fn(Track) + 'static>(&self, f: F) {
+        *self.on_add_to_playlist.borrow_mut() = Some(Box::new(f));
     }
 
     pub fn current_track(&self) -> Option<Track> {
