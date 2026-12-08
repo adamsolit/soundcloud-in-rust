@@ -1,0 +1,169 @@
+name: CI & Cross-Platform Release
+
+on:
+  push:
+    branches: ["master"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["master"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux-ci:
+    name: Linux Build & Test
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux GTK4 / Libadwaita Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-4-dev \
+            libadwaita-1-dev \
+            libsqlite3-dev \
+            pkg-config \
+            libssl-dev
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Unit & Integration Tests
+        run: cargo test --locked
+
+      - name: Build Linux Release Binary
+        run: cargo build --release --locked
+
+      - name: Package Linux Release Tarball
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        run: |
+          TAG="${GITHUB_REF_NAME:-v1.0.0}"
+          mkdir -p dist-linux
+          install -m 755 target/release/cloudpulse dist-linux/soundcloud
+          tar -czf "soundcloud-${TAG}-linux-x86_64.tar.gz" -C dist-linux soundcloud
+          echo "LINUX_TARBALL=soundcloud-${TAG}-linux-x86_64.tar.gz" >> "$GITHUB_ENV"
+
+      - name: Upload Linux Artifact
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: soundcloud-linux-x86_64
+          path: ${{ env.LINUX_TARBALL }}
+
+      - name: Attach Linux Tarball to Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${GITHUB_REF_NAME}" "${LINUX_TARBALL}" --clobber
+
+  windows-release:
+    name: Windows Build, Test & Package
+    runs-on: windows-latest
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 UCRT64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-sqlite3
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-mpv
+            mingw-w64-ucrt-x86_64-libgomp
+            mingw-w64-ucrt-x86_64-ca-certificates
+            mingw-w64-ucrt-x86_64-adwaita-icon-theme
+            zip
+
+      - name: Run Windows Unit & Integration Tests
+        shell: msys2 {0}
+        run: cargo test --locked --test core_engine_tests
+
+      - name: Build Windows Release Binary
+        shell: msys2 {0}
+        run: cargo build --release --locked
+
+      - name: Package Portable Windows Bundle
+        shell: msys2 {0}
+        run: |
+          TAG="${GITHUB_REF_NAME:-v1.0.0}"
+          DIST_DIR="soundcloud-${TAG}-windows-x86_64"
+          mkdir -p "$DIST_DIR"
+
+          cp target/release/cloudpulse.exe "$DIST_DIR/soundcloud.exe"
+          cp target/release/cloudpulse.exe soundcloud.exe
+          [ -f assets/soundcloud.ico ] && cp assets/soundcloud.ico "$DIST_DIR/"
+          [ -f /ucrt64/bin/mpv.exe ] && cp /ucrt64/bin/mpv.exe "$DIST_DIR/"
+
+          mkdir -p "$DIST_DIR/share/glib-2.0/schemas"
+          cp -r /ucrt64/share/glib-2.0/schemas/* "$DIST_DIR/share/glib-2.0/schemas/" 2>/dev/null || true
+          glib-compile-schemas "$DIST_DIR/share/glib-2.0/schemas/"
+
+          mkdir -p "$DIST_DIR/share/icons"
+          cp -r /ucrt64/share/icons/Adwaita "$DIST_DIR/share/icons/" 2>/dev/null || true
+          cp -r /ucrt64/share/icons/hicolor "$DIST_DIR/share/icons/" 2>/dev/null || true
+
+          if [ -f /ucrt64/etc/ssl/certs/ca-bundle.crt ]; then
+            mkdir -p "$DIST_DIR/etc/ssl/certs"
+            cp /ucrt64/etc/ssl/certs/ca-bundle.crt "$DIST_DIR/etc/ssl/certs/"
+          fi
+
+          cat << 'EOF' > "$DIST_DIR/run.bat"
+          @echo off
+          setlocal
+          cd /d "%~dp0"
+          start "" "%~dp0soundcloud.exe"
+          EOF
+
+          python3 -c "
+          import os, shutil, subprocess
+          dist = '$DIST_DIR'
+          bins = [p for p in [os.path.join(dist, 'soundcloud.exe'), os.path.join(dist, 'mpv.exe')] if os.path.exists(p)]
+          copied, queue = set(), list(bins)
+          while queue:
+              curr = queue.pop(0)
+              res = subprocess.run(['ldd', curr], capture_output=True, text=True)
+              for line in res.stdout.splitlines():
+                  parts = line.strip().split('=>')
+                  if len(parts) == 2:
+                      dll = parts[1].strip().split(' ')[0]
+                      if dll.startswith('/ucrt64') and os.path.exists(dll):
+                          name = os.path.basename(dll)
+                          if name not in copied:
+                              copied.add(name)
+                              dest = os.path.join(dist, name)
+                              shutil.copy2(dll, dest)
+                              queue.append(dest)
+          print(f'Bundled {len(copied)} DLLs')
+          "
+
+          zip -r "soundcloud-${TAG}-windows-x86_64.zip" "$DIST_DIR"
+          echo "WIN_ZIP=soundcloud-${TAG}-windows-x86_64.zip" >> "$GITHUB_ENV"
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: soundcloud-windows-x86_64
+          path: |
+            ${{ env.WIN_ZIP }}
+            soundcloud.exe
+
+      - name: Attach Windows Assets to Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${GITHUB_REF_NAME}" "${WIN_ZIP}" soundcloud.exe --clobber

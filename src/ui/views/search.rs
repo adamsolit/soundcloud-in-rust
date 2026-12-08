@@ -53,7 +53,7 @@ impl SearchView {
             .build();
 
         let search_entry = gtk::SearchEntry::builder()
-            .placeholder_text("Search for artists, bands, tracks, podcasts...")
+            .placeholder_text("Search tracks, artists, playlists, or paste a SoundCloud URL...")
             .css_classes(["sc-search-entry"])
             .hexpand(true)
             .build();

@@ -41,11 +41,35 @@ pub fn show_shortcuts_dialog(parent: &impl IsA<gtk::Window>) {
         .accelerator("<Shift>P")
         .build();
 
+    let sc_vol_up = gtk::ShortcutsShortcut::builder()
+        .title("Volume Up (+5%)")
+        .accelerator("Up")
+        .build();
+
+    let sc_vol_down = gtk::ShortcutsShortcut::builder()
+        .title("Volume Down (-5%)")
+        .accelerator("Down")
+        .build();
+
+    let sc_mute = gtk::ShortcutsShortcut::builder()
+        .title("Mute / Unmute")
+        .accelerator("m")
+        .build();
+
+    let sc_bookmark = gtk::ShortcutsShortcut::builder()
+        .title("Add Named Bookmark at Current Timestamp")
+        .accelerator("b")
+        .build();
+
     group_playback.append(&sc_play);
     group_playback.append(&sc_seek_bwd);
     group_playback.append(&sc_seek_fwd);
     group_playback.append(&sc_next);
     group_playback.append(&sc_prev);
+    group_playback.append(&sc_vol_up);
+    group_playback.append(&sc_vol_down);
+    group_playback.append(&sc_mute);
+    group_playback.append(&sc_bookmark);
 
     // 2. Navigation & Layout Group
     let group_nav = gtk::ShortcutsGroup::builder()

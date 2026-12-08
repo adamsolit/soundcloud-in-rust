@@ -22,14 +22,14 @@ pub fn scan_for_soundcloud_cookies_report() -> CookieScanReport {
     let mut candidate_dbs = Vec::new();
     let mut seen_paths = HashSet::new();
 
-    let home_path = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("."));
-
     // 1. Linux native Gecko & Chromium browser profile roots
     #[cfg(not(target_os = "windows"))]
     {
+        let home_path = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from("."));
+
         let linux_roots: &[&[&str]] = &[
             // Gecko / Firefox family
             &[".config", "mozilla", "firefox"],

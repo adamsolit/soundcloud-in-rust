@@ -1067,6 +1067,22 @@ impl PlayerBar {
         });
     }
 
+    pub fn set_volume(&self, vol: f64) {
+        let clamped = vol.clamp(0.0, 1.0);
+        if (self.volume_scale.value() - clamped).abs() > 0.001 {
+            self.volume_scale.set_value(clamped);
+        }
+    }
+
+    pub fn adjust_volume(&self, delta: f64) {
+        let next = (self.volume_scale.value() + delta).clamp(0.0, 1.0);
+        self.volume_scale.set_value(next);
+    }
+
+    pub fn toggle_mute(&self) {
+        self.vol_btn.emit_clicked();
+    }
+
     pub fn connect_like<F: Fn(bool) + 'static>(&self, f: F) {
         let is_liked = Rc::clone(&self.is_liked);
         let like_btn = self.like_btn.clone();

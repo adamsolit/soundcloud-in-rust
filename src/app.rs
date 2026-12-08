@@ -72,11 +72,16 @@ impl Application {
 
         let audio_close = Arc::clone(&application.state.audio);
         let state_close = Rc::clone(&application.state);
+        let win_close_req = Rc::clone(&application.window);
         application.window.window().connect_close_request(move |_| {
             info!("Window close requested. Terminating CloudPulse completely...");
+            save_window_geometry(&state_close.db, &win_close_req);
             if let Some(ref track) = *state_close.current_track.borrow() {
                 let pos = audio_close.get_position_ms();
                 let _ = state_close.db.save_playback_state(track, pos);
+            }
+            if let Some(gtk_app) = win_close_req.window().application() {
+                gtk_app.withdraw_notification("now-playing");
             }
             state_close.discord.clear();
             audio_close.terminate();
@@ -89,11 +94,16 @@ impl Application {
         let action_quit = gtk4::gio::SimpleAction::new("quit", None);
         let audio_quit = Arc::clone(&application.state.audio);
         let state_quit = Rc::clone(&application.state);
+        let win_quit = Rc::clone(&application.window);
         action_quit.connect_activate(move |_, _| {
             info!("Quit action triggered via accelerator. Terminating completely...");
+            save_window_geometry(&state_quit.db, &win_quit);
             if let Some(ref track) = *state_quit.current_track.borrow() {
                 let pos = audio_quit.get_position_ms();
                 let _ = state_quit.db.save_playback_state(track, pos);
+            }
+            if let Some(gtk_app) = win_quit.window().application() {
+                gtk_app.withdraw_notification("now-playing");
             }
             state_quit.discord.clear();
             audio_quit.terminate();
@@ -228,6 +238,11 @@ impl Application {
                 return glib::Propagation::Stop;
             }
 
+            if matches_shortcut_key(win_ref, key, keycode, modifier, gdk4::Key::m, gdk4::Key::M) {
+                win_key.player_bar().toggle_mute();
+                return glib::Propagation::Stop;
+            }
+
             match key {
                 gdk4::Key::space => {
                     if let Some(focus) = gtk4::prelude::GtkWindowExt::focus(win_ref) {
@@ -327,6 +342,14 @@ impl Application {
                             }
                         });
                     }
+                    glib::Propagation::Stop
+                }
+                gdk4::Key::Up => {
+                    win_key.player_bar().adjust_volume(0.05);
+                    glib::Propagation::Stop
+                }
+                gdk4::Key::Down => {
+                    win_key.player_bar().adjust_volume(-0.05);
                     glib::Propagation::Stop
                 }
                 _ => glib::Propagation::Proceed,
@@ -602,6 +625,7 @@ impl Application {
                         let curr = q.current.clone();
                         let items = q.items.clone();
                         drop(q);
+                        let _ = state_clone.db.set_bool_setting("playback_shuffle", shuffle);
                         app_win.library_view.playlist_view.set_shuffle_active(shuffle);
                         app_win.player_bar().set_shuffle(shuffle);
                         app_win.player_bar().update_queue(curr.as_ref(), &items);
@@ -619,6 +643,7 @@ impl Application {
                             crate::mpris::LoopStatus::Playlist => crate::audio::types::RepeatMode::All,
                         };
                         audio_clone.get_queue().lock().unwrap().repeat_mode = mode;
+                        let _ = state_clone.db.set_setting("playback_repeat", repeat_mode_to_str(mode));
                         app_win.player_bar().set_repeat_mode(mode);
                         let mpris_holder = Rc::clone(&state_clone.mpris);
                         glib::spawn_future_local(async move {
@@ -628,7 +653,10 @@ impl Application {
                         });
                     }
                     MprisCommand::SetVolume(vol) => {
-                        audio_clone.set_volume(vol);
+                        let clamped = vol.clamp(0.0, 1.0);
+                        audio_clone.set_volume(clamped);
+                        app_win.player_bar().set_volume(clamped);
+                        let _ = state_clone.db.set_setting("playback_volume", &format!("{:.3}", clamped));
                     }
                 }
             }
@@ -881,8 +909,10 @@ impl Application {
         // Volume control
         let audio_vol = Arc::clone(&audio_c);
         let mpris_vol = Rc::clone(&self.state.mpris);
+        let db_vol = self.state.db.clone();
         player_bar.connect_volume(move |vol| {
             audio_vol.set_volume(vol);
+            let _ = db_vol.set_setting("playback_volume", &format!("{:.3}", vol));
             if let Some(ref m) = *mpris_vol.borrow() {
                 m.handler.set_volume(vol);
             }
@@ -929,6 +959,7 @@ impl Application {
             let curr = q.current.clone();
             let items = q.items.clone();
             drop(q);
+            let _ = state_shuf.db.set_bool_setting("playback_shuffle", active);
             win_shuf.library_view.playlist_view.set_shuffle_active(active);
             win_shuf.player_bar().set_shuffle(active);
             win_shuf.player_bar().update_queue(curr.as_ref(), &items);
@@ -947,6 +978,7 @@ impl Application {
         let state_rep = Rc::clone(&state_c);
         player_bar.connect_repeat(move || {
             let new_mode = audio_rep.get_queue().lock().unwrap().cycle_repeat();
+            let _ = state_rep.db.set_setting("playback_repeat", repeat_mode_to_str(new_mode));
             win_rep.player_bar().set_repeat_mode(new_mode);
             let m_c = Rc::clone(&state_rep.mpris);
             glib::spawn_future_local(async move {
@@ -1355,6 +1387,10 @@ impl Application {
         self.window.search_view.connect_search(move |query, filter| {
             let s = Rc::clone(&s_search);
             let w = Rc::clone(&w_search);
+            if crate::url_handler::is_soundcloud_url(&query) {
+                open_soundcloud_url_internal(&s, &w, &query);
+                return;
+            }
             glib::spawn_future_local(async move {
                 w.search_view.set_loading(true);
                 match s.client.search(&query, filter, 30).await {
@@ -1799,6 +1835,7 @@ impl Application {
             let curr = q.current.clone();
             let items = q.items.clone();
             drop(q);
+            let _ = state_pl_shuf.db.set_bool_setting("playback_shuffle", active);
             win_pl_shuf.player_bar().set_shuffle(active);
             win_pl_shuf.player_bar().update_queue(curr.as_ref(), &items);
             let m_c = Rc::clone(&state_pl_shuf.mpris);
@@ -2356,12 +2393,69 @@ impl Application {
     }
 
     fn load_initial_data(&self) {
+        // Restore window geometry (width, height, maximized) across restarts
+        let saved_w = self
+            .state
+            .db
+            .get_setting("window_width")
+            .ok()
+            .flatten()
+            .and_then(|s| s.parse::<i32>().ok())
+            .filter(|&w| w >= 640 && w <= 7680);
+        let saved_h = self
+            .state
+            .db
+            .get_setting("window_height")
+            .ok()
+            .flatten()
+            .and_then(|s| s.parse::<i32>().ok())
+            .filter(|&h| h >= 480 && h <= 4320);
+        if let (Some(w), Some(h)) = (saved_w, saved_h) {
+            self.window.window().set_default_size(w, h);
+            self.window.normal_size.set((w, h));
+        }
+        if self.state.db.get_bool_setting("window_maximized", false) {
+            self.window.window().maximize();
+        }
+
         // Restore sidebar collapse state if previously saved
         if let Ok(Some(col_str)) = self.state.db.get_setting("sidebar_collapsed") {
             if col_str == "true" || col_str == "1" {
                 self.window.sidebar().set_collapsed(true);
             }
         }
+
+        // Restore saved volume, shuffle, and repeat preferences
+        let saved_vol = self
+            .state
+            .db
+            .get_setting("playback_volume")
+            .ok()
+            .flatten()
+            .and_then(|s| s.parse::<f64>().ok())
+            .map(|v| v.clamp(0.0, 1.0))
+            .unwrap_or(1.0);
+        self.state.audio.set_volume(saved_vol);
+        self.window.player_bar().set_volume(saved_vol);
+
+        let saved_shuffle = self.state.db.get_bool_setting("playback_shuffle", false);
+        let saved_repeat = self
+            .state
+            .db
+            .get_setting("playback_repeat")
+            .ok()
+            .flatten()
+            .map(|s| repeat_mode_from_str(&s))
+            .unwrap_or(crate::audio::types::RepeatMode::Off);
+        {
+            let q_arc = self.state.audio.get_queue();
+            let mut q = q_arc.lock().unwrap();
+            q.set_shuffle(saved_shuffle);
+            q.repeat_mode = saved_repeat;
+        }
+        self.window.player_bar().set_shuffle(saved_shuffle);
+        self.window.library_view.playlist_view.set_shuffle_active(saved_shuffle);
+        self.window.player_bar().set_repeat_mode(saved_repeat);
 
         // Restore audio normalization setting
         let norm_enabled = self.state.db.get_bool_setting("audio_normalization", false);
@@ -2566,52 +2660,111 @@ impl Application {
     }
 
     pub fn open_soundcloud_url(&self, raw_url: &str) {
-        let trimmed = raw_url.trim().to_string();
-        if trimmed.is_empty() {
-            return;
-        }
-        info!("Opening external SoundCloud URL in app: {}", trimmed);
-        self.window.window().present();
-        self.window.show_toast("Opening SoundCloud link...");
-
-        let s = Rc::clone(&self.state);
-        let w = Rc::clone(&self.window);
-        glib::spawn_future_local(async move {
-            match s.client.resolve_url(&trimmed).await {
-                Ok(crate::api::client::ResolvedSoundCloudUrl::Track(track)) => {
-                    let title = track.title.clone();
-                    show_track_detail_internal(&s, &w, track.clone());
-                    let _ = play_track_internal(&s, &w, track).await;
-                    w.show_toast(&format!("Playing '{}'", title));
-                }
-                Ok(crate::api::client::ResolvedSoundCloudUrl::Playlist(mut pl)) => {
-                    let pl_id = pl.id;
-                    let pl_title = pl.title.clone();
-                    let has_full_tracks = !pl.tracks.is_empty()
-                        && pl.tracks.iter().all(|t| t.title != "SoundCloud Track");
-                    w.library_view.show_playlists_tab();
-                    w.show_view("library");
-                    w.sidebar().set_active(crate::ui::sidebar::NavTarget::Library);
-                    if has_full_tracks {
-                        stamp_liked_tracks(&s.db, &mut pl.tracks);
-                        w.library_view.playlist_view.open_playlist_detail(pl);
-                    } else {
-                        open_playlist_detail_live(&s, &w, pl_id).await;
-                    }
-                    w.show_toast(&format!("Opened playlist '{}'", pl_title));
-                }
-                Ok(crate::api::client::ResolvedSoundCloudUrl::User(user)) => {
-                    let uname = user.username.clone();
-                    show_artist_profile_internal(&s, &w, user.id);
-                    w.show_toast(&format!("Opened @{}", uname));
-                }
-                Err(e) => {
-                    warn!("Failed to resolve SoundCloud URL '{}': {}", trimmed, e);
-                    w.show_toast("Could not open SoundCloud link");
-                }
-            }
-        });
+        open_soundcloud_url_internal(&self.state, &self.window, raw_url);
     }
+}
+
+fn repeat_mode_to_str(mode: crate::audio::types::RepeatMode) -> &'static str {
+    match mode {
+        crate::audio::types::RepeatMode::Off => "off",
+        crate::audio::types::RepeatMode::All => "all",
+        crate::audio::types::RepeatMode::One => "one",
+    }
+}
+
+fn repeat_mode_from_str(s: &str) -> crate::audio::types::RepeatMode {
+    match s {
+        "all" => crate::audio::types::RepeatMode::All,
+        "one" => crate::audio::types::RepeatMode::One,
+        _ => crate::audio::types::RepeatMode::Off,
+    }
+}
+
+fn save_window_geometry(db: &Database, window: &MainWindow) {
+    if window.is_mini_player.get() {
+        let (w, h) = window.normal_size.get();
+        if w >= 640 && h >= 480 {
+            let _ = db.set_setting("window_width", &w.to_string());
+            let _ = db.set_setting("window_height", &h.to_string());
+        }
+        let _ = db.set_bool_setting("window_maximized", false);
+        return;
+    }
+    let win = window.window();
+    let maximized = win.is_maximized();
+    let _ = db.set_bool_setting("window_maximized", maximized);
+    if !maximized {
+        let w = win.width();
+        let h = win.height();
+        if w >= 640 && h >= 480 {
+            let _ = db.set_setting("window_width", &w.to_string());
+            let _ = db.set_setting("window_height", &h.to_string());
+        }
+    }
+}
+
+fn send_now_playing_notification(state: &AppState, window: &MainWindow, track: &Track) {
+    if !state.db.get_bool_setting("desktop_notifications", true) {
+        return;
+    }
+    if window.window().is_active() {
+        return;
+    }
+    if let Some(gtk_app) = window.window().application() {
+        let notif = gtk4::gio::Notification::new(&track.title);
+        notif.set_body(Some(track.artist_name()));
+        let icon = gtk4::gio::ThemedIcon::new("org.cloudpulse.SoundCloud");
+        notif.set_icon(&icon);
+        gtk_app.send_notification(Some("now-playing"), &notif);
+    }
+}
+
+fn open_soundcloud_url_internal(state: &Rc<AppState>, window: &Rc<MainWindow>, raw_url: &str) {
+    let trimmed = raw_url.trim().to_string();
+    if trimmed.is_empty() {
+        return;
+    }
+    info!("Opening SoundCloud URL in app: {}", trimmed);
+    window.window().present();
+    window.show_toast("Opening SoundCloud link...");
+
+    let s = Rc::clone(state);
+    let w = Rc::clone(window);
+    glib::spawn_future_local(async move {
+        match s.client.resolve_url(&trimmed).await {
+            Ok(crate::api::client::ResolvedSoundCloudUrl::Track(track)) => {
+                let title = track.title.clone();
+                show_track_detail_internal(&s, &w, track.clone());
+                let _ = play_track_internal(&s, &w, track).await;
+                w.show_toast(&format!("Playing '{}'", title));
+            }
+            Ok(crate::api::client::ResolvedSoundCloudUrl::Playlist(mut pl)) => {
+                let pl_id = pl.id;
+                let pl_title = pl.title.clone();
+                let has_full_tracks = !pl.tracks.is_empty()
+                    && pl.tracks.iter().all(|t| t.title != "SoundCloud Track");
+                w.library_view.show_playlists_tab();
+                w.show_view("library");
+                w.sidebar().set_active(crate::ui::sidebar::NavTarget::Library);
+                if has_full_tracks {
+                    stamp_liked_tracks(&s.db, &mut pl.tracks);
+                    w.library_view.playlist_view.open_playlist_detail(pl);
+                } else {
+                    open_playlist_detail_live(&s, &w, pl_id).await;
+                }
+                w.show_toast(&format!("Opened playlist '{}'", pl_title));
+            }
+            Ok(crate::api::client::ResolvedSoundCloudUrl::User(user)) => {
+                let uname = user.username.clone();
+                show_artist_profile_internal(&s, &w, user.id);
+                w.show_toast(&format!("Opened @{}", uname));
+            }
+            Err(e) => {
+                warn!("Failed to resolve SoundCloud URL '{}': {}", trimmed, e);
+                w.show_toast("Could not open SoundCloud link");
+            }
+        }
+    });
 }
 
 fn refresh_personalized_genres(state: &AppState, window: &MainWindow) {
@@ -3051,6 +3204,7 @@ async fn play_track_internal_with_seek(
                 state.discord.clear();
                 window.player_bar().update_playback_state(false);
                 window.mini_player().update_playback_state(false);
+                window.show_toast("Audio playback error — check audio output / mpv");
             } else {
                 // Record history and cache track in database
                 let _ = state.db.cache_track(&track, false);
@@ -3059,6 +3213,9 @@ async fn play_track_internal_with_seek(
 
                 // Update Discord Rich Presence ("SoundCloud")
                 state.discord.update(Some(track.clone()), true, seek_to_ms);
+
+                // Send native background desktop notification if enabled & unfocused
+                send_now_playing_notification(state, window, &track);
 
                 // Update MPRIS / Windows SMTC metadata
                 if let Some(ref m) = *state.mpris.borrow() {
@@ -3083,6 +3240,7 @@ async fn play_track_internal_with_seek(
             state.discord.clear();
             window.player_bar().update_playback_state(false);
             window.mini_player().update_playback_state(false);
+            window.show_toast("Could not stream track (unavailable, geo-restricted, or offline)");
         }
     }
 
