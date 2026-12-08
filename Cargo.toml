@@ -3,12 +3,12 @@ name = "cloudpulse"
 version = "0.1.0"
 edition = "2024"
 authors = ["adamsolit"]
-description = "High-performance native Linux desktop client for SoundCloud built with GTK4 and Libadwaita"
+description = "Lightweight native desktop client for SoundCloud built with Rust, GTK4, Libadwaita, and MPV"
 license = "MIT"
 readme = "README.md"
 repository = "https://github.com/adamsolit/soundcloud-in-rust"
 homepage = "https://github.com/adamsolit/soundcloud-in-rust"
-keywords = ["soundcloud", "audio", "streaming", "gtk4", "wayland"]
+keywords = ["soundcloud", "audio", "streaming", "gtk4", "mpv"]
 categories = ["multimedia::audio"]
 
 [dependencies]
