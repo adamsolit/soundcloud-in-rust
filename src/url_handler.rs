@@ -191,15 +191,41 @@ pub fn set_linux_web_link_interception(enabled: bool) -> Result<()> {
     Ok(())
 }
 
+/// Sends a URL directly to the running GTK4 `org.cloudpulse.SoundCloud` instance via D-Bus
+/// `org.freedesktop.Application.Open` (which triggers `connect_open` in `main.rs`).
+#[cfg(target_os = "linux")]
+pub fn forward_url_to_running_app(url: &str) -> bool {
+    let escaped = url.replace('\\', "\\\\").replace('\'', "\\'");
+    let uris_arg = format!("['{}']", escaped);
+    std::process::Command::new("gdbus")
+        .args([
+            "call",
+            "--session",
+            "--dest",
+            "org.cloudpulse.SoundCloud",
+            "--object-path",
+            "/org/cloudpulse/SoundCloud",
+            "--method",
+            "org.freedesktop.Application.Open",
+            &uris_arg,
+            "{}",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
 /// Fast-path CLI router invoked by `soundcloud --handle-url <url>`.
 /// Returns `true` if handled (process should exit immediately), or `false` to continue normal GTK launch.
 #[cfg(target_os = "linux")]
 pub fn handle_linux_router_cli(url: &str) -> bool {
     if is_soundcloud_url(url) && is_app_running_in_background() {
-        let _ = std::process::Command::new("gapplication")
-            .args(["open", "org.cloudpulse.SoundCloud", url])
-            .status();
-        return true;
+        if forward_url_to_running_app(url) {
+            return true;
+        }
     }
 
     // Forward to the user's real default browser immediately

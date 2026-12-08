@@ -19,6 +19,12 @@ fn main() {
             if cloudpulse::url_handler::handle_linux_router_cli(&args[2]) {
                 return;
             }
+        } else if args.len() >= 2 && args[1] == "--enable-link-router" {
+            let _ = cloudpulse::url_handler::set_linux_web_link_interception(true);
+            return;
+        } else if args.len() >= 2 && args[1] == "--disable-link-router" {
+            let _ = cloudpulse::url_handler::set_linux_web_link_interception(false);
+            return;
         }
     }
 

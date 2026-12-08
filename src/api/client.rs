@@ -1301,11 +1301,25 @@ impl SoundCloudClient {
         Ok(())
     }
 
-    /// Resolves any SoundCloud web or shortlink URL (`soundcloud.com/...`, `on.soundcloud.com/...`, `soundcloud://...`)
+    /// Resolves any SoundCloud web or shortlink URL (`soundcloud.com/...`, `m.soundcloud.com/...`, `on.soundcloud.com/...`, `soundcloud://...`)
     pub async fn resolve_url(&self, raw_url: &str) -> Result<ResolvedSoundCloudUrl> {
         let mut normalized = raw_url.trim().to_string();
         if let Some(rest) = normalized.strip_prefix("soundcloud://") {
             let path = rest.trim_start_matches('/');
+            // Direct numeric ID URIs: soundcloud://tracks/123, soundcloud://playlists/123, soundcloud://users/123
+            let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+            if parts.len() == 2 {
+                if let Ok(id) = parts[1].parse::<u64>() {
+                    match parts[0] {
+                        "tracks" | "track" => return Ok(ResolvedSoundCloudUrl::Track(self.get_track(id).await?)),
+                        "playlists" | "playlist" | "sets" => {
+                            return Ok(ResolvedSoundCloudUrl::Playlist(self.get_playlist_details(id).await?));
+                        }
+                        "users" | "user" => return Ok(ResolvedSoundCloudUrl::User(self.get_user_profile(id).await?)),
+                        _ => {}
+                    }
+                }
+            }
             normalized = if path.starts_with("http") {
                 path.to_string()
             } else {
@@ -1320,6 +1334,18 @@ impl SoundCloudClient {
                     normalized = resp.url().to_string();
                 }
             }
+        }
+
+        // Normalize scheme & host (m.soundcloud.com / www.soundcloud.com -> soundcloud.com) because
+        // SoundCloud's /resolve endpoint returns 404 for m.soundcloud.com URLs.
+        if let Ok(mut parsed) = url::Url::parse(&normalized) {
+            let _ = parsed.set_scheme("https");
+            if let Some(host) = parsed.host_str().map(|h| h.to_ascii_lowercase()) {
+                if host == "m.soundcloud.com" || host == "www.soundcloud.com" {
+                    let _ = parsed.set_host(Some("soundcloud.com"));
+                }
+            }
+            normalized = parsed.to_string();
         }
 
         let encoded = urlencoding::encode(&normalized);
