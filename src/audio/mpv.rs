@@ -59,7 +59,7 @@ mod win_pipe {
             lp_buffer: *mut u8,
             n_number_of_bytes_to_read: u32,
             lp_number_of_bytes_read: *mut u32,
-            lp_overlapped: *mut Overlapped,
+            lp_overlapped: *mut c_void,
         ) -> i32;
         fn WriteFile(
             h_file: Handle,
@@ -236,7 +236,15 @@ mod win_pipe {
                 h_event: self.event,
             };
             let chunk = buf.len().min(u32::MAX as usize) as u32;
-            let ok = unsafe { ReadFile(self.pipe.handle, buf.as_mut_ptr(), chunk, null_mut(), &mut ov) };
+            let ok = unsafe {
+                ReadFile(
+                    self.pipe.handle,
+                    buf.as_mut_ptr(),
+                    chunk,
+                    null_mut(),
+                    &mut ov as *mut Overlapped as *mut c_void,
+                )
+            };
             if ok != 0 {
                 return finish_overlapped(self.pipe.handle, &mut ov, true);
             }

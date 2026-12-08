@@ -602,6 +602,65 @@ fn test_soundcloud_url_matcher() {
 }
 
 #[test]
+fn test_chromium_cookie_decryption_linux_and_windows_including_v24_domain_hash() {
+    use aes::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
+    use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
+    use cloudpulse::api::browser_cookies::{
+        decrypt_aes256_gcm_cookie, decrypt_linux_chromium_cookie_with_password, extract_chromium_plaintext,
+    };
+    use sha2::{Digest, Sha256};
+
+    let sample_token = "2-293444-10294829-testTokenValue123";
+    let host_key = ".soundcloud.com";
+
+    // 1. Chromium 130+ (meta.version = 24) 32-byte SHA-256 domain hash prefix
+    let mut prefixed = Sha256::digest(host_key.as_bytes()).to_vec();
+    prefixed.extend_from_slice(sample_token.as_bytes());
+    assert_eq!(
+        extract_chromium_plaintext(&prefixed, host_key, 24).as_deref(),
+        Some(sample_token)
+    );
+    // Legacy Chromium (meta.version < 24) without domain hash prefix
+    assert_eq!(
+        extract_chromium_plaintext(sample_token.as_bytes(), host_key, 21).as_deref(),
+        Some(sample_token)
+    );
+
+    // 2. Windows Chromium AES-256-GCM (v10) with Chromium 130+ SHA-256 domain prefix
+    let master_key = [0x42u8; 32];
+    let nonce_bytes = [0x11u8; 12];
+    let cipher = Aes256Gcm::new_from_slice(&master_key).unwrap();
+    let ct = cipher
+        .encrypt(Nonce::from_slice(&nonce_bytes), prefixed.as_slice())
+        .unwrap();
+    let mut win_blob = b"v10".to_vec();
+    win_blob.extend_from_slice(&nonce_bytes);
+    win_blob.extend_from_slice(&ct);
+    assert_eq!(
+        decrypt_aes256_gcm_cookie(&win_blob, &master_key, host_key, 24).as_deref(),
+        Some(sample_token)
+    );
+
+    // 3. Linux Chromium AES-128-CBC (v11) with Chromium 130+ SHA-256 domain prefix
+    type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;
+    // PBKDF2-HMAC-SHA1(password="peanuts", salt="saltysalt", iter=1, len=16) = fd621fe5a2b402539dfa147ca9272778
+    let peanuts_key: [u8; 16] = [
+        0xfd, 0x62, 0x1f, 0xe5, 0xa2, 0xb4, 0x02, 0x53,
+        0x9d, 0xfa, 0x14, 0x7c, 0xa9, 0x27, 0x27, 0x78,
+    ];
+    let iv = [b' '; 16];
+    let cbc_ct = Aes128CbcEnc::new_from_slices(&peanuts_key, &iv)
+        .unwrap()
+        .encrypt_padded_vec_mut::<Pkcs7>(&prefixed);
+    let mut linux_blob = b"v11".to_vec();
+    linux_blob.extend_from_slice(&cbc_ct);
+    assert_eq!(
+        decrypt_linux_chromium_cookie_with_password(&linux_blob, "peanuts", host_key, 24).as_deref(),
+        Some(sample_token)
+    );
+}
+
+#[test]
 fn test_two_way_sync_db_preserves_likes_and_caches_playlists() {
     use cloudpulse::models::playlist::Playlist;
 

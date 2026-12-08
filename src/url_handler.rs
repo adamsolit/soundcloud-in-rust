@@ -288,8 +288,7 @@ where
             lp_security_attributes: *const c_void,
         ) -> Handle;
         fn ConnectNamedPipe(h_named_pipe: Handle, lp_overlapped: *mut c_void) -> i32;
-        #[link_name = "ReadFile"]
-        fn win_read_file(
+        fn ReadFile(
             h_file: Handle,
             lp_buffer: *mut u8,
             n_number_of_bytes_to_read: u32,
@@ -332,7 +331,7 @@ where
                 let mut buf = [0u8; 4096];
                 let mut read_len: u32 = 0;
                 let ok = unsafe {
-                    win_read_file(pipe, buf.as_mut_ptr(), buf.len() as u32, &mut read_len, null_mut())
+                    ReadFile(pipe, buf.as_mut_ptr(), buf.len() as u32, &mut read_len, null_mut())
                 };
                 if ok != 0 && read_len > 0 {
                     let text = String::from_utf8_lossy(&buf[..read_len as usize]);

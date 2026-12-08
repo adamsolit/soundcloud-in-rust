@@ -2044,14 +2044,15 @@ impl Application {
             let s = Rc::clone(&s_auto);
             let w = Rc::clone(&w_auto);
             glib::spawn_future_local(async move {
+                w.settings_view.set_loading(true);
                 w.settings_view.set_status("Scanning browser profiles for soundcloud.com cookies...", false);
-                let candidates = tokio::task::spawn_blocking(crate::api::browser_cookies::scan_for_soundcloud_cookies)
+                let report = tokio::task::spawn_blocking(crate::api::browser_cookies::scan_for_soundcloud_cookies_report)
                     .await
                     .unwrap_or_default();
 
                 let mut matched = None;
                 let mut last_err = None;
-                for token in candidates {
+                for token in report.tokens {
                     w.settings_view.set_status("Found session cookie! Verifying with SoundCloud...", false);
                     match s.client.validate_oauth_token(&token).await {
                         Ok(user) => {
@@ -2073,6 +2074,24 @@ impl Application {
                     apply_auth_ui_state(&w, Some(&user));
                     w.settings_view.set_status(&format!("Auto-detected and connected as @{}!", user.username), false);
                     let _ = sync_user_data_internal(&s, &w).await;
+                } else if !report.app_bound_v20_browsers.is_empty() {
+                    let browsers = report.app_bound_v20_browsers.join(", ");
+                    w.settings_view.set_status(
+                        &format!(
+                            "Found a SoundCloud cookie in {} using Windows App-Bound (v20) encryption, which Windows blocks other apps from reading. Paste your oauth_token manually below, or sign in using Firefox / Zen / Brave / Opera.",
+                            browsers
+                        ),
+                        true,
+                    );
+                } else if !report.locked_browsers.is_empty() {
+                    let browsers = report.locked_browsers.join(", ");
+                    w.settings_view.set_status(
+                        &format!(
+                            "Cookie database in {} is locked while the browser is open. Close {} briefly and click Auto-Detect again, or paste your oauth_token below.",
+                            browsers, browsers
+                        ),
+                        true,
+                    );
                 } else if let Some(e) = last_err {
                     w.settings_view.set_status(
                         &format!("Browser cookie expired or invalid ({}). Refresh soundcloud.com in your browser and try again.", e),
@@ -2080,10 +2099,11 @@ impl Application {
                     );
                 } else {
                     w.settings_view.set_status(
-                        "No active soundcloud.com cookie found in local browser profiles. Please sign in to soundcloud.com in your browser first, or paste the oauth_token manually.",
+                        "No active soundcloud.com cookie found in local browser profiles. Sign in to soundcloud.com in your browser first, or paste the oauth_token manually.",
                         true,
                     );
                 }
+                w.settings_view.set_loading(false);
             });
         });
 
