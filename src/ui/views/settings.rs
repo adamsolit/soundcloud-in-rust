@@ -40,6 +40,8 @@ pub struct SettingsView {
     // Playback & Desktop Preferences
     switch_normalization: gtk::Switch,
     switch_notifications: gtk::Switch,
+    switch_discord_rpc: gtk::Switch,
+    switch_intercept_links: gtk::Switch,
     // Theme selection buttons
     btn_theme_anthropic: gtk::Button,
     btn_theme_obsidian: gtk::Button,
@@ -47,6 +49,7 @@ pub struct SettingsView {
     status_label: gtk::Label,
     spinner: gtk::Spinner,
     // Callbacks
+    updating_switches: Rc<std::cell::Cell<bool>>,
     on_theme_changed: Rc<RefCell<Option<Box<dyn Fn(crate::ui::theme::AppTheme)>>>>,
     on_connect_token: Rc<RefCell<Option<Box<dyn Fn(String)>>>>,
     on_auto_detect_cookie: Rc<RefCell<Option<Box<dyn Fn()>>>>,
@@ -57,6 +60,8 @@ pub struct SettingsView {
     on_clear_cache: Rc<RefCell<Option<Box<dyn Fn()>>>>,
     on_toggle_normalization: Rc<RefCell<Option<Box<dyn Fn(bool)>>>>,
     on_toggle_notifications: Rc<RefCell<Option<Box<dyn Fn(bool)>>>>,
+    on_toggle_discord_rpc: Rc<RefCell<Option<Box<dyn Fn(bool)>>>>,
+    on_toggle_intercept_links: Rc<RefCell<Option<Box<dyn Fn(bool)>>>>,
     on_update_profile: Rc<RefCell<Option<Box<dyn Fn(String, Option<String>, Option<String>, Option<String>, Option<String>)>>>>,
 }
 
@@ -655,9 +660,72 @@ impl SettingsView {
         notif_row.append(&notif_text_box);
         notif_row.append(&switch_notifications);
 
+        // Row 3: Discord Rich Presence
+        let rpc_row = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(12)
+            .build();
+        let rpc_text_box = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(2)
+            .hexpand(true)
+            .build();
+        let rpc_lbl = gtk::Label::builder()
+            .label("Discord Rich Presence")
+            .css_classes(["track-card-title"])
+            .halign(gtk::Align::Start)
+            .build();
+        let rpc_sub = gtk::Label::builder()
+            .label("Show what you're listening to on Discord as 'SoundCloud' with artwork, artist, and live timestamp.")
+            .css_classes(["player-artist"])
+            .halign(gtk::Align::Start)
+            .wrap(true)
+            .build();
+        rpc_text_box.append(&rpc_lbl);
+        rpc_text_box.append(&rpc_sub);
+        let switch_discord_rpc = gtk::Switch::builder()
+            .valign(gtk::Align::Center)
+            .active(true)
+            .build();
+        rpc_row.append(&rpc_text_box);
+        rpc_row.append(&switch_discord_rpc);
+
+        // Row 4: Intercept SoundCloud Web Links
+        let link_row = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(12)
+            .build();
+        let link_text_box = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(2)
+            .hexpand(true)
+            .build();
+        let link_lbl = gtk::Label::builder()
+            .label("Open SoundCloud Links in App")
+            .css_classes(["track-card-title"])
+            .halign(gtk::Align::Start)
+            .build();
+        let link_sub = gtk::Label::builder()
+            .label("When running in the background on Linux, clicking https://soundcloud.com links opens them here instead of your browser (other websites still open in your browser).")
+            .css_classes(["player-artist"])
+            .halign(gtk::Align::Start)
+            .wrap(true)
+            .build();
+        link_text_box.append(&link_lbl);
+        link_text_box.append(&link_sub);
+        let switch_intercept_links = gtk::Switch::builder()
+            .valign(gtk::Align::Center)
+            .active(false)
+            .build();
+        link_row.append(&link_text_box);
+        link_row.append(&switch_intercept_links);
+
         prefs_group.append(&prefs_title);
         prefs_group.append(&norm_row);
         prefs_group.append(&notif_row);
+        prefs_group.append(&rpc_row);
+        #[cfg(target_os = "linux")]
+        prefs_group.append(&link_row);
         form_box.append(&prefs_group);
 
         // Status Feedback Banner
@@ -786,21 +854,52 @@ impl SettingsView {
         });
 
         // Preferences callbacks
+        let updating_switches = Rc::new(std::cell::Cell::new(false));
         let on_toggle_normalization: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> = Rc::new(RefCell::new(None));
         let on_toggle_notifications: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> = Rc::new(RefCell::new(None));
+        let on_toggle_discord_rpc: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> = Rc::new(RefCell::new(None));
+        let on_toggle_intercept_links: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> = Rc::new(RefCell::new(None));
 
         let norm_cb = Rc::clone(&on_toggle_normalization);
+        let upd_norm = Rc::clone(&updating_switches);
         switch_normalization.connect_state_set(move |_, state| {
-            if let Some(ref cb) = *norm_cb.borrow() {
-                cb(state);
+            if !upd_norm.get() {
+                if let Some(ref cb) = *norm_cb.borrow() {
+                    cb(state);
+                }
             }
             glib::Propagation::Proceed
         });
 
         let notif_pref_cb = Rc::clone(&on_toggle_notifications);
+        let upd_notif = Rc::clone(&updating_switches);
         switch_notifications.connect_state_set(move |_, state| {
-            if let Some(ref cb) = *notif_pref_cb.borrow() {
-                cb(state);
+            if !upd_notif.get() {
+                if let Some(ref cb) = *notif_pref_cb.borrow() {
+                    cb(state);
+                }
+            }
+            glib::Propagation::Proceed
+        });
+
+        let rpc_pref_cb = Rc::clone(&on_toggle_discord_rpc);
+        let upd_rpc = Rc::clone(&updating_switches);
+        switch_discord_rpc.connect_state_set(move |_, state| {
+            if !upd_rpc.get() {
+                if let Some(ref cb) = *rpc_pref_cb.borrow() {
+                    cb(state);
+                }
+            }
+            glib::Propagation::Proceed
+        });
+
+        let link_pref_cb = Rc::clone(&on_toggle_intercept_links);
+        let upd_link = Rc::clone(&updating_switches);
+        switch_intercept_links.connect_state_set(move |_, state| {
+            if !upd_link.get() {
+                if let Some(ref cb) = *link_pref_cb.borrow() {
+                    cb(state);
+                }
             }
             glib::Propagation::Proceed
         });
@@ -834,10 +933,13 @@ impl SettingsView {
             btn_clear_cache,
             switch_normalization,
             switch_notifications,
+            switch_discord_rpc,
+            switch_intercept_links,
             btn_theme_anthropic,
             btn_theme_obsidian,
             status_label,
             spinner,
+            updating_switches,
             on_theme_changed,
             on_connect_token,
             on_auto_detect_cookie,
@@ -848,6 +950,8 @@ impl SettingsView {
             on_clear_cache,
             on_toggle_normalization,
             on_toggle_notifications,
+            on_toggle_discord_rpc,
+            on_toggle_intercept_links,
             on_update_profile,
         }
     }
@@ -941,11 +1045,31 @@ impl SettingsView {
     }
 
     pub fn set_audio_normalization(&self, active: bool) {
+        self.updating_switches.set(true);
+        self.switch_normalization.set_active(active);
         self.switch_normalization.set_state(active);
+        self.updating_switches.set(false);
     }
 
     pub fn set_desktop_notifications(&self, active: bool) {
+        self.updating_switches.set(true);
+        self.switch_notifications.set_active(active);
         self.switch_notifications.set_state(active);
+        self.updating_switches.set(false);
+    }
+
+    pub fn set_discord_rpc(&self, active: bool) {
+        self.updating_switches.set(true);
+        self.switch_discord_rpc.set_active(active);
+        self.switch_discord_rpc.set_state(active);
+        self.updating_switches.set(false);
+    }
+
+    pub fn set_intercept_links(&self, active: bool) {
+        self.updating_switches.set(true);
+        self.switch_intercept_links.set_active(active);
+        self.switch_intercept_links.set_state(active);
+        self.updating_switches.set(false);
     }
 
     pub fn connect_audio_normalization<F: Fn(bool) + 'static>(&self, f: F) {
@@ -954,6 +1078,14 @@ impl SettingsView {
 
     pub fn connect_desktop_notifications<F: Fn(bool) + 'static>(&self, f: F) {
         *self.on_toggle_notifications.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_discord_rpc<F: Fn(bool) + 'static>(&self, f: F) {
+        *self.on_toggle_discord_rpc.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_intercept_links<F: Fn(bool) + 'static>(&self, f: F) {
+        *self.on_toggle_intercept_links.borrow_mut() = Some(Box::new(f));
     }
 
     pub fn connect_update_profile<F: Fn(String, Option<String>, Option<String>, Option<String>, Option<String>) + 'static>(&self, f: F) {

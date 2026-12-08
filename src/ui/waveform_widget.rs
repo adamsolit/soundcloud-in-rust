@@ -58,6 +58,7 @@ pub struct WaveformWidget {
     drawing_area: gtk::DrawingArea,
     samples: Rc<RefCell<Vec<f32>>>,
     progress: Rc<RefCell<f64>>,
+    is_dragging: Rc<std::cell::Cell<bool>>,
     hover_pos: Rc<RefCell<Option<f64>>>,
     duration_ms: Rc<RefCell<u64>>,
     comments: Rc<RefCell<Vec<(f64, String)>>>,
@@ -83,6 +84,7 @@ impl WaveformWidget {
 
         let samples = Rc::new(RefCell::new(default_samples));
         let progress = Rc::new(RefCell::new(0.0));
+        let is_dragging = Rc::new(std::cell::Cell::new(false));
         let hover_pos = Rc::new(RefCell::new(None));
         let duration_ms = Rc::new(RefCell::new(0u64));
         let comments = Rc::new(RefCell::new(Vec::new()));
@@ -303,41 +305,28 @@ impl WaveformWidget {
             }
         });
 
-        // Click Gesture
-        let click_gesture = gtk::GestureClick::new();
-        let da_clone = drawing_area.clone();
-        let prog_clone = Rc::clone(&progress);
-        let seek_clone = Rc::clone(&seek_callback);
-
-        click_gesture.connect_pressed(move |_gesture, _n_press, x, _y| {
-            let width = da_clone.width() as f64;
-            if width > 0.0 {
-                let pct = (x / width).clamp(0.0, 1.0);
-                *prog_clone.borrow_mut() = pct;
-                da_clone.queue_draw();
-                if let Some(ref cb) = *seek_clone.borrow() {
-                    cb(pct);
-                }
-            }
-        });
-        drawing_area.add_controller(click_gesture);
-
-        // Drag Gesture for smooth real-time scrubbing
+        // Unified Click + Drag Gesture (fires seek cleanly once on release, prevents double-seek & timer fight while scrubbing)
         let drag_gesture = gtk::GestureDrag::new();
         let drag_start_x = Rc::new(RefCell::new(0.0));
-        let drag_start_x_clone = Rc::clone(&drag_start_x);
 
+        let drag_start_x_begin = Rc::clone(&drag_start_x);
+        let da_drag_begin = drawing_area.clone();
+        let prog_drag_begin = Rc::clone(&progress);
+        let is_drag_begin = Rc::clone(&is_dragging);
         drag_gesture.connect_drag_begin(move |_gesture, start_x, _start_y| {
-            *drag_start_x_clone.borrow_mut() = start_x;
+            *drag_start_x_begin.borrow_mut() = start_x;
+            is_drag_begin.set(true);
+            let width = da_drag_begin.width() as f64;
+            if width > 0.0 {
+                let pct = (start_x / width).clamp(0.0, 1.0);
+                *prog_drag_begin.borrow_mut() = pct;
+                da_drag_begin.queue_draw();
+            }
         });
 
         let da_drag_update = drawing_area.clone();
         let prog_drag_update = Rc::clone(&progress);
-        let seek_drag_update = Rc::clone(&seek_callback);
         let drag_start_x_update = Rc::clone(&drag_start_x);
-        let last_seek_time = Rc::new(RefCell::new(std::time::Instant::now()));
-        let last_seek_time_clone = Rc::clone(&last_seek_time);
-
         drag_gesture.connect_drag_update(move |_gesture, offset_x, _offset_y| {
             let width = da_drag_update.width() as f64;
             if width > 0.0 {
@@ -345,31 +334,31 @@ impl WaveformWidget {
                 let pct = (current_x / width).clamp(0.0, 1.0);
                 *prog_drag_update.borrow_mut() = pct;
                 da_drag_update.queue_draw();
-
-                // Throttle seeking during continuous mouse drag to prevent flooding MPV demuxer
-                let now = std::time::Instant::now();
-                if now.duration_since(*last_seek_time_clone.borrow()) >= std::time::Duration::from_millis(200) {
-                    *last_seek_time_clone.borrow_mut() = now;
-                    if let Some(ref cb) = *seek_drag_update.borrow() {
-                        cb(pct);
-                    }
-                }
             }
         });
 
         let da_drag_end = drawing_area.clone();
+        let prog_drag_end = Rc::clone(&progress);
         let seek_drag_end = Rc::clone(&seek_callback);
         let drag_start_x_end = Rc::clone(&drag_start_x);
-
+        let is_drag_end = Rc::clone(&is_dragging);
         drag_gesture.connect_drag_end(move |_gesture, offset_x, _offset_y| {
+            is_drag_end.set(false);
             let width = da_drag_end.width() as f64;
             if width > 0.0 {
                 let current_x = *drag_start_x_end.borrow() + offset_x;
                 let pct = (current_x / width).clamp(0.0, 1.0);
+                *prog_drag_end.borrow_mut() = pct;
+                da_drag_end.queue_draw();
                 if let Some(ref cb) = *seek_drag_end.borrow() {
                     cb(pct);
                 }
             }
+        });
+
+        let is_drag_cancel = Rc::clone(&is_dragging);
+        drag_gesture.connect_cancel(move |_gesture, _seq| {
+            is_drag_cancel.set(false);
         });
         drawing_area.add_controller(drag_gesture);
 
@@ -398,6 +387,7 @@ impl WaveformWidget {
             drawing_area,
             samples,
             progress,
+            is_dragging,
             hover_pos,
             duration_ms,
             comments,
@@ -421,6 +411,9 @@ impl WaveformWidget {
     }
 
     pub fn set_progress(&self, prog: f64) {
+        if self.is_dragging.get() {
+            return;
+        }
         let clamped = prog.clamp(0.0, 1.0);
         let mut curr = self.progress.borrow_mut();
         let w = self.drawing_area.width() as f64;

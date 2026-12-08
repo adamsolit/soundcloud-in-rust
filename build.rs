@@ -8,7 +8,30 @@ fn main() {
         let res_path = out_dir.join("soundcloud.res");
         let obj_path = out_dir.join("soundcloud_res.o");
 
-        let rc_content = format!("1 ICON \"{}\"\n", ico_path.to_string_lossy().replace('\\', "/"));
+        let rc_content = format!(
+            "1 ICON \"{}\"\n\
+             1 VERSIONINFO\n\
+             FILEVERSION 0,1,0,0\n\
+             PRODUCTVERSION 0,1,0,0\n\
+             BEGIN\n\
+               BLOCK \"StringFileInfo\"\n\
+               BEGIN\n\
+                 BLOCK \"040904B0\"\n\
+                 BEGIN\n\
+                   VALUE \"FileDescription\", \"SoundCloud\"\n\
+                   VALUE \"ProductName\", \"SoundCloud\"\n\
+                   VALUE \"OriginalFilename\", \"soundcloud.exe\"\n\
+                   VALUE \"FileVersion\", \"0.1.0\"\n\
+                   VALUE \"ProductVersion\", \"0.1.0\"\n\
+                 END\n\
+               END\n\
+               BLOCK \"VarFileInfo\"\n\
+               BEGIN\n\
+                 VALUE \"Translation\", 0x0409, 1200\n\
+               END\n\
+             END\n",
+            ico_path.to_string_lossy().replace('\\', "/")
+        );
         let _ = std::fs::write(&rc_path, rc_content);
 
         // Try windres first

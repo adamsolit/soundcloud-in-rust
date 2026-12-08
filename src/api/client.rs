@@ -1300,4 +1300,66 @@ impl SoundCloudClient {
         }
         Ok(())
     }
+
+    /// Resolves any SoundCloud web or shortlink URL (`soundcloud.com/...`, `on.soundcloud.com/...`, `soundcloud://...`)
+    pub async fn resolve_url(&self, raw_url: &str) -> Result<ResolvedSoundCloudUrl> {
+        let mut normalized = raw_url.trim().to_string();
+        if let Some(rest) = normalized.strip_prefix("soundcloud://") {
+            let path = rest.trim_start_matches('/');
+            normalized = if path.starts_with("http") {
+                path.to_string()
+            } else {
+                format!("https://soundcloud.com/{}", path)
+            };
+        }
+
+        // Expand on.soundcloud.com shortlinks by following HTTP redirects
+        if let Ok(parsed) = url::Url::parse(&normalized) {
+            if parsed.host_str().map(|h| h.eq_ignore_ascii_case("on.soundcloud.com")).unwrap_or(false) {
+                if let Ok(resp) = self.http.get(&normalized).send().await {
+                    normalized = resp.url().to_string();
+                }
+            }
+        }
+
+        let encoded = urlencoding::encode(&normalized);
+        let resp = self
+            .get_public_api(&format!("resolve?url={}", encoded), true)
+            .await
+            .context("Resolving SoundCloud URL")?;
+
+        if !resp.status().is_success() {
+            bail!("Failed to resolve URL '{}': HTTP {}", normalized, resp.status());
+        }
+
+        let val: serde_json::Value = resp.json().await.context("Parsing resolved SoundCloud JSON")?;
+        let kind = val.get("kind").and_then(|k| k.as_str()).unwrap_or("");
+        match kind {
+            "track" => {
+                let track: Track = serde_json::from_value(val).context("Parsing resolved track")?;
+                Ok(ResolvedSoundCloudUrl::Track(track))
+            }
+            "playlist" => {
+                let mut playlist: Playlist = serde_json::from_value(val).context("Parsing resolved playlist")?;
+                if playlist.tracks.iter().any(|t| t.media.as_ref().map(|m| m.transcodings.is_empty()).unwrap_or(true)) {
+                    if let Ok(hydrated) = self.get_playlist_details(playlist.id).await {
+                        playlist = hydrated;
+                    }
+                }
+                Ok(ResolvedSoundCloudUrl::Playlist(playlist))
+            }
+            "user" => {
+                let user: UserProfile = serde_json::from_value(val).context("Parsing resolved user")?;
+                Ok(ResolvedSoundCloudUrl::User(user))
+            }
+            other => bail!("Unsupported SoundCloud link kind '{}' for {}", other, normalized),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum ResolvedSoundCloudUrl {
+    Track(Track),
+    Playlist(Playlist),
+    User(UserProfile),
 }

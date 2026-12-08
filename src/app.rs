@@ -20,6 +20,7 @@ pub struct AppState {
     pub audio: Arc<AudioEngine>,
     pub db: Database,
     pub mpris: Rc<RefCell<Option<MprisService>>>,
+    pub discord: crate::discord_rpc::DiscordRpc,
     pub current_track: Rc<RefCell<Option<Track>>>,
     pub pending_bookmark_track: Rc<RefCell<Option<Track>>>,
     pub pending_resume_pos: Rc<RefCell<Option<u64>>>,
@@ -40,12 +41,15 @@ impl Application {
         let client = SoundCloudClient::new();
         let audio = Arc::new(AudioEngine::new()?);
         let db = Database::new()?;
+        let discord_enabled = db.get_bool_setting("discord_rpc", true);
+        let discord = crate::discord_rpc::DiscordRpc::start(discord_enabled);
 
         let state = Rc::new(AppState {
             client,
             audio,
             db,
             mpris: Rc::new(RefCell::new(None)),
+            discord,
             current_track: Rc::new(RefCell::new(None)),
             pending_bookmark_track: Rc::new(RefCell::new(None)),
             pending_resume_pos: Rc::new(RefCell::new(None)),
@@ -74,7 +78,9 @@ impl Application {
                 let pos = audio_close.get_position_ms();
                 let _ = state_close.db.save_playback_state(track, pos);
             }
+            state_close.discord.clear();
             audio_close.terminate();
+            std::thread::sleep(Duration::from_millis(25));
             std::process::exit(0);
         });
 
@@ -89,7 +95,9 @@ impl Application {
                 let pos = audio_quit.get_position_ms();
                 let _ = state_quit.db.save_playback_state(track, pos);
             }
+            state_quit.discord.clear();
             audio_quit.terminate();
+            std::thread::sleep(Duration::from_millis(25));
             std::process::exit(0);
         });
         app.add_action(&action_quit);
@@ -248,34 +256,77 @@ impl Application {
                     audio_key.toggle_play_pause();
                     let playing = audio_key.get_state() == crate::audio::PlaybackState::Playing;
                     win_key.player_bar().update_playback_state(playing);
+                    win_key.mini_player().update_playback_state(playing);
 
+                    let pos = audio_key.get_position_ms();
+                    let cur_track = state_key.current_track.borrow().clone();
                     if !playing {
-                        if let Some(ref track) = *state_key.current_track.borrow() {
-                            let pos = audio_key.get_position_ms();
+                        if let Some(ref track) = cur_track {
                             let _ = state_key.db.save_playback_state(track, pos);
                         }
                     }
+                    state_key.discord.update(cur_track, playing, pos);
 
-                    if let Some(ref m) = *mpris_key.borrow() {
-                        m.handler.set_playback_status(if playing {
-                            crate::mpris::PlaybackStatus::Playing
-                        } else {
-                            crate::mpris::PlaybackStatus::Paused
+                    let m_c = Rc::clone(&mpris_key);
+                    glib::spawn_future_local(async move {
+                        if let Some(ref m) = *m_c.borrow() {
+                            m.handler.set_position_micros(pos * 1000);
+                            m.update_status(if playing {
+                                crate::mpris::PlaybackStatus::Playing
+                            } else {
+                                crate::mpris::PlaybackStatus::Paused
+                            })
+                            .await;
+                        }
+                    });
+                    glib::Propagation::Stop
+                }
+                gdk4::Key::Left => {
+                    if audio_key.is_loaded() && state_key.pending_resume_pos.borrow().is_none() {
+                        let cur = audio_key.get_position_ms();
+                        let dur = audio_key.get_duration_ms();
+                        let target = cur.saturating_sub(5000);
+                        let _ = audio_key.seek(target);
+                        win_key.player_bar().update_position(target, dur);
+                        win_key.mini_player().update_position(target, dur);
+                        if win_key.track_detail_view.widget().is_visible() {
+                            win_key.track_detail_view.update_position(target, dur);
+                        }
+                        let playing = audio_key.get_state() == crate::audio::PlaybackState::Playing;
+                        state_key
+                            .discord
+                            .update(state_key.current_track.borrow().clone(), playing, target);
+                        let m_c = Rc::clone(&mpris_key);
+                        glib::spawn_future_local(async move {
+                            if let Some(ref m) = *m_c.borrow() {
+                                m.emit_seeked(target * 1000).await;
+                            }
                         });
                     }
                     glib::Propagation::Stop
                 }
-                gdk4::Key::Left => {
-                    let cur = audio_key.get_position_ms();
-                    let target = cur.saturating_sub(5000);
-                    let _ = audio_key.seek(target);
-                    glib::Propagation::Stop
-                }
                 gdk4::Key::Right => {
-                    let cur = audio_key.get_position_ms();
-                    let dur = audio_key.get_duration_ms();
-                    let target = (cur + 5000).min(dur);
-                    let _ = audio_key.seek(target);
+                    if audio_key.is_loaded() && state_key.pending_resume_pos.borrow().is_none() {
+                        let cur = audio_key.get_position_ms();
+                        let dur = audio_key.get_duration_ms();
+                        let target = if dur > 0 { (cur + 5000).min(dur) } else { cur + 5000 };
+                        let _ = audio_key.seek(target);
+                        win_key.player_bar().update_position(target, dur);
+                        win_key.mini_player().update_position(target, dur);
+                        if win_key.track_detail_view.widget().is_visible() {
+                            win_key.track_detail_view.update_position(target, dur);
+                        }
+                        let playing = audio_key.get_state() == crate::audio::PlaybackState::Playing;
+                        state_key
+                            .discord
+                            .update(state_key.current_track.borrow().clone(), playing, target);
+                        let m_c = Rc::clone(&mpris_key);
+                        glib::spawn_future_local(async move {
+                            if let Some(ref m) = *m_c.borrow() {
+                                m.emit_seeked(target * 1000).await;
+                            }
+                        });
+                    }
                     glib::Propagation::Stop
                 }
                 _ => glib::Propagation::Proceed,
@@ -333,11 +384,14 @@ impl Application {
             }
         });
 
-        // Handle MPRIS incoming commands from D-Bus / desktop media keys
+        // Handle MPRIS / Windows SMTC incoming commands from D-Bus / media keys
         glib::spawn_future_local(async move {
             while let Some(cmd) = cmd_rx.recv().await {
                 match cmd {
-                    MprisCommand::Play | MprisCommand::PlayPause => {
+                    MprisCommand::Raise => {
+                        app_win.window().present();
+                    }
+                    MprisCommand::Play => {
                         let st = audio_clone.get_state();
                         let needs_stream = !audio_clone.is_loaded()
                             || st == crate::audio::PlaybackState::Stopped
@@ -356,43 +410,89 @@ impl Application {
                             }
                         }
 
-                        if matches!(cmd, MprisCommand::Play) {
+                        if st != crate::audio::PlaybackState::Playing {
                             audio_clone.resume();
-                        } else {
-                            audio_clone.toggle_play_pause();
                         }
+                        app_win.player_bar().update_playback_state(true);
+                        app_win.mini_player().update_playback_state(true);
+                        let pos = audio_clone.get_position_ms();
+                        state_clone
+                            .discord
+                            .update(state_clone.current_track.borrow().clone(), true, pos);
+                        let mpris_holder = Rc::clone(&state_clone.mpris);
+                        glib::spawn_future_local(async move {
+                            if let Some(ref m) = *mpris_holder.borrow() {
+                                m.handler.set_position_micros(pos * 1000);
+                                m.update_status(crate::mpris::PlaybackStatus::Playing).await;
+                            }
+                        });
+                    }
+                    MprisCommand::PlayPause => {
+                        let st = audio_clone.get_state();
+                        let needs_stream = !audio_clone.is_loaded()
+                            || st == crate::audio::PlaybackState::Stopped
+                            || state_clone.pending_resume_pos.borrow().is_some();
+
+                        if needs_stream {
+                            if let Some(ref track) = *state_clone.current_track.borrow() {
+                                let s = Rc::clone(&state_clone);
+                                let w = Rc::clone(&app_win);
+                                let t = track.clone();
+                                let resume_pos = state_clone.pending_resume_pos.borrow_mut().take().unwrap_or(0);
+                                glib::spawn_future_local(async move {
+                                    let _ = play_track_internal_with_seek(&s, &w, t, resume_pos).await;
+                                });
+                                continue;
+                            }
+                        }
+
+                        audio_clone.toggle_play_pause();
                         let playing = audio_clone.get_state() == crate::audio::PlaybackState::Playing;
                         app_win.player_bar().update_playback_state(playing);
                         app_win.mini_player().update_playback_state(playing);
                         let pos = audio_clone.get_position_ms();
+                        let cur_track = state_clone.current_track.borrow().clone();
+                        if !playing {
+                            if let Some(ref track) = cur_track {
+                                let _ = state_clone.db.save_playback_state(track, pos);
+                            }
+                        }
+                        state_clone.discord.update(cur_track, playing, pos);
                         let mpris_holder = Rc::clone(&state_clone.mpris);
                         glib::spawn_future_local(async move {
                             if let Some(ref m) = *mpris_holder.borrow() {
+                                m.handler.set_position_micros(pos * 1000);
                                 let status = if playing {
                                     crate::mpris::PlaybackStatus::Playing
                                 } else {
                                     crate::mpris::PlaybackStatus::Paused
                                 };
                                 m.update_status(status).await;
-                                m.emit_seeked(pos * 1000).await;
                             }
                         });
                     }
                     MprisCommand::Pause => {
-                        audio_clone.pause();
+                        if audio_clone.get_state() == crate::audio::PlaybackState::Playing {
+                            audio_clone.pause();
+                        }
                         app_win.player_bar().update_playback_state(false);
                         app_win.mini_player().update_playback_state(false);
                         let pos = audio_clone.get_position_ms();
+                        let cur_track = state_clone.current_track.borrow().clone();
+                        if let Some(ref track) = cur_track {
+                            let _ = state_clone.db.save_playback_state(track, pos);
+                        }
+                        state_clone.discord.update(cur_track, false, pos);
                         let mpris_holder = Rc::clone(&state_clone.mpris);
                         glib::spawn_future_local(async move {
                             if let Some(ref m) = *mpris_holder.borrow() {
+                                m.handler.set_position_micros(pos * 1000);
                                 m.update_status(crate::mpris::PlaybackStatus::Paused).await;
-                                m.emit_seeked(pos * 1000).await;
                             }
                         });
                     }
                     MprisCommand::Next => {
-                        let next = audio_clone.get_queue().lock().unwrap().next_track();
+                        let next = audio_clone.get_queue().lock().unwrap().skip_next_track();
                         if let Some(t) = next {
                             let state_c = Rc::clone(&state_clone);
                             let win_c = Rc::clone(&app_win);
@@ -415,6 +515,7 @@ impl Application {
                         audio_clone.stop();
                         app_win.player_bar().update_playback_state(false);
                         app_win.mini_player().update_playback_state(false);
+                        state_clone.discord.clear();
                         let mpris_holder = Rc::clone(&state_clone.mpris);
                         glib::spawn_future_local(async move {
                             if let Some(ref m) = *mpris_holder.borrow() {
@@ -423,15 +524,37 @@ impl Application {
                         });
                     }
                     MprisCommand::Seek(offset_ms) => {
-                        let current_pos = audio_clone.get_position_ms();
-                        let new_pos = (current_pos as i64 + offset_ms).max(0) as u64;
+                        let cur_track = state_clone.current_track.borrow().clone();
+                        let track_dur = cur_track.as_ref().map(|t| t.duration).unwrap_or(0);
+                        let dur = audio_clone.get_duration_ms().max(track_dur);
+                        let base_pos = if audio_clone.is_loaded() && state_clone.pending_resume_pos.borrow().is_none() {
+                            audio_clone.get_position_ms()
+                        } else {
+                            state_clone.pending_resume_pos.borrow().unwrap_or(0)
+                        };
+                        let raw_pos = (base_pos as i64 + offset_ms).max(0) as u64;
+                        let new_pos = if dur > 0 { raw_pos.min(dur) } else { raw_pos };
+
+                        if !audio_clone.is_loaded() || state_clone.pending_resume_pos.borrow().is_some() {
+                            if let Some(t) = cur_track {
+                                state_clone.pending_resume_pos.borrow_mut().take();
+                                let s = Rc::clone(&state_clone);
+                                let w = Rc::clone(&app_win);
+                                glib::spawn_future_local(async move {
+                                    let _ = play_track_internal_with_seek(&s, &w, t, new_pos).await;
+                                });
+                            }
+                            continue;
+                        }
+
                         let _ = audio_clone.seek(new_pos);
-                        let dur = audio_clone.get_duration_ms();
                         app_win.player_bar().update_position(new_pos, dur);
                         app_win.mini_player().update_position(new_pos, dur);
                         if app_win.track_detail_view.widget().is_visible() {
                             app_win.track_detail_view.update_position(new_pos, dur);
                         }
+                        let playing = audio_clone.get_state() == crate::audio::PlaybackState::Playing;
+                        state_clone.discord.update(cur_track, playing, new_pos);
                         let mpris_holder = Rc::clone(&state_clone.mpris);
                         glib::spawn_future_local(async move {
                             if let Some(ref m) = *mpris_holder.borrow() {
@@ -440,17 +563,35 @@ impl Application {
                         });
                     }
                     MprisCommand::SetPosition(target_ms) => {
-                        let _ = audio_clone.seek(target_ms);
-                        let dur = audio_clone.get_duration_ms();
-                        app_win.player_bar().update_position(target_ms, dur);
-                        app_win.mini_player().update_position(target_ms, dur);
-                        if app_win.track_detail_view.widget().is_visible() {
-                            app_win.track_detail_view.update_position(target_ms, dur);
+                        let cur_track = state_clone.current_track.borrow().clone();
+                        let track_dur = cur_track.as_ref().map(|t| t.duration).unwrap_or(0);
+                        let dur = audio_clone.get_duration_ms().max(track_dur);
+                        let clamped_ms = if dur > 0 { target_ms.min(dur) } else { target_ms };
+
+                        if !audio_clone.is_loaded() || state_clone.pending_resume_pos.borrow().is_some() {
+                            if let Some(t) = cur_track {
+                                state_clone.pending_resume_pos.borrow_mut().take();
+                                let s = Rc::clone(&state_clone);
+                                let w = Rc::clone(&app_win);
+                                glib::spawn_future_local(async move {
+                                    let _ = play_track_internal_with_seek(&s, &w, t, clamped_ms).await;
+                                });
+                            }
+                            continue;
                         }
+
+                        let _ = audio_clone.seek(clamped_ms);
+                        app_win.player_bar().update_position(clamped_ms, dur);
+                        app_win.mini_player().update_position(clamped_ms, dur);
+                        if app_win.track_detail_view.widget().is_visible() {
+                            app_win.track_detail_view.update_position(clamped_ms, dur);
+                        }
+                        let playing = audio_clone.get_state() == crate::audio::PlaybackState::Playing;
+                        state_clone.discord.update(cur_track, playing, clamped_ms);
                         let mpris_holder = Rc::clone(&state_clone.mpris);
                         glib::spawn_future_local(async move {
                             if let Some(ref m) = *mpris_holder.borrow() {
-                                m.emit_seeked(target_ms * 1000).await;
+                                m.emit_seeked(clamped_ms * 1000).await;
                             }
                         });
                     }
@@ -586,6 +727,8 @@ impl Application {
                             win_c.player_bar().update_sleep_timer_status(None, false);
                             win_c.player_bar().update_playback_state(false);
                             win_c.mini_player().update_playback_state(false);
+                            let pos = state_c.audio.get_position_ms();
+                            state_c.discord.update(state_c.current_track.borrow().clone(), false, pos);
                             if let Some(ref m) = *state_c.mpris.borrow() {
                                 m.update_status(crate::mpris::PlaybackStatus::Paused).await;
                             }
@@ -598,6 +741,7 @@ impl Application {
                         } else {
                             win_c.player_bar().update_playback_state(false);
                             win_c.mini_player().update_playback_state(false);
+                            state_c.discord.clear();
                             if let Some(ref m) = *state_c.mpris.borrow() {
                                 m.update_status(crate::mpris::PlaybackStatus::Stopped).await;
                             }
@@ -608,7 +752,15 @@ impl Application {
                         win_c.player_bar().update_playback_state(is_playing);
                         win_c.mini_player().update_playback_state(is_playing);
                         let pos = state_c.audio.get_position_ms();
+                        if st == crate::audio::PlaybackState::Stopped {
+                            state_c.discord.clear();
+                        } else {
+                            state_c
+                                .discord
+                                .update(state_c.current_track.borrow().clone(), is_playing, pos);
+                        }
                         if let Some(ref m) = *state_c.mpris.borrow() {
+                            m.handler.set_position_micros(pos * 1000);
                             let status = if is_playing {
                                 crate::mpris::PlaybackStatus::Playing
                             } else if st == crate::audio::PlaybackState::Paused {
@@ -617,7 +769,6 @@ impl Application {
                                 crate::mpris::PlaybackStatus::Stopped
                             };
                             m.update_status(status).await;
-                            m.emit_seeked(pos * 1000).await;
                         }
                     }
                     _ => {}
@@ -661,24 +812,25 @@ impl Application {
             win_pp.player_bar().update_playback_state(playing);
             win_pp.mini_player().update_playback_state(playing);
 
+            let pos = audio_pp.get_position_ms();
+            let cur_track = state_pp.current_track.borrow().clone();
             if !playing {
-                if let Some(ref track) = *state_pp.current_track.borrow() {
-                    let pos = audio_pp.get_position_ms();
+                if let Some(ref track) = cur_track {
                     let _ = state_pp.db.save_playback_state(track, pos);
                 }
             }
+            state_pp.discord.update(cur_track, playing, pos);
 
             let mpris_clone = Rc::clone(&mpris_pp);
-            let pos = audio_pp.get_position_ms();
             glib::spawn_future_local(async move {
                 if let Some(ref m) = *mpris_clone.borrow() {
+                    m.handler.set_position_micros(pos * 1000);
                     let st = if playing {
                         crate::mpris::PlaybackStatus::Playing
                     } else {
                         crate::mpris::PlaybackStatus::Paused
                     };
                     m.update_status(st).await;
-                    m.emit_seeked(pos * 1000).await;
                 }
             });
         });
@@ -713,6 +865,10 @@ impl Application {
                 if win_seek.track_detail_view.widget().is_visible() {
                     win_seek.track_detail_view.update_position(target_ms, dur);
                 }
+                let playing = audio_seek.get_state() == crate::audio::PlaybackState::Playing;
+                state_seek
+                    .discord
+                    .update(state_seek.current_track.borrow().clone(), playing, target_ms);
                 let m_c = Rc::clone(&state_seek.mpris);
                 glib::spawn_future_local(async move {
                     if let Some(ref m) = *m_c.borrow() {
@@ -969,24 +1125,25 @@ impl Application {
             win_mini_pp.player_bar().update_playback_state(playing);
             win_mini_pp.mini_player().update_playback_state(playing);
 
+            let pos = audio_mini_pp.get_position_ms();
+            let cur_track = state_mini_pp.current_track.borrow().clone();
             if !playing {
-                if let Some(ref track) = *state_mini_pp.current_track.borrow() {
-                    let pos = audio_mini_pp.get_position_ms();
+                if let Some(ref track) = cur_track {
                     let _ = state_mini_pp.db.save_playback_state(track, pos);
                 }
             }
+            state_mini_pp.discord.update(cur_track, playing, pos);
 
             let mpris_clone = Rc::clone(&mpris_mini_pp);
-            let pos = audio_mini_pp.get_position_ms();
             glib::spawn_future_local(async move {
                 if let Some(ref m) = *mpris_clone.borrow() {
+                    m.handler.set_position_micros(pos * 1000);
                     let st = if playing {
                         crate::mpris::PlaybackStatus::Playing
                     } else {
                         crate::mpris::PlaybackStatus::Paused
                     };
                     m.update_status(st).await;
-                    m.emit_seeked(pos * 1000).await;
                 }
             });
         });
@@ -1051,6 +1208,10 @@ impl Application {
                 if win_mini_seek.track_detail_view.widget().is_visible() {
                     win_mini_seek.track_detail_view.update_position(target_ms, dur);
                 }
+                let playing = audio_mini_seek.get_state() == crate::audio::PlaybackState::Playing;
+                state_mini_seek
+                    .discord
+                    .update(state_mini_seek.current_track.borrow().clone(), playing, target_ms);
                 let m_c = Rc::clone(&state_mini_seek.mpris);
                 glib::spawn_future_local(async move {
                     if let Some(ref m) = *m_c.borrow() {
@@ -2009,6 +2170,60 @@ impl Application {
             let _ = db_notif.set_bool_setting("desktop_notifications", enabled);
         });
 
+        // Discord Rich Presence toggle
+        let state_rpc = Rc::clone(&state_c);
+        self.window.settings_view.connect_discord_rpc(move |enabled| {
+            let _ = state_rpc.db.set_bool_setting("discord_rpc", enabled);
+            state_rpc.discord.set_enabled(enabled);
+            if enabled {
+                if let Some(track) = state_rpc.current_track.borrow().clone() {
+                    let is_playing = state_rpc.audio.get_state() == crate::audio::PlaybackState::Playing;
+                    let pos = if state_rpc.audio.is_loaded() {
+                        state_rpc.audio.get_position_ms()
+                    } else {
+                        state_rpc.pending_resume_pos.borrow().unwrap_or(0)
+                    };
+                    state_rpc.discord.update(Some(track), is_playing, pos);
+                }
+            }
+        });
+
+        // Open SoundCloud Links in App toggle (Linux XDG URL router)
+        let win_links = Rc::clone(&win_c);
+        self.window.settings_view.connect_intercept_links(move |enabled| {
+            #[cfg(target_os = "linux")]
+            {
+                match crate::url_handler::set_linux_web_link_interception(enabled) {
+                    Ok(()) => {
+                        let fallback = crate::url_handler::get_fallback_browser_desktop();
+                        if enabled {
+                            let msg = format!(
+                                "SoundCloud links now open in this app (other links -> {}).",
+                                fallback
+                            );
+                            win_links.settings_view.set_status(&msg, false);
+                            win_links.show_toast("SoundCloud link interception enabled");
+                        } else {
+                            let msg = format!("Restored {} as your default web handler.", fallback);
+                            win_links.settings_view.set_status(&msg, false);
+                            win_links.show_toast("Restored default web browser");
+                        }
+                    }
+                    Err(e) => {
+                        warn!("Failed to toggle SoundCloud link interception: {}", e);
+                        win_links
+                            .settings_view
+                            .set_status(&format!("Could not update link handler: {}", e), true);
+                        win_links.settings_view.set_intercept_links(!enabled);
+                    }
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let _ = (enabled, &win_links);
+            }
+        });
+
         // Theme change handler
         let db_theme = state_c.db.clone();
         let win_theme_h = Rc::clone(&win_c);
@@ -2136,6 +2351,17 @@ impl Application {
         // Restore desktop notifications setting
         let notif_enabled = self.state.db.get_bool_setting("desktop_notifications", true);
         self.window.settings_view.set_desktop_notifications(notif_enabled);
+
+        // Restore Discord Rich Presence setting
+        let discord_enabled = self.state.db.get_bool_setting("discord_rpc", true);
+        self.window.settings_view.set_discord_rpc(discord_enabled);
+
+        // Reflect Linux SoundCloud link interception status
+        #[cfg(target_os = "linux")]
+        {
+            let intercept_on = crate::url_handler::is_linux_web_link_interception_enabled();
+            self.window.settings_view.set_intercept_links(intercept_on);
+        }
 
         // Restore active theme setting (default to Anthropic Classical)
         let theme_str = self.state.db.get_setting("app_theme").ok().flatten().unwrap_or_else(|| "anthropic".to_string());
@@ -2317,6 +2543,54 @@ impl Application {
 
         // Initialize dynamic personalized genre tabs based on the user's algorithm and listening history
         refresh_personalized_genres(&self.state, &self.window);
+    }
+
+    pub fn open_soundcloud_url(&self, raw_url: &str) {
+        let trimmed = raw_url.trim().to_string();
+        if trimmed.is_empty() {
+            return;
+        }
+        info!("Opening external SoundCloud URL in app: {}", trimmed);
+        self.window.window().present();
+        self.window.show_toast("Opening SoundCloud link...");
+
+        let s = Rc::clone(&self.state);
+        let w = Rc::clone(&self.window);
+        glib::spawn_future_local(async move {
+            match s.client.resolve_url(&trimmed).await {
+                Ok(crate::api::client::ResolvedSoundCloudUrl::Track(track)) => {
+                    let title = track.title.clone();
+                    show_track_detail_internal(&s, &w, track.clone());
+                    let _ = play_track_internal(&s, &w, track).await;
+                    w.show_toast(&format!("Playing '{}'", title));
+                }
+                Ok(crate::api::client::ResolvedSoundCloudUrl::Playlist(mut pl)) => {
+                    let pl_id = pl.id;
+                    let pl_title = pl.title.clone();
+                    let has_full_tracks = !pl.tracks.is_empty()
+                        && pl.tracks.iter().all(|t| t.title != "SoundCloud Track");
+                    w.library_view.show_playlists_tab();
+                    w.show_view("library");
+                    w.sidebar().set_active(crate::ui::sidebar::NavTarget::Library);
+                    if has_full_tracks {
+                        stamp_liked_tracks(&s.db, &mut pl.tracks);
+                        w.library_view.playlist_view.open_playlist_detail(pl);
+                    } else {
+                        open_playlist_detail_live(&s, &w, pl_id).await;
+                    }
+                    w.show_toast(&format!("Opened playlist '{}'", pl_title));
+                }
+                Ok(crate::api::client::ResolvedSoundCloudUrl::User(user)) => {
+                    let uname = user.username.clone();
+                    show_artist_profile_internal(&s, &w, user.id);
+                    w.show_toast(&format!("Opened @{}", uname));
+                }
+                Err(e) => {
+                    warn!("Failed to resolve SoundCloud URL '{}': {}", trimmed, e);
+                    w.show_toast("Could not open SoundCloud link");
+                }
+            }
+        });
     }
 }
 
@@ -2656,6 +2930,9 @@ async fn play_track_internal_with_seek(
     mut track: Track,
     seek_to_ms: u64,
 ) -> Result<()> {
+    // Clear any stale startup resume position immediately so Play/Pause & Seek on this track never jump back to a previous track's timestamp!
+    state.pending_resume_pos.borrow_mut().take();
+
     let req_id = state.play_request_counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     info!("Preparing to stream track: {} (ID: {}) [req: {}] (seek: {}ms)", track.title, track.id, req_id, seek_to_ms);
 
@@ -2751,6 +3028,7 @@ async fn play_track_internal_with_seek(
             if let Err(e) = state.audio.play_stream(&stream_url, track.clone(), seek_to_ms) {
                 error!("Audio engine error playing stream: {}", e);
                 state.audio.stop();
+                state.discord.clear();
                 window.player_bar().update_playback_state(false);
                 window.mini_player().update_playback_state(false);
             } else {
@@ -2759,7 +3037,10 @@ async fn play_track_internal_with_seek(
                 let _ = state.db.record_playback(track.id);
                 let _ = state.db.save_playback_state(&track, seek_to_ms);
 
-                // Update MPRIS metadata
+                // Update Discord Rich Presence ("SoundCloud")
+                state.discord.update(Some(track.clone()), true, seek_to_ms);
+
+                // Update MPRIS / Windows SMTC metadata
                 if let Some(ref m) = *state.mpris.borrow() {
                     m.handler.set_position_micros(seek_to_ms * 1000);
                     m.update_metadata(Some(&track)).await;
@@ -2779,6 +3060,7 @@ async fn play_track_internal_with_seek(
         Err(e) => {
             error!("Could not resolve stream URL for track {}: {}", track.id, e);
             state.audio.stop();
+            state.discord.clear();
             window.player_bar().update_playback_state(false);
             window.mini_player().update_playback_state(false);
         }
@@ -2841,6 +3123,8 @@ fn jump_to_track_position(
             if window.track_detail_view.current_track_id() == Some(track.id) {
                 window.track_detail_view.update_position(clamped_ms, dur);
             }
+            let is_playing = state.audio.get_state() == crate::audio::PlaybackState::Playing;
+            state.discord.update(Some(track.clone()), is_playing, clamped_ms);
             let m_c = Rc::clone(&state.mpris);
             glib::spawn_future_local(async move {
                 if let Some(ref m) = *m_c.borrow() {

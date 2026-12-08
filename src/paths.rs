@@ -28,6 +28,17 @@ pub fn data_dir() -> PathBuf {
     dir
 }
 
+/// Returns the primary config directory:
+/// - Windows: %APPDATA%\cloudpulse
+/// - Linux: $XDG_CONFIG_HOME/cloudpulse or ~/.config/cloudpulse
+pub fn config_dir() -> PathBuf {
+    let base = dirs::config_dir().unwrap_or_else(data_dir);
+
+    let dir = base.join("cloudpulse");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
 /// Returns the primary cache directory:
 /// - Windows: %LOCALAPPDATA%\cloudpulse\cache
 /// - Linux: $XDG_CACHE_HOME/cloudpulse or ~/.cache/cloudpulse
@@ -57,6 +68,9 @@ mod tests {
     fn test_paths_exist_and_accessible() {
         let d = data_dir();
         assert!(d.exists(), "data_dir should exist: {:?}", d);
+
+        let cfg = config_dir();
+        assert!(cfg.exists(), "config_dir should exist: {:?}", cfg);
 
         let c = cache_dir();
         assert!(c.exists(), "cache_dir should exist: {:?}", c);

@@ -313,14 +313,26 @@ pub type EofCallback = Box<dyn Fn(bool) + Send + Sync + 'static>;
 pub struct MpvDriver {
     process: Mutex<Option<Child>>,
     sock_path: String,
-    cmd_stream: Mutex<Option<IpcWriter>>,
+    cmd_stream: Arc<Mutex<Option<IpcWriter>>>,
     position_ms: Arc<AtomicU64>,
     duration_ms: Arc<AtomicU64>,
     is_playing: Arc<AtomicBool>,
     is_paused: Arc<AtomicBool>,
     has_file: Arc<AtomicBool>,
     speed: Arc<AtomicU64>,
+    pending_start_seek_ms: Arc<AtomicU64>,
+    suppress_pos_until_ms: Arc<AtomicU64>,
+    suppress_pause_until_ms: Arc<AtomicU64>,
+    seeking_in_flight: Arc<AtomicBool>,
+    explicit_stop: Arc<AtomicBool>,
     eof_cb: Arc<Mutex<Option<EofCallback>>>,
+}
+
+fn epoch_ms_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 impl MpvDriver {
@@ -418,12 +430,19 @@ impl MpvDriver {
         let obs3 = serde_json::json!({"command": ["observe_property", 3, "duration"]}).to_string();
         let _ = cmd_stream.write_all(format!("{}\n{}\n{}\n", obs1, obs2, obs3).as_bytes());
 
+        let cmd_stream_arc: Arc<Mutex<Option<IpcWriter>>> = Arc::new(Mutex::new(Some(cmd_stream)));
+
         let position_ms = Arc::new(AtomicU64::new(0));
         let duration_ms = Arc::new(AtomicU64::new(0));
         let is_playing = Arc::new(AtomicBool::new(false));
         let is_paused = Arc::new(AtomicBool::new(false));
         let has_file = Arc::new(AtomicBool::new(false));
         let speed = Arc::new(AtomicU64::new(1000));
+        let pending_start_seek_ms = Arc::new(AtomicU64::new(0));
+        let suppress_pos_until_ms = Arc::new(AtomicU64::new(0));
+        let suppress_pause_until_ms = Arc::new(AtomicU64::new(0));
+        let seeking_in_flight = Arc::new(AtomicBool::new(false));
+        let explicit_stop = Arc::new(AtomicBool::new(false));
         let eof_cb: Arc<Mutex<Option<EofCallback>>> = Arc::new(Mutex::new(None));
 
         let pos_arc = Arc::clone(&position_ms);
@@ -431,7 +450,13 @@ impl MpvDriver {
         let play_arc = Arc::clone(&is_playing);
         let pause_arc = Arc::clone(&is_paused);
         let has_file_arc = Arc::clone(&has_file);
+        let pending_seek_arc = Arc::clone(&pending_start_seek_ms);
+        let suppress_pos_arc = Arc::clone(&suppress_pos_until_ms);
+        let suppress_pause_arc = Arc::clone(&suppress_pause_until_ms);
+        let seeking_arc = Arc::clone(&seeking_in_flight);
+        let explicit_stop_arc = Arc::clone(&explicit_stop);
         let cb_arc = Arc::clone(&eof_cb);
+        let reader_cmd_stream = Arc::clone(&cmd_stream_arc);
 
         // Dedicated event reader thread
         std::thread::spawn(move || {
@@ -450,29 +475,30 @@ impl MpvDriver {
                                 match val.get("name").and_then(|v| v.as_str()) {
                                     Some("time-pos") => {
                                         if let Some(secs) = val.get("data").and_then(|d| d.as_f64()) {
-                                            pos_arc.store((secs * 1000.0) as u64, Ordering::Relaxed);
-                                            if has_file_arc.load(Ordering::Relaxed) {
-                                                play_arc.store(!pause_arc.load(Ordering::Relaxed), Ordering::Relaxed);
+                                            let now = epoch_ms_now();
+                                            let waiting_start = pending_seek_arc.load(Ordering::Relaxed) > 0;
+                                            let suppressed = now < suppress_pos_arc.load(Ordering::Relaxed);
+                                            if !waiting_start && !suppressed {
+                                                seeking_arc.store(false, Ordering::Relaxed);
+                                                pos_arc.store((secs.max(0.0) * 1000.0) as u64, Ordering::Relaxed);
                                             }
                                         }
                                     }
                                     Some("duration") => {
                                         if let Some(secs) = val.get("data").and_then(|d| d.as_f64()) {
-                                            dur_arc.store((secs * 1000.0) as u64, Ordering::Relaxed);
+                                            dur_arc.store((secs.max(0.0) * 1000.0) as u64, Ordering::Relaxed);
                                         }
                                     }
                                     Some("pause") => {
                                         if let Some(paused) = val.get("data").and_then(|d| d.as_bool()) {
-                                            pause_arc.store(paused, Ordering::Relaxed);
-                                            if has_file_arc.load(Ordering::Relaxed) {
-                                                if paused {
-                                                    play_arc.store(false, Ordering::Relaxed);
+                                            if epoch_ms_now() >= suppress_pause_arc.load(Ordering::Relaxed) {
+                                                pause_arc.store(paused, Ordering::Relaxed);
+                                                if has_file_arc.load(Ordering::Relaxed) {
+                                                    play_arc.store(!paused, Ordering::Relaxed);
                                                 } else {
-                                                    play_arc.store(true, Ordering::Relaxed);
+                                                    // When idle with no file loaded, never report playing!
+                                                    play_arc.store(false, Ordering::Relaxed);
                                                 }
-                                            } else {
-                                                // When idle with no file loaded, never report playing!
-                                                play_arc.store(false, Ordering::Relaxed);
                                             }
                                         }
                                     }
@@ -480,21 +506,51 @@ impl MpvDriver {
                                 }
                             }
 
-                            if val.get("event").and_then(|v| v.as_str()) == Some("start-file") 
-                                || val.get("event").and_then(|v| v.as_str()) == Some("file-loaded") {
-                                has_file_arc.store(true, Ordering::Relaxed);
-                                play_arc.store(true, Ordering::Relaxed);
-                                pause_arc.store(false, Ordering::Relaxed);
+                            let event_name = val.get("event").and_then(|v| v.as_str());
+                            if event_name == Some("playback-restart") {
+                                if seeking_arc.swap(false, Ordering::Relaxed) {
+                                    // Seek completed in demuxer/decoder; allow fresh time-pos after a short settle window
+                                    suppress_pos_arc.store(epoch_ms_now() + 100, Ordering::Relaxed);
+                                }
                             }
 
-                            // Check end-file event (track finished naturally or stopped/errored)
-                            if val.get("event").and_then(|v| v.as_str()) == Some("end-file") {
-                                has_file_arc.store(false, Ordering::Relaxed);
-                                play_arc.store(false, Ordering::Relaxed);
-                                pause_arc.store(false, Ordering::Relaxed);
-                                pos_arc.store(0, Ordering::Relaxed);
+                            if event_name == Some("start-file") || event_name == Some("file-loaded") {
+                                explicit_stop_arc.store(false, Ordering::Relaxed);
+                                has_file_arc.store(true, Ordering::Relaxed);
+                                let paused_now = pause_arc.load(Ordering::Relaxed);
+                                play_arc.store(!paused_now, Ordering::Relaxed);
+
+                                if event_name == Some("file-loaded") {
+                                    let target_ms = pending_seek_arc.swap(0, Ordering::Relaxed);
+                                    if target_ms > 0 {
+                                        seeking_arc.store(true, Ordering::Relaxed);
+                                        suppress_pos_arc.store(epoch_ms_now() + 2000, Ordering::Relaxed);
+                                        pos_arc.store(target_ms, Ordering::Relaxed);
+                                        let secs = target_ms as f64 / 1000.0;
+                                        let seek_cmd = serde_json::json!({
+                                            "command": ["seek", secs, "absolute+exact"]
+                                        })
+                                        .to_string();
+                                        if let Ok(mut guard) = reader_cmd_stream.lock() {
+                                            if let Some(ref mut w) = *guard {
+                                                let _ = w.write_all(format!("{}\n", seek_cmd).as_bytes());
+                                            }
+                                        }
+                                    } else {
+                                        suppress_pos_arc.store(epoch_ms_now() + 120, Ordering::Relaxed);
+                                    }
+                                }
+                            }
+
+                            // Check end-file event (ignore "stop"/"redirect" from replacing an active track)
+                            if event_name == Some("end-file") {
                                 let reason = val.get("reason").and_then(|v| v.as_str()).unwrap_or("");
                                 if reason == "eof" {
+                                    seeking_arc.store(false, Ordering::Relaxed);
+                                    has_file_arc.store(false, Ordering::Relaxed);
+                                    play_arc.store(false, Ordering::Relaxed);
+                                    pause_arc.store(false, Ordering::Relaxed);
+                                    pos_arc.store(0, Ordering::Relaxed);
                                     debug!("MPV reached EOF on current stream");
                                     if let Ok(guard) = cb_arc.lock() {
                                         if let Some(ref cb) = *guard {
@@ -502,6 +558,11 @@ impl MpvDriver {
                                         }
                                     }
                                 } else if reason == "error" {
+                                    seeking_arc.store(false, Ordering::Relaxed);
+                                    has_file_arc.store(false, Ordering::Relaxed);
+                                    play_arc.store(false, Ordering::Relaxed);
+                                    pause_arc.store(false, Ordering::Relaxed);
+                                    pos_arc.store(0, Ordering::Relaxed);
                                     let file_err = val.get("file_error").and_then(|v| v.as_str()).unwrap_or("unknown");
                                     tracing::error!("MPV end-file due to playback error (file_error: {}): {}", file_err, val);
                                     if let Ok(guard) = cb_arc.lock() {
@@ -509,6 +570,12 @@ impl MpvDriver {
                                             cb(false);
                                         }
                                     }
+                                } else if explicit_stop_arc.swap(false, Ordering::Relaxed) {
+                                    seeking_arc.store(false, Ordering::Relaxed);
+                                    has_file_arc.store(false, Ordering::Relaxed);
+                                    play_arc.store(false, Ordering::Relaxed);
+                                    pause_arc.store(false, Ordering::Relaxed);
+                                    pos_arc.store(0, Ordering::Relaxed);
                                 }
                             }
                         }
@@ -524,13 +591,18 @@ impl MpvDriver {
         let driver = Self {
             process: Mutex::new(Some(child)),
             sock_path,
-            cmd_stream: Mutex::new(Some(cmd_stream)),
+            cmd_stream: cmd_stream_arc,
             position_ms,
             duration_ms,
             is_playing,
             is_paused,
             has_file,
             speed,
+            pending_start_seek_ms,
+            suppress_pos_until_ms,
+            suppress_pause_until_ms,
+            seeking_in_flight,
+            explicit_stop,
             eof_cb,
         };
 
@@ -575,22 +647,22 @@ impl MpvDriver {
     }
 
     pub fn load_file(&self, uri: &str, duration_ms: u64, start_pos_ms: u64) -> Result<()> {
+        let now = epoch_ms_now();
+        self.explicit_stop.store(false, Ordering::Relaxed);
+        self.pending_start_seek_ms.store(start_pos_ms, Ordering::Relaxed);
+        self.seeking_in_flight.store(start_pos_ms > 0, Ordering::Relaxed);
+        self.suppress_pos_until_ms.store(now + if start_pos_ms > 0 { 2500 } else { 450 }, Ordering::Relaxed);
+        self.suppress_pause_until_ms.store(now + 200, Ordering::Relaxed);
         self.has_file.store(true, Ordering::Relaxed);
         self.duration_ms.store(duration_ms, Ordering::Relaxed);
         self.position_ms.store(start_pos_ms, Ordering::Relaxed);
+        self.is_playing.store(true, Ordering::Relaxed);
+        self.is_paused.store(false, Ordering::Relaxed);
 
-        let cmd = if start_pos_ms > 0 {
-            let start_sec = start_pos_ms as f64 / 1000.0;
-            serde_json::json!({
-                "command": ["loadfile", uri, "replace", 0, format!("start={}", start_sec)]
-            })
-            .to_string()
-        } else {
-            serde_json::json!({
-                "command": ["loadfile", uri, "replace"]
-            })
-            .to_string()
-        };
+        let cmd = serde_json::json!({
+            "command": ["loadfile", uri, "replace"]
+        })
+        .to_string();
 
         self.send_command(&cmd)?;
 
@@ -601,39 +673,42 @@ impl MpvDriver {
         .to_string();
         let _ = self.send_command(&unpause_cmd);
 
-        self.is_playing.store(true, Ordering::Relaxed);
-        self.is_paused.store(false, Ordering::Relaxed);
         Ok(())
     }
 
     pub fn pause(&self) {
+        self.suppress_pause_until_ms.store(epoch_ms_now() + 200, Ordering::Relaxed);
+        self.is_playing.store(false, Ordering::Relaxed);
+        self.is_paused.store(true, Ordering::Relaxed);
         let cmd = serde_json::json!({
             "command": ["set_property", "pause", true]
         })
         .to_string();
         let _ = self.send_command(&cmd);
-        self.is_playing.store(false, Ordering::Relaxed);
-        self.is_paused.store(true, Ordering::Relaxed);
     }
 
     pub fn resume(&self) {
+        self.suppress_pause_until_ms.store(epoch_ms_now() + 200, Ordering::Relaxed);
+        self.is_playing.store(true, Ordering::Relaxed);
+        self.is_paused.store(false, Ordering::Relaxed);
         let cmd = serde_json::json!({
             "command": ["set_property", "pause", false]
         })
         .to_string();
         let _ = self.send_command(&cmd);
-        self.is_playing.store(true, Ordering::Relaxed);
-        self.is_paused.store(false, Ordering::Relaxed);
     }
 
     pub fn seek(&self, position_ms: u64) -> Result<()> {
+        self.pending_start_seek_ms.store(0, Ordering::Relaxed);
+        self.seeking_in_flight.store(true, Ordering::Relaxed);
+        self.suppress_pos_until_ms.store(epoch_ms_now() + 2000, Ordering::Relaxed);
+        self.position_ms.store(position_ms, Ordering::Relaxed);
         let secs = position_ms as f64 / 1000.0;
         let cmd = serde_json::json!({
-            "command": ["seek", secs, "absolute+keyframes"]
+            "command": ["seek", secs, "absolute+exact"]
         })
         .to_string();
         self.send_command(&cmd)?;
-        self.position_ms.store(position_ms, Ordering::Relaxed);
         Ok(())
     }
 
@@ -674,6 +749,8 @@ impl MpvDriver {
     }
 
     pub fn stop(&self) {
+        self.explicit_stop.store(true, Ordering::Relaxed);
+        self.pending_start_seek_ms.store(0, Ordering::Relaxed);
         let cmd = serde_json::json!({
             "command": ["stop"]
         })

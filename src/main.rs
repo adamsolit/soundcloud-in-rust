@@ -11,6 +11,31 @@ use tracing::{error, info};
 const APP_ID: &str = "org.cloudpulse.SoundCloud";
 
 fn main() {
+    // Fast-path Linux URL router (`soundcloud --handle-url <url>`) before initializing GTK/Tokio
+    #[cfg(target_os = "linux")]
+    {
+        let args: Vec<String> = std::env::args().collect();
+        if args.len() >= 3 && args[1] == "--handle-url" {
+            if cloudpulse::url_handler::handle_linux_router_cli(&args[2]) {
+                return;
+            }
+        }
+    }
+
+    // Fast-path Windows single-instance URL forwarding when launched with a SoundCloud URL
+    #[cfg(target_os = "windows")]
+    let initial_windows_url: Option<String> = {
+        let maybe_url = std::env::args()
+            .skip(1)
+            .find(|a| cloudpulse::url_handler::is_soundcloud_url(a));
+        if let Some(ref u) = maybe_url {
+            if cloudpulse::url_handler::try_forward_windows_url(u) {
+                return;
+            }
+        }
+        maybe_url
+    };
+
     // Initialize structured logging (also tee to cloudpulse.log on Windows where GUI subsystem hides stdout)
     #[cfg(target_os = "windows")]
     {
@@ -136,7 +161,7 @@ fn main() {
 
     let app = adw::Application::builder()
         .application_id(APP_ID)
-        .flags(gtk4::gio::ApplicationFlags::FLAGS_NONE)
+        .flags(gtk4::gio::ApplicationFlags::HANDLES_OPEN)
         .build();
 
     let app_holder: Rc<RefCell<Option<app::Application>>> = Rc::new(RefCell::new(None));
@@ -147,7 +172,27 @@ fn main() {
         ui::load_css();
     });
 
+    #[cfg(target_os = "windows")]
+    fn start_win_ipc(holder: Rc<RefCell<Option<app::Application>>>) {
+        let (url_tx, mut url_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        cloudpulse::url_handler::start_windows_url_ipc_server(move |u| {
+            let _ = url_tx.send(u);
+        });
+        glib::spawn_future_local(async move {
+            while let Some(u) = url_rx.recv().await {
+                if let Some(ref app_ref) = *holder.borrow() {
+                    app_ref.window.window().present();
+                    app_ref.open_soundcloud_url(&u);
+                }
+            }
+        });
+    }
+
     let app_holder_activate = Rc::clone(&app_holder);
+    #[cfg(target_os = "windows")]
+    let win_initial_url_cell = Rc::new(RefCell::new(initial_windows_url));
+    #[cfg(target_os = "windows")]
+    let win_initial_url_act = Rc::clone(&win_initial_url_cell);
     app.connect_activate(move |adw_app| {
         info!("GTK connect_activate called");
         if app_holder_activate.borrow().is_none() {
@@ -155,6 +200,13 @@ fn main() {
                 Ok(application) => {
                     info!("Presenting main application window");
                     application.window.window().present();
+                    #[cfg(target_os = "windows")]
+                    {
+                        if let Some(url) = win_initial_url_act.borrow_mut().take() {
+                            application.open_soundcloud_url(&url);
+                        }
+                        start_win_ipc(Rc::clone(&app_holder_activate));
+                    }
                     *app_holder_activate.borrow_mut() = Some(application);
                 }
                 Err(e) => {
@@ -163,6 +215,37 @@ fn main() {
             }
         } else if let Some(ref application) = *app_holder_activate.borrow() {
             application.window.window().present();
+        }
+    });
+
+    let app_holder_open = Rc::clone(&app_holder);
+    #[cfg(target_os = "windows")]
+    let win_initial_url_open = Rc::clone(&win_initial_url_cell);
+    app.connect_open(move |adw_app, files, _hint| {
+        info!("GTK connect_open called with {} URI(s)", files.len());
+        if app_holder_open.borrow().is_none() {
+            match app::Application::new(adw_app) {
+                Ok(application) => {
+                    application.window.window().present();
+                    #[cfg(target_os = "windows")]
+                    {
+                        win_initial_url_open.borrow_mut().take();
+                        start_win_ipc(Rc::clone(&app_holder_open));
+                    }
+                    *app_holder_open.borrow_mut() = Some(application);
+                }
+                Err(e) => {
+                    error!("Fatal application initialization error: {}", e);
+                    return;
+                }
+            }
+        }
+        if let Some(ref application) = *app_holder_open.borrow() {
+            application.window.window().present();
+            for file in files {
+                let uri = file.uri().to_string();
+                application.open_soundcloud_url(&uri);
+            }
         }
     });
 
@@ -265,7 +348,83 @@ fn ensure_desktop_integration() {
                 }
             }
         }
+        register_windows_url_protocol(&exe);
     }
+}
+
+#[cfg(target_os = "windows")]
+fn register_windows_url_protocol(exe: &std::path::Path) {
+    use std::ffi::c_void;
+    type Hkey = isize;
+    const HKEY_CURRENT_USER: Hkey = -2147483647isize;
+    const KEY_WRITE: u32 = 0x20006;
+    const REG_SZ: u32 = 1;
+
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegCreateKeyExW(
+            h_key: Hkey,
+            lp_sub_key: *const u16,
+            reserved: u32,
+            lp_class: *const u16,
+            dw_options: u32,
+            sam_desired: u32,
+            lp_security_attributes: *const c_void,
+            phk_result: *mut Hkey,
+            lpdw_disposition: *mut u32,
+        ) -> i32;
+        fn RegSetValueExW(
+            h_key: Hkey,
+            lp_value_name: *const u16,
+            reserved: u32,
+            dw_type: u32,
+            lp_data: *const u8,
+            cb_data: u32,
+        ) -> i32;
+        fn RegCloseKey(h_key: Hkey) -> i32;
+    }
+
+    let set_reg_sz = |subkey: &str, name: Option<&str>, value: &str| {
+        let sk_w: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
+        let val_w: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+        let name_w: Option<Vec<u16>> = name.map(|n| n.encode_utf16().chain(std::iter::once(0)).collect());
+        let mut hkey: Hkey = 0;
+        let rc = unsafe {
+            RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                sk_w.as_ptr(),
+                0,
+                std::ptr::null(),
+                0,
+                KEY_WRITE,
+                std::ptr::null(),
+                &mut hkey,
+                std::ptr::null_mut(),
+            )
+        };
+        if rc == 0 {
+            let name_ptr = name_w.as_ref().map(|v| v.as_ptr()).unwrap_or(std::ptr::null());
+            let bytes = (val_w.len() * 2) as u32;
+            unsafe {
+                RegSetValueExW(hkey, name_ptr, 0, REG_SZ, val_w.as_ptr() as *const u8, bytes);
+                RegCloseKey(hkey);
+            }
+        }
+    };
+
+    let exe_str = exe.to_string_lossy();
+    set_reg_sz(r"Software\Classes\soundcloud", None, "URL:SoundCloud Protocol");
+    set_reg_sz(r"Software\Classes\soundcloud", Some("URL Protocol"), "");
+    set_reg_sz(
+        r"Software\Classes\soundcloud\DefaultIcon",
+        None,
+        &format!("\"{}\",0", exe_str),
+    );
+    set_reg_sz(
+        r"Software\Classes\soundcloud\shell\open\command",
+        None,
+        &format!("\"{}\" \"%1\"", exe_str),
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -301,11 +460,12 @@ fn ensure_desktop_integration() {
         "[Desktop Entry]\n\
          Name=SoundCloud\n\
          Comment=Native SoundCloud client for Linux & Wayland\n\
-         Exec={}\n\
+         Exec={} %u\n\
          Icon={}\n\
          Terminal=false\n\
          Type=Application\n\
          Categories=AudioVideo;Audio;Player;\n\
+         MimeType=x-scheme-handler/soundcloud;\n\
          Keywords=SoundCloud;Streaming;Audio;Waveform;Player;\n\
          StartupNotify=true\n\
          StartupWMClass={}\n",
@@ -316,6 +476,9 @@ fn ensure_desktop_integration() {
     let _ = std::fs::write(&desktop_alias_file, &desktop_content);
     let _ = std::process::Command::new("update-desktop-database")
         .arg(&app_dir)
+        .status();
+    let _ = std::process::Command::new("xdg-mime")
+        .args(["default", &format!("{}.desktop", APP_ID), "x-scheme-handler/soundcloud"])
         .status();
 }
 

@@ -459,7 +459,7 @@ fn test_mpv_ipc_smoke() {
     use std::time::{Duration, Instant};
 
     let sample_rate: u32 = 44_100;
-    let num_samples: u32 = sample_rate / 2;
+    let num_samples: u32 = sample_rate * 5; // 5 seconds so seek & resume accuracy can be verified
     let data_size: u32 = num_samples * 2;
     let mut wav = Vec::with_capacity(44 + data_size as usize);
     wav.extend_from_slice(b"RIFF");
@@ -476,7 +476,7 @@ fn test_mpv_ipc_smoke() {
     wav.extend_from_slice(&data_size.to_le_bytes());
     for i in 0..num_samples {
         let t = i as f32 / sample_rate as f32;
-        let sample = (t * 440.0 * 2.0 * std::f32::consts::PI).sin() * 6000.0;
+        let sample = (t * 440.0 * 2.0 * std::f32::consts::PI).sin() * 2000.0;
         wav.extend_from_slice(&(sample as i16).to_le_bytes());
     }
 
@@ -485,26 +485,120 @@ fn test_mpv_ipc_smoke() {
     let uri = format!("file://{}", wav_path.to_string_lossy());
 
     let driver = MpvDriver::new().expect("MpvDriver::new should launch mpv and connect IPC");
-    driver.set_volume(0.8);
-    driver.set_speed(1.25);
-    driver.load_file(&uri, 500, 0).expect("load_file should send over IPC without deadlock");
+    driver.set_volume(0.0); // silent during automated test
+    driver.set_speed(1.0);
+    driver.load_file(&uri, 5000, 1500).expect("load_file with start_pos_ms should succeed");
 
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(3) {
-        if driver.get_duration_ms() > 0 && driver.is_loaded() {
+        if driver.get_duration_ms() >= 4500 && driver.is_loaded() {
             break;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+    assert!(driver.is_loaded(), "driver should be loaded");
 
+    // Allow initial exact start seek to settle, then verify position is near >= 1300ms (never reset to 0)
+    std::thread::sleep(Duration::from_millis(300));
+    let pos_after_start = driver.get_position_ms();
+    assert!(
+        pos_after_start >= 1300 && pos_after_start <= 3000,
+        "Expected start_pos_ms ~1500ms, got {}ms",
+        pos_after_start
+    );
+
+    // Pause must stay paused and loaded
     driver.pause();
-    std::thread::sleep(Duration::from_millis(100));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(driver.is_paused(), "driver must remain paused");
+    assert!(!driver.is_playing(), "driver must not report playing while paused");
+    assert!(driver.is_loaded(), "driver must stay loaded while paused");
+
+    // Exact seek while paused must hold near target (3200ms)
+    driver.seek(3200).expect("seek command should succeed over IPC");
+    std::thread::sleep(Duration::from_millis(300));
+    let pos_after_seek = driver.get_position_ms();
+    assert!(
+        pos_after_seek >= 2900 && pos_after_seek <= 3500,
+        "Expected seeked pos ~3200ms, got {}ms",
+        pos_after_seek
+    );
+
+    // Resume must play forward from ~3200ms without resetting to 0
     driver.resume();
-    driver.seek(100).expect("seek command should succeed over IPC");
-    std::thread::sleep(Duration::from_millis(150));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(driver.is_playing(), "driver must report playing after resume");
+    let pos_after_resume = driver.get_position_ms();
+    assert!(
+        pos_after_resume >= 3100 && pos_after_resume <= 4500,
+        "Expected resumed pos >= 3100ms (no reset), got {}ms",
+        pos_after_resume
+    );
+
+    // Replacing active track with loadfile must NOT clear is_loaded() via end-file stop event
+    driver.load_file(&uri, 5000, 0).expect("replacing active track should succeed");
+    std::thread::sleep(Duration::from_millis(350));
+    assert!(driver.is_loaded(), "driver must remain loaded after track replacement");
+    assert!(driver.is_playing(), "driver must be playing after track replacement");
 
     driver.terminate();
     let _ = std::fs::remove_file(&wav_path);
+}
+
+#[test]
+fn test_discord_rpc_payload_builder() {
+    use cloudpulse::discord_rpc::build_activity_payload;
+    use cloudpulse::models::track::TrackUser;
+
+    let mut track = create_dummy_track(777, "Surah Al-Kahf");
+    track.duration = 600_000; // 10 min
+    track.user = Some(TrackUser {
+        id: 10,
+        username: "Reciter".to_string(),
+        avatar_url: None,
+        permalink_url: None,
+        followers_count: None,
+    });
+
+    let playing_payload = build_activity_payload(&track, true, 120_000, 1_700_000_500, 4242, 7);
+    assert_eq!(playing_payload["cmd"], "SET_ACTIVITY");
+    assert_eq!(playing_payload["args"]["pid"], 4242);
+    let act = &playing_payload["args"]["activity"];
+    assert_eq!(act["type"], 2); // Listening to SoundCloud
+    assert_eq!(act["details"], "Surah Al-Kahf");
+    assert_eq!(act["state"], "Reciter");
+    assert_eq!(act["timestamps"]["start"], 1_700_000_380);
+    assert_eq!(act["timestamps"]["end"], 1_700_000_980);
+    assert_eq!(
+        act["assets"]["large_image"],
+        "https://i1.sndcdn.com/artworks-sample-t500x500.jpg"
+    );
+    assert_eq!(act["buttons"][0]["label"], "Listen on SoundCloud");
+    assert_eq!(act["buttons"][0]["url"], "https://soundcloud.com/artist/777");
+
+    let paused_payload = build_activity_payload(&track, false, 120_000, 1_700_000_500, 4242, 8);
+    let paused_act = &paused_payload["args"]["activity"];
+    assert_eq!(paused_act["state"], "Reciter (Paused)");
+    assert!(paused_act.get("timestamps").is_none());
+}
+
+#[test]
+fn test_soundcloud_url_matcher() {
+    use cloudpulse::url_handler::is_soundcloud_url;
+
+    assert!(is_soundcloud_url("https://soundcloud.com/artist/some-track"));
+    assert!(is_soundcloud_url("https://www.soundcloud.com/artist/sets/my-playlist"));
+    assert!(is_soundcloud_url("https://m.soundcloud.com/artist"));
+    assert!(is_soundcloud_url("https://on.soundcloud.com/AbCdEf123"));
+    assert!(is_soundcloud_url("soundcloud://tracks/123456"));
+
+    // Web-only auth/utility URLs and non-SoundCloud domains must NOT be intercepted
+    assert!(!is_soundcloud_url("https://soundcloud.com/"));
+    assert!(!is_soundcloud_url("https://soundcloud.com/signin"));
+    assert!(!is_soundcloud_url("https://soundcloud.com/settings"));
+    assert!(!is_soundcloud_url("https://example.com/soundcloud.com/track"));
+    assert!(!is_soundcloud_url("https://fakesoundcloud.com/artist/track"));
+    assert!(!is_soundcloud_url("not a url"));
 }
 
 #[test]
