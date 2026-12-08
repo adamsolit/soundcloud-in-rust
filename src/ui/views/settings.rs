@@ -505,7 +505,7 @@ impl SettingsView {
         cache_group.append(&btn_clear_cache);
         form_box.append(&cache_group);
 
-        // 3B. AESTHETIC DESIGN & THEME CARD (Anthropic Classical vs Obsidian Dark)
+        // 3B. APPEARANCE & THEME CARD (Carbon Monochrome vs Obsidian Dark)
         let theme_group = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(12)
@@ -513,13 +513,13 @@ impl SettingsView {
             .build();
 
         let theme_title = gtk::Label::builder()
-            .label("Aesthetic Design & Theme")
+            .label("Appearance")
             .css_classes(["player-title"])
             .halign(gtk::Align::Start)
             .build();
 
         let theme_desc = gtk::Label::builder()
-            .label("Choose between the Anthropic Hellenic editorial look (terracotta accents, classical serifs, warm alabaster) or the legacy monochrome dark skin.")
+            .label("Switch between Carbon Monochrome (neutral matte dark with crisp white accents) and Obsidian Dark (deep midnight black with subtle slate surfaces).")
             .css_classes(["player-artist"])
             .halign(gtk::Align::Start)
             .wrap(true)
@@ -531,12 +531,12 @@ impl SettingsView {
             .build();
 
         let btn_theme_anthropic = gtk::Button::builder()
-            .label("Anthropic Classical (Hellenic Editorial)")
+            .label("Carbon Monochrome")
             .css_classes(["filter-chip", "active"])
             .build();
 
         let btn_theme_obsidian = gtk::Button::builder()
-            .label("Obsidian Dark (Legacy Monochrome)")
+            .label("Obsidian Dark")
             .css_classes(["filter-chip"])
             .build();
 

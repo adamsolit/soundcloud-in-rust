@@ -68,7 +68,7 @@ pub fn show_shortcuts_dialog(parent: &impl IsA<gtk::Window>) {
         .build();
 
     let sc_theme = gtk::ShortcutsShortcut::builder()
-        .title("Toggle Aesthetic Theme (Anthropic Classical / Obsidian)")
+        .title("Switch Theme (Carbon Monochrome / Obsidian Dark)")
         .accelerator("<Ctrl><Shift>T")
         .build();
 

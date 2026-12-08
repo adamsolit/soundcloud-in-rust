@@ -21,8 +21,8 @@ impl AppTheme {
 
     pub fn display_name(&self) -> &'static str {
         match self {
-            AppTheme::AnthropicClassical => "Minimalist Monochrome (Swiss Clean)",
-            AppTheme::ObsidianDark => "Obsidian Dark (Legacy Monochrome)",
+            AppTheme::AnthropicClassical => "Carbon Monochrome",
+            AppTheme::ObsidianDark => "Obsidian Dark",
         }
     }
 
