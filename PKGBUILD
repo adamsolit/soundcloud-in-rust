@@ -2,7 +2,7 @@
 pkgname=soundcloud-desktop
 pkgver=1.0.0
 pkgrel=1
-pkgdesc="Lightweight native SoundCloud desktop client built with Rust, GTK4, Libadwaita, and MPV"
+pkgdesc="Native SoundCloud desktop client built with Rust, GTK4, Libadwaita, and MPV"
 arch=('x86_64')
 url="https://github.com/adamsolit/soundcloud-in-rust"
 license=('MIT')

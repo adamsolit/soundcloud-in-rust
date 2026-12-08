@@ -143,23 +143,6 @@ impl Application {
         app.add_action(&action_mini);
         app.set_accels_for_action("app.toggle-mini", &["<Control>m"]);
 
-        // Register Ctrl+Shift+T to toggle aesthetic theme on the fly
-        let action_toggle_theme = gtk4::gio::SimpleAction::new("toggle-theme", None);
-        let win_theme_act = Rc::clone(&application.window);
-        let state_theme_act = Rc::clone(&application.state);
-        action_toggle_theme.connect_activate(move |_, _| {
-            let next = match crate::ui::theme::current_theme() {
-                crate::ui::theme::AppTheme::AnthropicClassical => crate::ui::theme::AppTheme::ObsidianDark,
-                crate::ui::theme::AppTheme::ObsidianDark => crate::ui::theme::AppTheme::AnthropicClassical,
-            };
-            crate::ui::theme::apply_theme(next);
-            let _ = state_theme_act.db.set_setting("app_theme", next.as_str());
-            win_theme_act.settings_view.set_active_theme(next);
-            win_theme_act.queue_redraw_waveforms();
-        });
-        app.add_action(&action_toggle_theme);
-        app.set_accels_for_action("app.toggle-theme", &["<Control><Shift>t"]);
-
         // Register F1 and Ctrl+? to show shortcuts modal cheat sheet
         let action_shortcuts = gtk4::gio::SimpleAction::new("shortcuts", None);
         let win_shortcuts = Rc::clone(&application.window);

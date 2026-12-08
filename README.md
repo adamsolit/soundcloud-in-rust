@@ -1,60 +1,58 @@
 # SoundCloud Desktop Client
 
-A lightweight, native desktop client for SoundCloud built with Rust, GTK4, Libadwaita, and MPV. Available for Linux and Windows.
+A native SoundCloud desktop client for **Linux** and **Windows**, written in **Rust** with **GTK4**, **Libadwaita**, and **MPV**. Built as a fast, low-memory alternative to running SoundCloud in a browser tab or an Electron wrapper.
 
 ---
 
-## Why Use This Client
+## Highlights
 
-- **Low resource usage**: Native Rust binary using ~70–100 MB RAM — no Electron runtime or browser tab overhead.
-- **Direct audio pipeline**: Hardware-accelerated playback through MPV (PipeWire/PulseAudio/ALSA on Linux, WASAPI on Windows) with frame-accurate seeking and optional dynamic audio normalization.
-- **Native OS integration**: First-class support for hardware media keys, lock screen controls, Discord Rich Presence, and opening SoundCloud links directly in the running app.
-- **Offline & stateful listening**: Save tracks locally for offline playback, place named bookmarks on any waveform, and resume your exact timestamp automatically across restarts.
+- **Native performance**: Compiled Rust binary using ~70–100 MB RAM with instant startup — no bundled browser engine.
+- **MPV audio pipeline**: Direct playback through PipeWire, PulseAudio, or ALSA on Linux and WASAPI on Windows, with frame-accurate seeking and optional dynamic loudness normalization.
+- **OS media controls**: Full **MPRIS** support on Linux and **Windows SMTC** on Windows 10/11 for hardware media keys, system overlays, and lock screen playback controls.
+- **Discord Rich Presence**: Displays `Listening to SoundCloud` with track title, artist, cover art, live progress bar, and a direct track link (toggleable in Settings).
+- **Open SoundCloud links in app**: Handles `soundcloud://` links on Linux and Windows, pastes SoundCloud URLs directly into Search, and includes an optional Linux link router in Settings to open `soundcloud.com` / `on.soundcloud.com` links in the running app while forwarding other links to your browser.
+- **One-click browser sign-in**: Automatically detects and decrypts active SoundCloud sessions across major Chromium and Firefox-based browsers on Linux and Windows, storing credentials in the OS keyring. Manual `oauth_token` login and guest streaming are also supported.
 
 ---
 
-## Key Features
+## Features
 
-### Playback & Audio
-- **Interactive waveform**: Custom Cairo-rendered waveform with click-and-drag scrubbing, exact seeking, hover timestamp previews, and visual comment/bookmark markers.
-- **Playback controls**: Pitch-preserving speed control (`0.5x` – `2.5x`), sleep timer (timed fade-out or stop at end of track), queue management (Up Next, shuffle, repeat off/all/one), and compact mini-player mode.
-- **Persistent state**: Automatically restores your active track, exact playback timestamp, volume, shuffle/repeat settings, and window size across restarts.
+### Playback & Waveform
+- **Interactive Cairo waveform** with click-and-drag scrubbing, exact seeking, hover timestamp previews, and visual comment/bookmark markers.
+- **Playback controls**: Pitch-preserving speed (`0.5x`–`2.5x`), sleep timer (timed fade-out or stop after current track), queue management (Up Next, shuffle, repeat off/all/one), and compact mini-player (`Ctrl + M`).
+- **Full state persistence**: Automatically restores your active track, exact timestamp, volume, shuffle/repeat settings, and window size/maximized state across restarts.
 
-### Library, Discovery & Tools
-- **Two-way account sync**: Syncs liked tracks, playlists, and your personalized stream with SoundCloud, backed by a fast local SQLite cache.
-- **Offline stash**: Download tracks locally for zero-latency offline playback.
-- **Named timestamp bookmarks**: Press `B` to save labeled bookmarks on a track, view them on the waveform hover pill, and click to jump directly to that timestamp.
-- **Full SoundCloud browsing**: Search tracks, playlists, and artists (or paste any SoundCloud URL directly into the search bar to open it); browse artist profiles, timed comments, notifications, direct messages, and upload tracks.
+### Library & Browsing
+- **Two-way SoundCloud sync**: Keeps likes, playlists, and your personalized stream synchronized with a local SQLite cache for fast loading.
+- **Offline stash**: Save tracks locally for instant offline playback.
+- **Named waveform bookmarks**: Press `B` to drop labeled timestamps on any track and click to jump straight back to them.
+- **Full browsing & social**: Search tracks, playlists, and artists (or paste any SoundCloud URL directly into the search bar), view artist profiles, read timed comments, check notifications and direct messages, and upload tracks.
 
-### Desktop Integration
-- **System media controls**: Full MPRIS D-Bus integration on Linux and Windows System Media Transport Controls (SMTC) on Windows 10/11 for keyboard media shortcuts, flyout overlays, and lock screen playback controls.
-- **Discord Rich Presence**: Displays `Listening to SoundCloud` with track title, artist, cover art, live timestamp progress bar, and a track link button (toggleable in Settings).
-- **Background desktop notifications**: Optional native track-change notifications when playing in the background.
-- **Open SoundCloud links in app**: Handles `soundcloud://` links on Linux and Windows, plus an optional Linux link router in Settings that intercepts `soundcloud.com` and `on.soundcloud.com` links when the app is running in the background while forwarding all other URLs to your default browser.
-- **Automatic browser login**: Detects and decrypts active SoundCloud sessions across Firefox, Zen, LibreWolf, Floorp, Waterfox, Chrome, Chromium, Helium, Brave, Edge, Vivaldi, Opera/Opera GX, Thorium, and Arc (including Flatpak/Snap on Linux and DPAPI/AES-GCM on Windows), storing credentials securely in the system keyring. Manual `oauth_token` sign-in and guest streaming are also supported.
-- **Clean interface**: Carbon Monochrome & Obsidian Dark themes, collapsible sidebar, and full English + Arabic (RTL) text rendering.
+### Interface & Desktop
+- **Background notifications**: Optional native track-change notifications when playing in the background.
+- **Themes & layout**: Switch between **Carbon Monochrome** and **Obsidian Dark** in Settings, collapse the sidebar (`Ctrl + B`), and render mixed English + Arabic (RTL) metadata cleanly.
+- **Supported browsers for auto sign-in**: Firefox, Zen, LibreWolf, Floorp, Waterfox, Chrome, Chromium, Helium, Brave, Edge, Vivaldi, Opera / Opera GX, Thorium, and Arc (including Flatpak/Snap profiles on Linux and DPAPI/AES-GCM decryption on Windows).
 
 ---
 
 ## Downloads (`v1.0.0`)
 
-| Platform | Asset | Notes |
+| Platform | Package | Details |
 | :--- | :--- | :--- |
-| **Windows (64-bit)** | [`soundcloud-v1.0.0-windows-x86_64.zip`](https://github.com/adamsolit/soundcloud-in-rust/releases/download/v1.0.0/soundcloud-v1.0.0-windows-x86_64.zip) | Portable bundle including `soundcloud.exe`, `mpv.exe`, GTK4/Libadwaita DLLs, bundled fonts, and `run.bat`. |
-| **Windows (Exe Only)** | [`soundcloud.exe`](https://github.com/adamsolit/soundcloud-in-rust/releases/download/v1.0.0/soundcloud.exe) | Standalone update executable for existing portable installs. |
-| **Linux (64-bit)** | [`soundcloud-v1.0.0-linux-x86_64.tar.gz`](https://github.com/adamsolit/soundcloud-in-rust/releases/download/v1.0.0/soundcloud-v1.0.0-linux-x86_64.tar.gz) | Pre-built `soundcloud` binary (automatically creates desktop entry, icon, and `soundcloud://` handler on first launch). |
+| **Windows (64-bit)** | [`soundcloud-v1.0.0-windows-x86_64.zip`](https://github.com/adamsolit/soundcloud-in-rust/releases/download/v1.0.0/soundcloud-v1.0.0-windows-x86_64.zip) | Self-contained portable folder (`soundcloud.exe`, `mpv.exe`, GTK4/Libadwaita DLLs, fonts, `run.bat`). |
+| **Windows (Executable)** | [`soundcloud.exe`](https://github.com/adamsolit/soundcloud-in-rust/releases/download/v1.0.0/soundcloud.exe) | Standalone update binary to replace `soundcloud.exe` inside an existing portable folder. |
+| **Linux (64-bit)** | [`soundcloud-v1.0.0-linux-x86_64.tar.gz`](https://github.com/adamsolit/soundcloud-in-rust/releases/download/v1.0.0/soundcloud-v1.0.0-linux-x86_64.tar.gz) | Pre-built `soundcloud` binary (auto-installs desktop entry, icon, and `soundcloud://` handler on first launch). |
 
 ---
 
 ## Installation
 
 ### Windows
-1. Download [`soundcloud-v1.0.0-windows-x86_64.zip`](https://github.com/adamsolit/soundcloud-in-rust/releases/download/v1.0.0/soundcloud-v1.0.0-windows-x86_64.zip).
-2. Extract the archive anywhere.
-3. Launch `soundcloud.exe` (or `run.bat`).
+1. Download and extract [`soundcloud-v1.0.0-windows-x86_64.zip`](https://github.com/adamsolit/soundcloud-in-rust/releases/download/v1.0.0/soundcloud-v1.0.0-windows-x86_64.zip).
+2. Launch `soundcloud.exe` (or `run.bat`).
 
-### Linux (Pre-built)
-Requires `gtk4`, `libadwaita`, and `mpv` installed on your system.
+### Linux (Pre-built Binary)
+Requires system `gtk4`, `libadwaita`, and `mpv`:
 
 ```bash
 tar -xzf soundcloud-v1.0.0-linux-x86_64.tar.gz
@@ -91,16 +89,15 @@ cargo build --release
 | `Ctrl + F` | Focus search |
 | `Ctrl + B` / `F9` | Toggle sidebar |
 | `Ctrl + M` | Toggle compact mini-player |
-| `Ctrl + Shift + T` | Switch theme |
 | `Ctrl + W` | Go back / close subview |
-| `F1` / `Ctrl + ?` | Show keyboard shortcuts |
+| `F1` / `Ctrl + ?` | Open keyboard shortcuts reference |
 | `Ctrl + Q` | Quit |
 
 ---
 
 ## Contributors
 
-- **adamsolit** ([@adamsolit](https://github.com/adamsolit)) — Project Creator & Maintainer
+- **adamsolit** ([@adamsolit](https://github.com/adamsolit)) — Creator & Maintainer
 - **abodyfawaz** ([@abodyfawaz](https://github.com/abodyfawaz))
 - **Antigravity** ([Google DeepMind](https://deepmind.google)) — AI Pair Programmer
 

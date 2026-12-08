@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=SoundCloud
-Comment=Native SoundCloud client for Linux & Wayland
+Comment=Native SoundCloud desktop client built with Rust, GTK4, and MPV
 Exec=soundcloud %u
 Icon=org.cloudpulse.SoundCloud
 Terminal=false
