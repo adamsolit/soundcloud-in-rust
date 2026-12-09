@@ -29,6 +29,8 @@ pub struct SearchView {
     on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
     is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>>,
     current_tracks: Rc<RefCell<Vec<Track>>>,
+    explore_tracks: Rc<RefCell<Vec<Track>>>,
+    explore_loaded: Rc<std::cell::Cell<bool>>,
 }
 
 impl SearchView {
@@ -158,6 +160,10 @@ impl SearchView {
             gen_store.set(next_gen);
 
             if query.is_empty() {
+                let filter = *f_store.borrow();
+                if let Some(ref cb) = *search_cb.borrow() {
+                    cb(String::new(), filter);
+                }
                 return;
             }
 
@@ -187,8 +193,10 @@ impl SearchView {
         let on_stash_track = Rc::new(RefCell::new(None));
         let is_stashed_fn = Rc::new(RefCell::new(None));
         let current_tracks = Rc::new(RefCell::new(Vec::new()));
+        let explore_tracks = Rc::new(RefCell::new(Vec::new()));
+        let explore_loaded = Rc::new(std::cell::Cell::new(false));
 
-        Self {
+        let view = Self {
             container,
             search_entry,
             filter_box,
@@ -209,7 +217,11 @@ impl SearchView {
             on_stash_track,
             is_stashed_fn,
             current_tracks,
-        }
+            explore_tracks,
+            explore_loaded,
+        };
+        view.render_explore();
+        view
     }
 
     pub fn focus_search(&self) {
@@ -222,6 +234,112 @@ impl SearchView {
 
     pub fn set_loading(&self, loading: bool) {
         self.loading_spinner.set_spinning(loading);
+    }
+
+    pub fn is_explore_loaded(&self) -> bool {
+        self.explore_loaded.get()
+    }
+
+    pub fn set_explore_tracks(&self, tracks: Vec<Track>) {
+        *self.explore_tracks.borrow_mut() = tracks;
+        self.explore_loaded.set(true);
+        if self.current_query.borrow().is_empty() {
+            self.render_explore();
+        }
+    }
+
+    pub fn render_explore(&self) {
+        while let Some(child) = self.results_box.first_child() {
+            self.results_box.remove(&child);
+        }
+
+        // 1. Suggested searches / Explore chips
+        let suggest_header = gtk::Label::builder()
+            .label("Explore & Suggestions")
+            .css_classes(["player-title"])
+            .halign(gtk::Align::Start)
+            .margin_top(4)
+            .build();
+        self.results_box.append(&suggest_header);
+
+        let chips_flow = gtk::FlowBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .row_spacing(8)
+            .column_spacing(8)
+            .homogeneous(false)
+            .margin_bottom(8)
+            .build();
+
+        let suggestions = [
+            "Trending",
+            "Electronic",
+            "Hip-Hop & Rap",
+            "Lo-Fi Beats",
+            "Ambient",
+            "House",
+            "Trap",
+            "Indie",
+            "Rock",
+            "R&B & Soul",
+            "Techno",
+            "Acoustic",
+        ];
+
+        for term in suggestions {
+            let chip = gtk::Button::builder()
+                .label(term)
+                .css_classes(["filter-chip"])
+                .build();
+            let entry_c = self.search_entry.clone();
+            let q_store = Rc::clone(&self.current_query);
+            let f_store = Rc::clone(&self.current_filter);
+            let search_cb = Rc::clone(&self.on_search);
+            let gen_store = Rc::clone(&self.search_generation);
+            chip.connect_clicked(move |_| {
+                gen_store.set(gen_store.get().wrapping_add(1));
+                entry_c.set_text(term);
+                entry_c.set_position(-1);
+                *q_store.borrow_mut() = term.to_string();
+                let filter = *f_store.borrow();
+                if let Some(ref cb) = *search_cb.borrow() {
+                    cb(term.to_string(), filter);
+                }
+            });
+            chips_flow.insert(&chip, -1);
+        }
+        self.results_box.append(&chips_flow);
+
+        // 2. Recommended / Trending tracks
+        let rec_header = gtk::Label::builder()
+            .label("Recommended for You")
+            .css_classes(["player-title"])
+            .halign(gtk::Align::Start)
+            .margin_top(6)
+            .build();
+        self.results_box.append(&rec_header);
+
+        let tracks = self.explore_tracks.borrow().clone();
+        if tracks.is_empty() {
+            let msg = if self.explore_loaded.get() {
+                "No recommendations available right now. Try a suggestion above or search above."
+            } else {
+                "Loading recommended tracks..."
+            };
+            let status_lbl = gtk::Label::builder()
+                .label(msg)
+                .css_classes(["player-artist"])
+                .halign(gtk::Align::Start)
+                .margin_top(4)
+                .build();
+            self.results_box.append(&status_lbl);
+            return;
+        }
+
+        *self.current_tracks.borrow_mut() = tracks.clone();
+        for (idx, track) in tracks.into_iter().enumerate() {
+            let card = self.create_track_row(track, idx);
+            self.results_box.append(&card);
+        }
     }
 
     pub fn set_results(&self, results: SearchResults) {

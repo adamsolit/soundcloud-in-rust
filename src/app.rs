@@ -1278,6 +1278,12 @@ impl Application {
                         }
                     }
                 });
+            } else if view_name == "search" && !w_nav.search_view.is_explore_loaded() {
+                let s = Rc::clone(&s_nav);
+                let w = Rc::clone(&w_nav);
+                glib::spawn_future_local(async move {
+                    load_search_explore_internal(&s, &w).await;
+                });
             }
         });
 
@@ -1370,6 +1376,15 @@ impl Application {
         self.window.search_view.connect_search(move |query, filter| {
             let s = Rc::clone(&s_search);
             let w = Rc::clone(&w_search);
+            if query.trim().is_empty() {
+                w.search_view.render_explore();
+                if !w.search_view.is_explore_loaded() {
+                    glib::spawn_future_local(async move {
+                        load_search_explore_internal(&s, &w).await;
+                    });
+                }
+                return;
+            }
             if crate::url_handler::is_soundcloud_url(&query) {
                 open_soundcloud_url_internal(&s, &w, &query);
                 return;
@@ -2549,11 +2564,12 @@ impl Application {
             }
         });
 
-        // Load initial discover charts
+        // Load initial discover charts & search explore suggestions
         let s_charts = Rc::clone(&self.state);
         let w_charts = Rc::clone(&self.window);
         glib::spawn_future_local(async move {
             refresh_stream_view(&s_charts, &w_charts, "my_stream").await;
+            load_search_explore_internal(&s_charts, &w_charts).await;
         });
 
         // Load cached liked tracks and playlists immediately into library
@@ -2794,6 +2810,21 @@ async fn refresh_stream_view(state: &Rc<AppState>, window: &Rc<MainWindow>, genr
         }
     }
     window.stream_view.set_loading(false);
+}
+
+async fn load_search_explore_internal(state: &Rc<AppState>, window: &Rc<MainWindow>) {
+    window.search_view.set_loading(true);
+    let mut tracks = match state.client.get_mixed_selections().await {
+        Ok(t) if !t.is_empty() => t,
+        _ => state
+            .client
+            .get_charts("trending", 20, 0)
+            .await
+            .unwrap_or_default(),
+    };
+    stamp_liked_tracks(&state.db, &mut tracks);
+    window.search_view.set_explore_tracks(tracks);
+    window.search_view.set_loading(false);
 }
 
 async fn refresh_likes_live(state: &Rc<AppState>, window: &Rc<MainWindow>) {
