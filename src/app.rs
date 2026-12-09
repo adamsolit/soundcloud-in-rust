@@ -1401,7 +1401,11 @@ impl Application {
                                 }
                             }
                         }
-                        w.search_view.set_results(results);
+                        if w.search_view.current_query() == query
+                            && w.search_view.current_filter() == filter
+                        {
+                            w.search_view.set_results(results);
+                        }
                     }
                     Err(e) => {
                         warn!("Search failed: {}", e);
@@ -2823,6 +2827,45 @@ async fn load_search_explore_internal(state: &Rc<AppState>, window: &Rc<MainWind
             .unwrap_or_default(),
     };
     stamp_liked_tracks(&state.db, &mut tracks);
+
+    // Build personalized Explore suggestions from the user's top genres & recommended artists
+    let mut suggestions: Vec<String> = Vec::new();
+    fn push_unique(list: &mut Vec<String>, s: &str) {
+        let trimmed = s.trim();
+        if trimmed.len() >= 2
+            && trimmed.len() <= 36
+            && !list.iter().any(|x| x.eq_ignore_ascii_case(trimmed))
+        {
+            list.push(trimmed.to_string());
+        }
+    }
+
+    if let Ok(top_genres) = state.db.get_user_top_genres(6) {
+        for g in top_genres {
+            push_unique(&mut suggestions, &g);
+        }
+    }
+    for t in &tracks {
+        if let Some(ref g) = t.genre {
+            push_unique(&mut suggestions, g);
+        }
+        if suggestions.len() >= 8 {
+            break;
+        }
+    }
+    for t in &tracks {
+        push_unique(&mut suggestions, t.artist_name());
+        if suggestions.len() >= 10 {
+            break;
+        }
+    }
+    if suggestions.len() < 4 {
+        for fallback in ["Trending", "Podcasts", "Audiobooks", "Ambient", "Acoustic", "Indie"] {
+            push_unique(&mut suggestions, fallback);
+        }
+    }
+
+    window.search_view.set_explore_suggestions(suggestions);
     window.search_view.set_explore_tracks(tracks);
     window.search_view.set_loading(false);
 }

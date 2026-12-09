@@ -30,6 +30,7 @@ pub struct SearchView {
     is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>>,
     current_tracks: Rc<RefCell<Vec<Track>>>,
     explore_tracks: Rc<RefCell<Vec<Track>>>,
+    explore_suggestions: Rc<RefCell<Vec<String>>>,
     explore_loaded: Rc<std::cell::Cell<bool>>,
 }
 
@@ -69,11 +70,12 @@ impl SearchView {
         search_row.append(&loading_spinner);
         container.append(&search_row);
 
-        // Filter chips row
+        // Filter chips row (hidden until user enters a search query)
         let filter_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .spacing(8)
             .margin_end(14)
+            .visible(false)
             .build();
 
         let filters = [
@@ -151,6 +153,7 @@ impl SearchView {
         let q_store = Rc::clone(&current_query);
         let f_store = Rc::clone(&current_filter);
         let gen_store = Rc::clone(&search_generation);
+        let filter_box_entry = filter_box.clone();
 
         search_entry.connect_search_changed(move |entry| {
             let query = entry.text().trim().to_string();
@@ -160,12 +163,14 @@ impl SearchView {
             gen_store.set(next_gen);
 
             if query.is_empty() {
-                let filter = *f_store.borrow();
+                filter_box_entry.set_visible(false);
                 if let Some(ref cb) = *search_cb.borrow() {
-                    cb(String::new(), filter);
+                    cb(String::new(), SearchFilter::All);
                 }
                 return;
             }
+
+            filter_box_entry.set_visible(true);
 
             let search_cb_inner = Rc::clone(&search_cb);
             let f_store_inner = Rc::clone(&f_store);
@@ -194,6 +199,7 @@ impl SearchView {
         let is_stashed_fn = Rc::new(RefCell::new(None));
         let current_tracks = Rc::new(RefCell::new(Vec::new()));
         let explore_tracks = Rc::new(RefCell::new(Vec::new()));
+        let explore_suggestions = Rc::new(RefCell::new(Vec::new()));
         let explore_loaded = Rc::new(std::cell::Cell::new(false));
 
         let view = Self {
@@ -218,6 +224,7 @@ impl SearchView {
             is_stashed_fn,
             current_tracks,
             explore_tracks,
+            explore_suggestions,
             explore_loaded,
         };
         view.render_explore();
@@ -226,6 +233,14 @@ impl SearchView {
 
     pub fn focus_search(&self) {
         self.search_entry.grab_focus();
+    }
+
+    pub fn current_query(&self) -> String {
+        self.current_query.borrow().clone()
+    }
+
+    pub fn current_filter(&self) -> SearchFilter {
+        *self.current_filter.borrow()
     }
 
     pub fn widget(&self) -> &gtk::Box {
@@ -240,6 +255,13 @@ impl SearchView {
         self.explore_loaded.get()
     }
 
+    pub fn set_explore_suggestions(&self, suggestions: Vec<String>) {
+        *self.explore_suggestions.borrow_mut() = suggestions;
+        if self.current_query.borrow().is_empty() {
+            self.render_explore();
+        }
+    }
+
     pub fn set_explore_tracks(&self, tracks: Vec<Track>) {
         *self.explore_tracks.borrow_mut() = tracks;
         self.explore_loaded.set(true);
@@ -248,7 +270,25 @@ impl SearchView {
         }
     }
 
+    fn reset_filter_to_all(&self) {
+        *self.current_filter.borrow_mut() = SearchFilter::All;
+        let mut child = self.filter_box.first_child();
+        let mut idx = 0;
+        while let Some(w) = child {
+            if idx == 0 {
+                w.add_css_class("active");
+            } else {
+                w.remove_css_class("active");
+            }
+            idx += 1;
+            child = w.next_sibling();
+        }
+    }
+
     pub fn render_explore(&self) {
+        self.filter_box.set_visible(false);
+        self.reset_filter_to_all();
+
         while let Some(child) = self.results_box.first_child() {
             self.results_box.remove(&child);
         }
@@ -270,39 +310,47 @@ impl SearchView {
             .margin_bottom(8)
             .build();
 
-        let suggestions = [
-            "Trending",
-            "Electronic",
-            "Hip-Hop & Rap",
-            "Lo-Fi Beats",
-            "Ambient",
-            "House",
-            "Trap",
-            "Indie",
-            "Rock",
-            "R&B & Soul",
-            "Techno",
-            "Acoustic",
-        ];
+        let custom_suggestions = self.explore_suggestions.borrow().clone();
+        let suggestions: Vec<String> = if !custom_suggestions.is_empty() {
+            custom_suggestions
+        } else {
+            vec![
+                "Trending",
+                "Podcasts",
+                "Audiobooks",
+                "Ambient",
+                "Acoustic",
+                "Electronic",
+                "Indie",
+                "Lo-Fi",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect()
+        };
 
         for term in suggestions {
             let chip = gtk::Button::builder()
-                .label(term)
+                .label(&term)
                 .css_classes(["filter-chip"])
                 .build();
             let entry_c = self.search_entry.clone();
+            let filter_box_c = self.filter_box.clone();
             let q_store = Rc::clone(&self.current_query);
             let f_store = Rc::clone(&self.current_filter);
             let search_cb = Rc::clone(&self.on_search);
             let gen_store = Rc::clone(&self.search_generation);
+            let term_c = term.clone();
             chip.connect_clicked(move |_| {
-                gen_store.set(gen_store.get().wrapping_add(1));
-                entry_c.set_text(term);
+                entry_c.set_text(&term_c);
                 entry_c.set_position(-1);
-                *q_store.borrow_mut() = term.to_string();
+                // Cancel the 300ms debounce scheduled by set_text so we only fire once immediately
+                gen_store.set(gen_store.get().wrapping_add(1));
+                *q_store.borrow_mut() = term_c.clone();
+                filter_box_c.set_visible(true);
                 let filter = *f_store.borrow();
                 if let Some(ref cb) = *search_cb.borrow() {
-                    cb(term.to_string(), filter);
+                    cb(term_c.clone(), filter);
                 }
             });
             chips_flow.insert(&chip, -1);
@@ -343,6 +391,7 @@ impl SearchView {
     }
 
     pub fn set_results(&self, results: SearchResults) {
+        self.filter_box.set_visible(true);
         while let Some(child) = self.results_box.first_child() {
             self.results_box.remove(&child);
         }
