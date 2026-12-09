@@ -2264,15 +2264,6 @@ impl Application {
             }
         });
 
-        // Theme change handler
-        let db_theme = state_c.db.clone();
-        let win_theme_h = Rc::clone(&win_c);
-        self.window.settings_view.connect_theme_changed(move |theme| {
-            crate::ui::theme::apply_theme(theme);
-            let _ = db_theme.set_setting("app_theme", theme.as_str());
-            win_theme_h.queue_redraw_waveforms();
-        });
-
         // 8. Notifications View
         let s_notif = Rc::clone(&state_c);
         let w_notif = Rc::clone(&win_c);
@@ -2460,11 +2451,8 @@ impl Application {
             self.window.settings_view.set_intercept_links(intercept_on);
         }
 
-        // Restore active theme setting (default to Anthropic Classical)
-        let theme_str = self.state.db.get_setting("app_theme").ok().flatten().unwrap_or_else(|| "anthropic".to_string());
-        let initial_theme = crate::ui::theme::AppTheme::from_str(&theme_str);
-        crate::ui::theme::apply_theme(initial_theme);
-        self.window.settings_view.set_active_theme(initial_theme);
+        // Apply Carbon Monochrome theme
+        crate::ui::theme::apply_theme(crate::ui::theme::AppTheme::AnthropicClassical);
 
         let state_c = Rc::clone(&self.state);
         let win_c = Rc::clone(&self.window);

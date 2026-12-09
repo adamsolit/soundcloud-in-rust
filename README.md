@@ -30,7 +30,7 @@ A native SoundCloud desktop client for **Linux** and **Windows**, written in **R
 
 ### Interface & Desktop
 - **Background notifications**: Optional native track-change notifications when playing in the background.
-- **Themes & layout**: Switch between **Carbon Monochrome** and **Obsidian Dark** in Settings, collapse the sidebar (`Ctrl + B`), and render mixed English + Arabic (RTL) metadata cleanly.
+- **Interface & layout**: Carbon Monochrome dark interface, collapsible sidebar (`Ctrl + B`), and clean mixed English + Arabic (RTL) metadata rendering.
 
 ---
 

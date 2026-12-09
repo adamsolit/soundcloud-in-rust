@@ -25,8 +25,5 @@ mod tests {
         let _ = gtk::init();
         let provider = gtk::CssProvider::new();
         provider.load_from_string(theme::CSS_ANTHROPIC);
-
-        let provider_obsidian = gtk::CssProvider::new();
-        provider_obsidian.load_from_string(theme::CSS_OBSIDIAN);
     }
 }

@@ -42,15 +42,11 @@ pub struct SettingsView {
     switch_notifications: gtk::Switch,
     switch_discord_rpc: gtk::Switch,
     switch_intercept_links: gtk::Switch,
-    // Theme selection buttons
-    btn_theme_anthropic: gtk::Button,
-    btn_theme_obsidian: gtk::Button,
     // Status
     status_label: gtk::Label,
     spinner: gtk::Spinner,
     // Callbacks
     updating_switches: Rc<std::cell::Cell<bool>>,
-    on_theme_changed: Rc<RefCell<Option<Box<dyn Fn(crate::ui::theme::AppTheme)>>>>,
     on_connect_token: Rc<RefCell<Option<Box<dyn Fn(String)>>>>,
     on_auto_detect_cookie: Rc<RefCell<Option<Box<dyn Fn()>>>>,
     on_sign_out: Rc<RefCell<Option<Box<dyn Fn()>>>>,
@@ -505,77 +501,6 @@ impl SettingsView {
         cache_group.append(&btn_clear_cache);
         form_box.append(&cache_group);
 
-        // 3B. APPEARANCE & THEME CARD (Carbon Monochrome vs Obsidian Dark)
-        let theme_group = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(12)
-            .css_classes(["account-card"])
-            .build();
-
-        let theme_title = gtk::Label::builder()
-            .label("Appearance")
-            .css_classes(["player-title"])
-            .halign(gtk::Align::Start)
-            .build();
-
-        let theme_desc = gtk::Label::builder()
-            .label("Switch between Carbon Monochrome (neutral matte dark with crisp white accents) and Obsidian Dark (deep midnight black with subtle slate surfaces).")
-            .css_classes(["player-artist"])
-            .halign(gtk::Align::Start)
-            .wrap(true)
-            .build();
-
-        let theme_btn_box = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(10)
-            .build();
-
-        let btn_theme_anthropic = gtk::Button::builder()
-            .label("Carbon Monochrome")
-            .css_classes(["filter-chip", "active"])
-            .build();
-
-        let btn_theme_obsidian = gtk::Button::builder()
-            .label("Obsidian Dark")
-            .css_classes(["filter-chip"])
-            .build();
-
-        theme_btn_box.append(&btn_theme_anthropic);
-        theme_btn_box.append(&btn_theme_obsidian);
-
-        theme_group.append(&theme_title);
-        theme_group.append(&theme_desc);
-        theme_group.append(&theme_btn_box);
-        form_box.append(&theme_group);
-
-        let on_theme_changed: Rc<RefCell<Option<Box<dyn Fn(crate::ui::theme::AppTheme)>>>> = Rc::new(RefCell::new(None));
-
-        {
-            let on_c = Rc::clone(&on_theme_changed);
-            let b_ant = btn_theme_anthropic.clone();
-            let b_obs = btn_theme_obsidian.clone();
-            btn_theme_anthropic.connect_clicked(move |_| {
-                b_ant.add_css_class("active");
-                b_obs.remove_css_class("active");
-                if let Some(ref cb) = *on_c.borrow() {
-                    cb(crate::ui::theme::AppTheme::AnthropicClassical);
-                }
-            });
-        }
-
-        {
-            let on_c = Rc::clone(&on_theme_changed);
-            let b_ant = btn_theme_anthropic.clone();
-            let b_obs = btn_theme_obsidian.clone();
-            btn_theme_obsidian.connect_clicked(move |_| {
-                b_obs.add_css_class("active");
-                b_ant.remove_css_class("active");
-                if let Some(ref cb) = *on_c.borrow() {
-                    cb(crate::ui::theme::AppTheme::ObsidianDark);
-                }
-            });
-        }
-
         // 4. AUDIO & DESKTOP PREFERENCES CARD
         let prefs_group = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -935,12 +860,9 @@ impl SettingsView {
             switch_notifications,
             switch_discord_rpc,
             switch_intercept_links,
-            btn_theme_anthropic,
-            btn_theme_obsidian,
             status_label,
             spinner,
             updating_switches,
-            on_theme_changed,
             on_connect_token,
             on_auto_detect_cookie,
             on_sign_out,
@@ -1090,22 +1012,5 @@ impl SettingsView {
 
     pub fn connect_update_profile<F: Fn(String, Option<String>, Option<String>, Option<String>, Option<String>) + 'static>(&self, f: F) {
         *self.on_update_profile.borrow_mut() = Some(Box::new(f));
-    }
-
-    pub fn connect_theme_changed<F: Fn(crate::ui::theme::AppTheme) + 'static>(&self, f: F) {
-        *self.on_theme_changed.borrow_mut() = Some(Box::new(f));
-    }
-
-    pub fn set_active_theme(&self, theme: crate::ui::theme::AppTheme) {
-        match theme {
-            crate::ui::theme::AppTheme::AnthropicClassical => {
-                self.btn_theme_anthropic.add_css_class("active");
-                self.btn_theme_obsidian.remove_css_class("active");
-            }
-            crate::ui::theme::AppTheme::ObsidianDark => {
-                self.btn_theme_obsidian.add_css_class("active");
-                self.btn_theme_anthropic.remove_css_class("active");
-            }
-        }
     }
 }

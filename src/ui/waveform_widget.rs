@@ -4,8 +4,6 @@ use std::cell::RefCell;
 use std::f64::consts::PI;
 use std::rc::Rc;
 
-use crate::ui::theme::{current_theme, AppTheme};
-
 struct WaveformThemeColors {
     played: (f64, f64, f64),
     hover: (f64, f64, f64, f64),
@@ -22,35 +20,19 @@ struct WaveformThemeColors {
 }
 
 fn get_waveform_colors() -> WaveformThemeColors {
-    match current_theme() {
-        AppTheme::AnthropicClassical => WaveformThemeColors {
-            played: (1.0, 1.0, 1.0), // Crisp White #ffffff
-            hover: (1.0, 1.0, 1.0, 0.65), // Soft White
-            unplayed: (1.0, 1.0, 1.0, 0.18),
-            refl_played: (1.0, 1.0, 1.0, 0.35),
-            refl_unplayed: (1.0, 1.0, 1.0, 0.07),
-            comment: (1.0, 1.0, 1.0),
-            bookmark: (1.0, 1.0, 1.0),
-            bookmark_hairline: (1.0, 1.0, 1.0, 0.45),
-            hover_line: (1.0, 1.0, 1.0, 0.85),
-            pill_bg: (0.10, 0.10, 0.10, 0.96),
-            pill_border: (1.0, 1.0, 1.0, 0.35),
-            pill_text: (1.0, 1.0, 1.0),
-        },
-        AppTheme::ObsidianDark => WaveformThemeColors {
-            played: (1.0, 1.0, 1.0),
-            hover: (1.0, 1.0, 1.0, 0.55),
-            unplayed: (1.0, 1.0, 1.0, 0.18),
-            refl_played: (1.0, 1.0, 1.0, 0.32),
-            refl_unplayed: (1.0, 1.0, 1.0, 0.07),
-            comment: (1.0, 1.0, 1.0),
-            bookmark: (0.35, 0.70, 1.0),
-            bookmark_hairline: (0.35, 0.70, 1.0, 0.45),
-            hover_line: (1.0, 1.0, 1.0, 0.85),
-            pill_bg: (0.06, 0.07, 0.09, 0.94),
-            pill_border: (1.0, 1.0, 1.0, 0.28),
-            pill_text: (1.0, 1.0, 1.0),
-        },
+    WaveformThemeColors {
+        played: (1.0, 1.0, 1.0), // Crisp White #ffffff
+        hover: (1.0, 1.0, 1.0, 0.65), // Soft White
+        unplayed: (1.0, 1.0, 1.0, 0.18),
+        refl_played: (1.0, 1.0, 1.0, 0.35),
+        refl_unplayed: (1.0, 1.0, 1.0, 0.07),
+        comment: (1.0, 1.0, 1.0),
+        bookmark: (1.0, 1.0, 1.0),
+        bookmark_hairline: (1.0, 1.0, 1.0, 0.45),
+        hover_line: (1.0, 1.0, 1.0, 0.85),
+        pill_bg: (0.10, 0.10, 0.10, 0.96),
+        pill_border: (1.0, 1.0, 1.0, 0.35),
+        pill_text: (1.0, 1.0, 1.0),
     }
 }
 
