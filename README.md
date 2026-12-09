@@ -31,7 +31,6 @@ A native SoundCloud desktop client for **Linux** and **Windows**, written in **R
 ### Interface & Desktop
 - **Background notifications**: Optional native track-change notifications when playing in the background.
 - **Themes & layout**: Switch between **Carbon Monochrome** and **Obsidian Dark** in Settings, collapse the sidebar (`Ctrl + B`), and render mixed English + Arabic (RTL) metadata cleanly.
-- **Supported browsers for auto sign-in**: Firefox, Zen, LibreWolf, Floorp, Waterfox, Chrome, Chromium, Helium, Brave, Edge, Vivaldi, Opera / Opera GX, Thorium, and Arc (including Flatpak/Snap profiles on Linux and DPAPI/AES-GCM decryption on Windows).
 
 ---
 
@@ -98,7 +97,7 @@ cargo build --release
 ## Contributors
 
 - **adamsolit** ([@adamsolit](https://github.com/adamsolit)) — Creator & Maintainer
-- **abodyfawaz** ([@abodyfawaz](https://github.com/abodyfawaz))
+- **abodyfawaz** ([@abodyfawaz](https://github.com/abodyfawaz)) - Bug Tester
 - **Antigravity** ([Google DeepMind](https://deepmind.google)) — AI Pair Programmer
 
 ---
