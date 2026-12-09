@@ -21,8 +21,7 @@ pub struct MainWindow {
     pub body_box: gtk::Box,
     pub is_mini_player: Rc<std::cell::Cell<bool>>,
     pub normal_size: Rc<std::cell::Cell<(i32, i32)>>,
-    pub profile_avatar_stack: gtk::Stack,
-    pub profile_avatar_pic: gtk::Picture,
+    pub profile_avatar: adw::Avatar,
     pub btn_profile: gtk::Button,
     pub previous_view: Rc<std::cell::RefCell<String>>,
     pub stream_view: Rc<StreamView>,
@@ -76,40 +75,19 @@ impl MainWindow {
             .build();
 
         // Top-right header buttons for Profile, Notifications & Messages
-        let profile_avatar_fallback = gtk::Image::builder()
-            .pixel_size(18)
+        let profile_avatar = adw::Avatar::builder()
+            .size(30)
             .icon_name("avatar-default-symbolic")
-            .valign(gtk::Align::Center)
-            .halign(gtk::Align::Center)
-            .build();
-
-        let profile_avatar_pic = gtk::Picture::builder()
-            .content_fit(gtk::ContentFit::Cover)
-            .can_shrink(true)
-            .width_request(34)
-            .height_request(34)
-            .hexpand(true)
-            .vexpand(true)
-            .build();
-
-        let profile_avatar_stack = gtk::Stack::builder()
-            .width_request(34)
-            .height_request(34)
-            .overflow(gtk::Overflow::Hidden)
+            .show_initials(false)
             .css_classes(["header-profile-avatar"])
             .build();
-        profile_avatar_stack.add_named(&profile_avatar_fallback, Some("fallback"));
-        profile_avatar_stack.add_named(&profile_avatar_pic, Some("avatar"));
-        profile_avatar_stack.set_visible_child_name("fallback");
 
         let btn_profile = gtk::Button::builder()
-            .child(&profile_avatar_stack)
+            .child(&profile_avatar)
             .css_classes(["header-profile-btn"])
             .tooltip_text("Account & Preferences")
-            .width_request(34)
-            .height_request(34)
-            .overflow(gtk::Overflow::Hidden)
             .valign(gtk::Align::Center)
+            .halign(gtk::Align::Center)
             .build();
 
         let btn_messages = gtk::Button::builder()
@@ -286,8 +264,7 @@ impl MainWindow {
             body_box,
             is_mini_player,
             normal_size,
-            profile_avatar_stack,
-            profile_avatar_pic,
+            profile_avatar,
             btn_profile,
             previous_view,
             stream_view,
@@ -331,18 +308,15 @@ impl MainWindow {
         if let Some(u) = user {
             self.btn_profile
                 .set_tooltip_text(Some(&format!("@{} (Account & Preferences)", u.username)));
-            if let Some(url) = u.avatar_url.as_deref().filter(|s| !s.trim().is_empty()) {
-                crate::ui::image_loader::load_into_picture(&self.profile_avatar_pic, Some(url));
-                self.profile_avatar_stack.set_visible_child_name("avatar");
-            } else {
-                self.profile_avatar_pic.set_paintable(None::<&gdk4::Texture>);
-                self.profile_avatar_stack.set_visible_child_name("fallback");
-            }
+            crate::ui::image_loader::load_into_avatar(
+                &self.profile_avatar,
+                u.avatar_url.as_deref(),
+            );
         } else {
             self.btn_profile
                 .set_tooltip_text(Some("Account & Preferences (Sign In)"));
-            self.profile_avatar_pic.set_paintable(None::<&gdk4::Texture>);
-            self.profile_avatar_stack.set_visible_child_name("fallback");
+            self.profile_avatar
+                .set_custom_image(None::<&gdk4::Texture>);
         }
     }
 

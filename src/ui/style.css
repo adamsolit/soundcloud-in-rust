@@ -71,8 +71,8 @@ headerbar .title {
     background: transparent;
     border: none;
     border-radius: 9999px;
-    min-width: 34px;
-    min-height: 34px;
+    min-width: 30px;
+    min-height: 30px;
     padding: 0;
     margin-left: 6px;
     transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1),
