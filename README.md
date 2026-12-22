@@ -11,7 +11,7 @@ A native SoundCloud desktop client for **Linux** and **Windows**, written in **R
 - **OS media controls**: Full **MPRIS** support on Linux and **Windows SMTC** on Windows 10/11 for hardware media keys, system overlays, and lock screen playback controls.
 - **Discord Rich Presence**: Displays `Listening to SoundCloud` with track title, artist, cover art, live progress bar, and a direct track link (toggleable in Settings).
 - **Open SoundCloud links in app**: Handles `soundcloud://` links on Linux and Windows, pastes SoundCloud URLs directly into Search, and includes an optional Linux link router in Settings to open `soundcloud.com` / `on.soundcloud.com` links in the running app while forwarding other links to your browser.
-- **One-click browser sign-in**: Automatically detects and decrypts active SoundCloud sessions across major Chromium and Firefox-based browsers on Linux and Windows, storing credentials in the OS keyring. Manual `oauth_token` login and guest streaming are also supported.
+- **One-click browser sign-in**: Finds an active SoundCloud session across major Chromium and Firefox-based browsers on Linux and Windows, storing credentials in the OS keyring. Browser cookies are only read when you click Auto-Detect. Manual `oauth_token` login and guest streaming are also supported.
 
 ---
 
@@ -24,7 +24,7 @@ A native SoundCloud desktop client for **Linux** and **Windows**, written in **R
 
 ### Library & Browsing
 - **Two-way SoundCloud sync**: Keeps likes, playlists, and your personalized stream synchronized with a local SQLite cache for fast loading.
-- **Offline stash**: Save tracks locally for instant offline playback.
+- **Offline downloads**: Save tracks as regular audio files (progressive or HLS, no extra tools needed) and play them without a connection.
 - **Named waveform bookmarks**: Press `B` to drop labeled timestamps on any track and click to jump straight back to them.
 - **Full browsing & social**: Search tracks, playlists, and artists (or paste any SoundCloud URL directly into the search bar), view artist profiles, read timed comments, check notifications and direct messages, and upload tracks.
 
