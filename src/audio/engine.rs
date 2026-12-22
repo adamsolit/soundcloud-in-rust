@@ -4,7 +4,7 @@ use tracing::info;
 #[cfg(feature = "gstreamer")]
 use tracing::{error, warn};
 
-use crate::audio::mpv::MpvDriver;
+use crate::audio::mpv::{MpvDriver, PlaybackEnd};
 use crate::audio::queue::PlaybackQueue;
 use crate::audio::types::{AudioEvent, PlaybackState};
 use crate::models::track::Track;
@@ -23,6 +23,7 @@ pub struct AudioEngine {
     current_duration_ms: Arc<Mutex<u64>>,
     volume: Arc<std::sync::atomic::AtomicU64>,
     speed: Arc<std::sync::atomic::AtomicU64>,
+    normalization: std::sync::atomic::AtomicBool,
 }
 
 impl AudioEngine {
@@ -67,6 +68,7 @@ impl AudioEngine {
             current_duration_ms,
             volume,
             speed,
+            normalization: std::sync::atomic::AtomicBool::new(false),
         };
 
         #[cfg(feature = "gstreamer")]
@@ -87,13 +89,14 @@ impl AudioEngine {
                 let driver_arc = Arc::new(driver);
                 let state_c = Arc::clone(state);
                 let cb_c = Arc::clone(callback);
-                driver_arc.set_on_eof(move |is_eof| {
+                driver_arc.set_on_end(move |end| {
                     *state_c.lock().unwrap() = PlaybackState::Stopped;
                     if let Ok(guard) = cb_c.lock()
                         && let Some(ref cb) = *guard
                     {
-                        if is_eof {
-                            cb(AudioEvent::TrackEnded);
+                        match end {
+                            PlaybackEnd::Finished => cb(AudioEvent::TrackEnded),
+                            PlaybackEnd::Failed(reason) => cb(AudioEvent::Error(reason)),
                         }
                         cb(AudioEvent::StateChanged(PlaybackState::Stopped));
                     }
@@ -105,6 +108,21 @@ impl AudioEngine {
                 None
             }
         }
+    }
+
+    /// Starts a new mpv process and re-applies the user's volume, speed and normalization.
+    fn respawn_mpv(&self) -> Option<Arc<MpvDriver>> {
+        let driver = Self::spawn_mpv_driver(&self.state, &self.callback)?;
+        driver.set_volume(self.get_volume());
+        driver.set_speed(self.speed.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1000.0);
+        if self
+            .normalization
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            driver.set_audio_normalization(true);
+        }
+        *self.mpv.lock().unwrap() = Some(Arc::clone(&driver));
+        Some(driver)
     }
 
     fn get_mpv(&self) -> Option<Arc<MpvDriver>> {
@@ -155,9 +173,11 @@ impl AudioEngine {
     }
 
     pub fn play_stream(&self, uri: &str, track: Track, start_pos_ms: u64) -> Result<()> {
+        // Stream URLs are signed: log them without the query string
         info!(
             "Loading audio stream URI: {} (start: {}ms)",
-            uri, start_pos_ms
+            uri.split('?').next().unwrap_or_default(),
+            start_pos_ms
         );
 
         // Update queue current track
@@ -168,17 +188,9 @@ impl AudioEngine {
 
         *self.current_duration_ms.lock().unwrap() = track.duration;
 
-        let mpv_opt = match self.get_mpv() {
+        let mpv_opt = match self.get_mpv().filter(|m| m.is_alive()) {
             Some(m) => Some(m),
-            None => {
-                let spawned = Self::spawn_mpv_driver(&self.state, &self.callback);
-                if let Some(ref d) = spawned {
-                    d.set_volume(self.get_volume());
-                    d.set_speed(self.get_speed());
-                    *self.mpv.lock().unwrap() = Some(Arc::clone(d));
-                }
-                spawned
-            }
+            None => self.respawn_mpv(),
         };
 
         if let Some(ref mpv) = mpv_opt {
@@ -188,16 +200,12 @@ impl AudioEngine {
                     first_err
                 );
                 mpv.terminate();
-                if let Some(fresh) = Self::spawn_mpv_driver(&self.state, &self.callback) {
-                    fresh.set_volume(self.get_volume());
-                    fresh.set_speed(self.get_speed());
-                    *self.mpv.lock().unwrap() = Some(Arc::clone(&fresh));
-                    fresh
-                        .load_file(uri, track.duration, start_pos_ms)
-                        .context("Loading stream in respawned MPV driver")?;
-                } else {
+                let Some(fresh) = self.respawn_mpv() else {
                     return Err(first_err).context("Loading stream in MPV driver");
-                }
+                };
+                fresh
+                    .load_file(uri, track.duration, start_pos_ms)
+                    .context("Loading stream in respawned MPV driver")?;
             }
             *self.state.lock().unwrap() = PlaybackState::Playing;
         } else {
@@ -298,6 +306,14 @@ impl AudioEngine {
         }
     }
 
+    /// Silences the current track while the next one resolves, without emitting state events, so
+    /// the UI never shows the new title over the old track's audio and position.
+    pub fn halt_for_switch(&self) {
+        if let Some(ref mpv) = self.get_mpv() {
+            mpv.stop();
+        }
+    }
+
     pub fn terminate(&self) {
         if let Some(ref mpv) = self.get_mpv() {
             mpv.terminate();
@@ -370,6 +386,8 @@ impl AudioEngine {
     }
 
     pub fn set_audio_normalization(&self, enabled: bool) {
+        self.normalization
+            .store(enabled, std::sync::atomic::Ordering::Relaxed);
         if let Some(ref mpv) = self.get_mpv() {
             mpv.set_audio_normalization(enabled);
         }

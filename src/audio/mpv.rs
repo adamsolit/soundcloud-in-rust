@@ -309,7 +309,7 @@ fn connect_ipc(sock_path: &str) -> std::io::Result<(IpcWriter, IpcReader)> {
     {
         let writer = std::os::unix::net::UnixStream::connect(sock_path)?;
         let _ = writer.set_read_timeout(None);
-        let _ = writer.set_write_timeout(None);
+        let _ = writer.set_write_timeout(Some(Duration::from_secs(2)));
         let reader = writer.try_clone()?;
         let _ = reader.set_read_timeout(None);
         Ok((writer, reader))
@@ -320,7 +320,16 @@ fn connect_ipc(sock_path: &str) -> std::io::Result<(IpcWriter, IpcReader)> {
     }
 }
 
-pub type EofCallback = Box<dyn Fn(bool) + Send + Sync + 'static>;
+/// Why mpv stopped producing audio without being asked to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaybackEnd {
+    /// The track played to its natural end.
+    Finished,
+    /// Network/decoder failure, or the mpv process itself died.
+    Failed(String),
+}
+
+pub type EndCallback = Box<dyn Fn(PlaybackEnd) + Send + Sync + 'static>;
 
 pub struct MpvDriver {
     process: Mutex<Option<Child>>,
@@ -337,7 +346,11 @@ pub struct MpvDriver {
     suppress_pause_until_ms: Arc<AtomicU64>,
     seeking_in_flight: Arc<AtomicBool>,
     explicit_stop: Arc<AtomicBool>,
-    eof_cb: Arc<Mutex<Option<EofCallback>>>,
+    eof_cb: Arc<Mutex<Option<EndCallback>>>,
+    /// Cleared when the IPC connection closes, i.e. the mpv process is gone.
+    alive: Arc<AtomicBool>,
+    /// Set before we quit mpv ourselves so the reader thread does not report a crash.
+    shutting_down: Arc<AtomicBool>,
 }
 
 fn epoch_ms_now() -> u64 {
@@ -432,7 +445,7 @@ impl MpvDriver {
 
         // Wait up to 8000ms for IPC socket/pipe creation, failing early if mpv exits
         let mut connected_cmd = None;
-        for _ in 0..160 {
+        for _ in 0..400 {
             if let Ok(pair) = connect_ipc(&sock_path) {
                 connected_cmd = Some(pair);
                 break;
@@ -440,11 +453,14 @@ impl MpvDriver {
             if let Ok(Some(status)) = child.try_wait() {
                 bail!("mpv process exited prematurely during startup ({})", status);
             }
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(20));
         }
 
-        let (mut cmd_stream, reader_stream) =
-            connected_cmd.context("Timed out connecting to mpv IPC socket")?;
+        let Some((mut cmd_stream, reader_stream)) = connected_cmd else {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!("Timed out connecting to mpv IPC socket");
+        };
 
         // Register property observers on connected IPC stream
         let obs1 = serde_json::json!({"command": ["observe_property", 1, "time-pos"]}).to_string();
@@ -465,8 +481,13 @@ impl MpvDriver {
         let suppress_pause_until_ms = Arc::new(AtomicU64::new(0));
         let seeking_in_flight = Arc::new(AtomicBool::new(false));
         let explicit_stop = Arc::new(AtomicBool::new(false));
-        let eof_cb: Arc<Mutex<Option<EofCallback>>> = Arc::new(Mutex::new(None));
+        let eof_cb: Arc<Mutex<Option<EndCallback>>> = Arc::new(Mutex::new(None));
 
+        let alive = Arc::new(AtomicBool::new(true));
+        let shutting_down = Arc::new(AtomicBool::new(false));
+
+        let alive_arc = Arc::clone(&alive);
+        let shutdown_arc = Arc::clone(&shutting_down);
         let pos_arc = Arc::clone(&position_ms);
         let dur_arc = Arc::clone(&duration_ms);
         let play_arc = Arc::clone(&is_playing);
@@ -595,7 +616,7 @@ impl MpvDriver {
                                     if let Ok(guard) = cb_arc.lock()
                                         && let Some(ref cb) = *guard
                                     {
-                                        cb(true);
+                                        cb(PlaybackEnd::Finished);
                                     }
                                 } else if reason == "error" {
                                     seeking_arc.store(false, Ordering::Relaxed);
@@ -615,7 +636,7 @@ impl MpvDriver {
                                     if let Ok(guard) = cb_arc.lock()
                                         && let Some(ref cb) = *guard
                                     {
-                                        cb(false);
+                                        cb(PlaybackEnd::Failed(file_err.to_string()));
                                     }
                                 } else if explicit_stop_arc.swap(false, Ordering::Relaxed) {
                                     seeking_arc.store(false, Ordering::Relaxed);
@@ -631,6 +652,23 @@ impl MpvDriver {
                         debug!("MPV event reader closed: {}", e);
                         break;
                     }
+                }
+            }
+
+            // The connection only closes when mpv exits: never keep reporting "playing"
+            alive_arc.store(false, Ordering::SeqCst);
+            let was_loaded = has_file_arc.swap(false, Ordering::SeqCst);
+            play_arc.store(false, Ordering::Relaxed);
+            pause_arc.store(false, Ordering::Relaxed);
+            seeking_arc.store(false, Ordering::Relaxed);
+            pos_arc.store(0, Ordering::Relaxed);
+            if !shutdown_arc.load(Ordering::SeqCst) {
+                warn!("mpv exited unexpectedly");
+                if was_loaded
+                    && let Ok(guard) = cb_arc.lock()
+                    && let Some(ref cb) = *guard
+                {
+                    cb(PlaybackEnd::Failed("mpv exited unexpectedly".to_string()));
                 }
             }
         });
@@ -651,6 +689,8 @@ impl MpvDriver {
             seeking_in_flight,
             explicit_stop,
             eof_cb,
+            alive,
+            shutting_down,
         };
 
         #[cfg(windows)]
@@ -660,37 +700,30 @@ impl MpvDriver {
         Ok(driver)
     }
 
-    pub fn set_on_eof<F: Fn(bool) + Send + Sync + 'static>(&self, f: F) {
+    pub fn set_on_end<F: Fn(PlaybackEnd) + Send + Sync + 'static>(&self, f: F) {
         let mut guard = self.eof_cb.lock().unwrap();
         *guard = Some(Box::new(f));
     }
 
+    /// Whether the mpv process is still reachable.
+    pub fn is_alive(&self) -> bool {
+        self.alive.load(Ordering::SeqCst)
+    }
+
+    /// Sends one JSON command. Property observers belong to the original IPC connection, so a
+    /// failed write is reported to the caller (which respawns mpv) instead of reconnecting to a
+    /// stream that would never deliver position or end-of-file events.
     fn send_command(&self, json_cmd: &str) -> Result<()> {
+        if !self.is_alive() {
+            bail!("mpv is not running");
+        }
         let mut stream_guard = self.cmd_stream.lock().unwrap();
-        if stream_guard.is_none()
-            && let Ok((writer, _reader)) = connect_ipc(&self.sock_path)
-        {
-            *stream_guard = Some(writer);
-        }
-
-        let payload = format!("{}\n", json_cmd);
-        if let Some(ref mut stream) = *stream_guard {
-            if stream.write_all(payload.as_bytes()).is_ok() {
-                return Ok(());
-            }
-            warn!("First attempt to send command to MPV failed, attempting reconnection...");
-        }
-
-        // Reconnect and retry once
-        *stream_guard = None;
-        if let Ok((mut writer, _reader)) = connect_ipc(&self.sock_path)
-            && writer.write_all(payload.as_bytes()).is_ok()
-        {
-            *stream_guard = Some(writer);
-            return Ok(());
-        }
-
-        bail!("Failed to send command to MPV IPC socket");
+        let stream = stream_guard
+            .as_mut()
+            .context("mpv IPC connection is closed")?;
+        stream
+            .write_all(format!("{}\n", json_cmd).as_bytes())
+            .context("Failed to send command to mpv IPC socket")
     }
 
     pub fn load_file(&self, uri: &str, duration_ms: u64, start_pos_ms: u64) -> Result<()> {
@@ -840,6 +873,7 @@ impl MpvDriver {
     }
 
     pub fn terminate(&self) {
+        self.shutting_down.store(true, Ordering::SeqCst);
         let _ = self.send_command("{\"command\": [\"quit\"]}");
         if let Ok(mut child_guard) = self.process.lock()
             && let Some(ref mut child) = *child_guard
@@ -854,13 +888,6 @@ impl MpvDriver {
 
 impl Drop for MpvDriver {
     fn drop(&mut self) {
-        let _ = self.send_command("{\"command\": [\"quit\"]}");
-        if let Ok(mut child_guard) = self.process.lock()
-            && let Some(ref mut child) = *child_guard
-        {
-            let _ = child.kill();
-        }
-        #[cfg(unix)]
-        let _ = std::fs::remove_file(&self.sock_path);
+        self.terminate();
     }
 }
