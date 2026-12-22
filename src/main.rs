@@ -504,7 +504,7 @@ fn ensure_desktop_integration() {
         "[Desktop Entry]\n\
          Name=SoundCloud\n\
          Comment=Native SoundCloud client for Linux & Wayland\n\
-         Exec={} %u\n\
+         Exec=\"{}\" %u\n\
          Icon={}\n\
          Terminal=false\n\
          Type=Application\n\
@@ -516,18 +516,27 @@ fn ensure_desktop_integration() {
         exe_str, APP_ID, APP_ID
     );
 
+    let up_to_date = |path: &std::path::Path| {
+        std::fs::read_to_string(path).is_ok_and(|current| current == desktop_content)
+    };
+    if up_to_date(&desktop_id_file) && up_to_date(&desktop_alias_file) {
+        return;
+    }
     let _ = std::fs::write(&desktop_id_file, &desktop_content);
     let _ = std::fs::write(&desktop_alias_file, &desktop_content);
-    let _ = std::process::Command::new("update-desktop-database")
-        .arg(&app_dir)
-        .status();
-    let _ = std::process::Command::new("xdg-mime")
-        .args([
-            "default",
-            &format!("{}.desktop", APP_ID),
-            "x-scheme-handler/soundcloud",
-        ])
-        .status();
+    // These can take a while; the window shouldn't wait for them
+    std::thread::spawn(move || {
+        let _ = std::process::Command::new("update-desktop-database")
+            .arg(&app_dir)
+            .status();
+        let _ = std::process::Command::new("xdg-mime")
+            .args([
+                "default",
+                &format!("{}.desktop", APP_ID),
+                "x-scheme-handler/soundcloud",
+            ])
+            .status();
+    });
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
