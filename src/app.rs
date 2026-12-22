@@ -252,9 +252,11 @@ impl Application {
 
             match key {
                 gdk4::Key::space => {
-                    // Space activates a focused button, as everywhere else in GTK
-                    if gtk4::prelude::GtkWindowExt::focus(&target)
-                        .is_some_and(|w| w.is::<gtk4::Button>())
+                    // Space activates a focused button, as everywhere else in GTK. The mini player
+                    // always has a button focused, so there it always means play/pause.
+                    if is_main_window
+                        && gtk4::prelude::GtkWindowExt::focus(&target)
+                            .is_some_and(|w| w.is::<gtk4::Button>())
                     {
                         return glib::Propagation::Proceed;
                     }
@@ -2308,6 +2310,12 @@ impl Application {
 
             *self.state.current_track.borrow_mut() = Some(saved.track.clone());
             *self.state.pending_resume_pos.borrow_mut() = Some(saved.position_ms);
+            refresh_bookmarks_ui(
+                &self.state,
+                &self.window,
+                saved.track.id,
+                saved.track.duration,
+            );
             self.state.audio.get_queue().lock().unwrap().current = Some(saved.track.clone());
 
             let mpris_holder = Rc::clone(&self.state.mpris);
@@ -2322,6 +2330,12 @@ impl Application {
                 }
             });
         }
+
+        // Fill the queue popover, so it isn't blank before the first track plays
+        let restored = self.state.current_track.borrow().clone();
+        self.window
+            .player_bar()
+            .update_queue(restored.as_ref(), &[]);
 
         // Initialize dynamic personalized genre tabs based on the user's algorithm and listening history
         refresh_personalized_genres(&self.state, &self.window);
