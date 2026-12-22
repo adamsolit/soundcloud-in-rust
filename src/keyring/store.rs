@@ -50,17 +50,21 @@ impl AuthStore {
         }
 
         // Always persist to local fallback file for instant reboot survival
-        let _ = self.mutate_fallback(|f| f.oauth_token = Some(clean.to_string()));
+        let saved_to_file = self.mutate_fallback(|f| f.oauth_token = Some(clean.to_string()));
 
-        // Also persist to system keyring
-        if let Ok(entry) = Entry::new(&self.service, KEY_OAUTH_TOKEN) {
-            if let Err(e) = entry.set_password(clean) {
-                warn!("Keyring set_password failed (file fallback saved): {}", e);
-            } else {
-                debug!("Saved oauth_token to system keyring and fallback store");
+        // Also persist to system keyring; only fail when neither location took the token
+        let saved_to_keyring =
+            Entry::new(&self.service, KEY_OAUTH_TOKEN).and_then(|entry| entry.set_password(clean));
+        match saved_to_keyring {
+            Ok(()) => {
+                debug!("Saved oauth_token to system keyring");
+                Ok(())
+            }
+            Err(e) => {
+                warn!("Keyring set_password failed (using file fallback): {}", e);
+                saved_to_file
             }
         }
-        Ok(())
     }
 
     pub fn get_oauth_token(&self) -> Result<Option<String>> {
@@ -144,20 +148,11 @@ impl AuthStore {
     }
 
     fn mutate_fallback<F: FnOnce(&mut FallbackStore)>(&self, f: F) -> Result<()> {
-        let mut store = self.read_fallback().unwrap_or_default();
+        // An unreadable file is an error, not an empty store: never overwrite it blindly
+        let mut store = self.read_fallback()?;
         f(&mut store);
         let content = serde_json::to_string_pretty(&store)?;
-        fs::write(&self.fallback_path, content.as_bytes())?;
-
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            if let Ok(meta) = fs::metadata(&self.fallback_path) {
-                let mut perms = meta.permissions();
-                perms.set_mode(0o600);
-                let _ = fs::set_permissions(&self.fallback_path, perms);
-            }
-        }
-        Ok(())
+        crate::paths::write_atomic(&self.fallback_path, content.as_bytes(), true)
+            .with_context(|| format!("Writing session file {:?}", self.fallback_path))
     }
 }
