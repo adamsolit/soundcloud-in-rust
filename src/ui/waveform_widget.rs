@@ -1,3 +1,4 @@
+use crate::ui::Callback;
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -45,7 +46,7 @@ pub struct WaveformWidget {
     duration_ms: Rc<RefCell<u64>>,
     comments: Rc<RefCell<Vec<(f64, String)>>>,
     bookmarks: Rc<RefCell<Vec<(f64, String, i64)>>>,
-    seek_callback: Rc<RefCell<Option<Box<dyn Fn(f64)>>>>,
+    seek_callback: Callback<dyn Fn(f64)>,
 }
 
 impl WaveformWidget {
@@ -71,7 +72,7 @@ impl WaveformWidget {
         let duration_ms = Rc::new(RefCell::new(0u64));
         let comments = Rc::new(RefCell::new(Vec::new()));
         let bookmarks: Rc<RefCell<Vec<(f64, String, i64)>>> = Rc::new(RefCell::new(Vec::new()));
-        let seek_callback: Rc<RefCell<Option<Box<dyn Fn(f64)>>>> = Rc::new(RefCell::new(None));
+        let seek_callback: Callback<dyn Fn(f64)> = Rc::new(RefCell::new(None));
 
         // Setup draw function
         let samples_clone = Rc::clone(&samples);

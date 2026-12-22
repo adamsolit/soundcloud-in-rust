@@ -220,7 +220,7 @@ pub fn scan_for_soundcloud_cookies_report() -> CookieScanReport {
     }
 
     // Prioritize most recently updated cookie DBs (accounting for -wal sidecar mtime)
-    candidate_dbs.sort_by(|a, b| effective_mtime(b).cmp(&effective_mtime(a)));
+    candidate_dbs.sort_by_key(|p| std::cmp::Reverse(effective_mtime(p)));
 
     debug!(
         "Scanning {} cookie databases for SoundCloud session...",
@@ -951,7 +951,7 @@ fn sha1(data: &[u8]) -> [u8; 20] {
     let bit_len = (len as u64) * 8;
     msg.extend_from_slice(&bit_len.to_be_bytes());
 
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut w = [0u32; 80];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
@@ -971,7 +971,7 @@ fn sha1(data: &[u8]) -> [u8; 20] {
         let mut d = h3;
         let mut e = h4;
 
-        for i in 0..80 {
+        for (i, &word) in w.iter().enumerate() {
             let (f, k) = match i {
                 0..=19 => ((b & c) | ((!b) & d), 0x5a827999u32),
                 20..=39 => (b ^ c ^ d, 0x6ed9eba1u32),
@@ -983,7 +983,7 @@ fn sha1(data: &[u8]) -> [u8; 20] {
                 .wrapping_add(f)
                 .wrapping_add(e)
                 .wrapping_add(k)
-                .wrapping_add(w[i]);
+                .wrapping_add(word);
             e = d;
             d = c;
             c = b.rotate_left(30);

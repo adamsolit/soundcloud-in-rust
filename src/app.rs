@@ -15,11 +15,18 @@ use crate::models::track::Track;
 use crate::mpris::{MprisCommand, MprisService};
 use crate::ui::window::MainWindow;
 
+type MprisSlot = Rc<RefCell<Option<Rc<MprisService>>>>;
+
+/// Clones the service handle out of its slot so no `RefCell` borrow is ever held across an `.await`.
+fn mpris_service(slot: &MprisSlot) -> Option<Rc<MprisService>> {
+    slot.borrow().clone()
+}
+
 pub struct AppState {
     pub client: SoundCloudClient,
     pub audio: Arc<AudioEngine>,
     pub db: Database,
-    pub mpris: Rc<RefCell<Option<MprisService>>>,
+    pub mpris: MprisSlot,
     pub discord: crate::discord_rpc::DiscordRpc,
     pub current_track: Rc<RefCell<Option<Track>>>,
     pub pending_bookmark_track: Rc<RefCell<Option<Track>>>,
@@ -273,7 +280,7 @@ impl Application {
 
                     let m_c = Rc::clone(&mpris_key);
                     glib::spawn_future_local(async move {
-                        if let Some(ref m) = *m_c.borrow() {
+                        if let Some(m) = mpris_service(&m_c) {
                             m.handler.set_position_micros(pos * 1000);
                             m.update_status(if playing {
                                 crate::mpris::PlaybackStatus::Playing
@@ -304,7 +311,7 @@ impl Application {
                         );
                         let m_c = Rc::clone(&mpris_key);
                         glib::spawn_future_local(async move {
-                            if let Some(ref m) = *m_c.borrow() {
+                            if let Some(m) = mpris_service(&m_c) {
                                 m.emit_seeked(target * 1000).await;
                             }
                         });
@@ -334,7 +341,7 @@ impl Application {
                         );
                         let m_c = Rc::clone(&mpris_key);
                         glib::spawn_future_local(async move {
-                            if let Some(ref m) = *m_c.borrow() {
+                            if let Some(m) = mpris_service(&m_c) {
                                 m.emit_seeked(target * 1000).await;
                             }
                         });
@@ -379,7 +386,8 @@ impl Application {
         glib::spawn_future_local(async move {
             match MprisService::start(cmd_tx).await {
                 Ok(service) => {
-                    if let Some(ref track) = *state_mpris_init.current_track.borrow() {
+                    let restored = state_mpris_init.current_track.borrow().clone();
+                    if let Some(ref track) = restored {
                         let pos = state_mpris_init.pending_resume_pos.borrow().unwrap_or(0);
                         service.handler.set_position_micros(pos * 1000);
                         service.update_metadata(Some(track)).await;
@@ -389,19 +397,20 @@ impl Application {
                         service.emit_seeked(pos * 1000).await;
                     }
 
-                    let q_arc = state_mpris_init.audio.get_queue();
-                    let q = q_arc.lock().unwrap();
-                    let shuf = q.shuffle;
-                    let loop_st = match q.repeat_mode {
+                    let (shuf, repeat) = {
+                        let q_arc = state_mpris_init.audio.get_queue();
+                        let q = q_arc.lock().unwrap();
+                        (q.shuffle, q.repeat_mode)
+                    };
+                    let loop_st = match repeat {
                         crate::audio::types::RepeatMode::Off => crate::mpris::LoopStatus::None,
                         crate::audio::types::RepeatMode::One => crate::mpris::LoopStatus::Track,
                         crate::audio::types::RepeatMode::All => crate::mpris::LoopStatus::Playlist,
                     };
-                    drop(q);
                     service.update_shuffle(shuf).await;
                     service.update_loop_status(loop_st).await;
 
-                    *mpris_holder.borrow_mut() = Some(service);
+                    *mpris_holder.borrow_mut() = Some(Rc::new(service));
                 }
                 Err(e) => {
                     warn!("MPRIS server start failed: {}", e);
@@ -451,7 +460,7 @@ impl Application {
                         );
                         let mpris_holder = Rc::clone(&state_clone.mpris);
                         glib::spawn_future_local(async move {
-                            if let Some(ref m) = *mpris_holder.borrow() {
+                            if let Some(m) = mpris_service(&mpris_holder) {
                                 m.handler.set_position_micros(pos * 1000);
                                 m.update_status(crate::mpris::PlaybackStatus::Playing).await;
                             }
@@ -492,7 +501,7 @@ impl Application {
                         state_clone.discord.update(cur_track, playing, pos);
                         let mpris_holder = Rc::clone(&state_clone.mpris);
                         glib::spawn_future_local(async move {
-                            if let Some(ref m) = *mpris_holder.borrow() {
+                            if let Some(m) = mpris_service(&mpris_holder) {
                                 m.handler.set_position_micros(pos * 1000);
                                 let status = if playing {
                                     crate::mpris::PlaybackStatus::Playing
@@ -517,7 +526,7 @@ impl Application {
                         state_clone.discord.update(cur_track, false, pos);
                         let mpris_holder = Rc::clone(&state_clone.mpris);
                         glib::spawn_future_local(async move {
-                            if let Some(ref m) = *mpris_holder.borrow() {
+                            if let Some(m) = mpris_service(&mpris_holder) {
                                 m.handler.set_position_micros(pos * 1000);
                                 m.update_status(crate::mpris::PlaybackStatus::Paused).await;
                             }
@@ -550,7 +559,7 @@ impl Application {
                         state_clone.discord.clear();
                         let mpris_holder = Rc::clone(&state_clone.mpris);
                         glib::spawn_future_local(async move {
-                            if let Some(ref m) = *mpris_holder.borrow() {
+                            if let Some(m) = mpris_service(&mpris_holder) {
                                 m.update_status(crate::mpris::PlaybackStatus::Stopped).await;
                             }
                         });
@@ -594,7 +603,7 @@ impl Application {
                         state_clone.discord.update(cur_track, playing, new_pos);
                         let mpris_holder = Rc::clone(&state_clone.mpris);
                         glib::spawn_future_local(async move {
-                            if let Some(ref m) = *mpris_holder.borrow() {
+                            if let Some(m) = mpris_service(&mpris_holder) {
                                 m.emit_seeked(new_pos * 1000).await;
                             }
                         });
@@ -635,7 +644,7 @@ impl Application {
                         state_clone.discord.update(cur_track, playing, clamped_ms);
                         let mpris_holder = Rc::clone(&state_clone.mpris);
                         glib::spawn_future_local(async move {
-                            if let Some(ref m) = *mpris_holder.borrow() {
+                            if let Some(m) = mpris_service(&mpris_holder) {
                                 m.emit_seeked(clamped_ms * 1000).await;
                             }
                         });
@@ -656,7 +665,7 @@ impl Application {
                         app_win.player_bar().update_queue(curr.as_ref(), &items);
                         let mpris_holder = Rc::clone(&state_clone.mpris);
                         glib::spawn_future_local(async move {
-                            if let Some(ref m) = *mpris_holder.borrow() {
+                            if let Some(m) = mpris_service(&mpris_holder) {
                                 m.update_shuffle(shuffle).await;
                             }
                         });
@@ -676,7 +685,7 @@ impl Application {
                         app_win.player_bar().set_repeat_mode(mode);
                         let mpris_holder = Rc::clone(&state_clone.mpris);
                         glib::spawn_future_local(async move {
-                            if let Some(ref m) = *mpris_holder.borrow() {
+                            if let Some(m) = mpris_service(&mpris_holder) {
                                 m.update_loop_status(loop_status).await;
                             }
                         });
@@ -718,7 +727,7 @@ impl Application {
                     win_c.track_detail_view.update_position(pos, dur);
                 }
 
-                if let Some(ref m) = *state_sync.mpris.borrow() {
+                if let Some(m) = mpris_service(&state_sync.mpris) {
                     m.handler.set_position_micros(pos * 1000);
                 }
 
@@ -795,7 +804,7 @@ impl Application {
                                 false,
                                 pos,
                             );
-                            if let Some(ref m) = *state_c.mpris.borrow() {
+                            if let Some(m) = mpris_service(&state_c.mpris) {
                                 m.update_status(crate::mpris::PlaybackStatus::Paused).await;
                             }
                             continue;
@@ -808,7 +817,7 @@ impl Application {
                             win_c.player_bar().update_playback_state(false);
                             win_c.mini_player().update_playback_state(false);
                             state_c.discord.clear();
-                            if let Some(ref m) = *state_c.mpris.borrow() {
+                            if let Some(m) = mpris_service(&state_c.mpris) {
                                 m.update_status(crate::mpris::PlaybackStatus::Stopped).await;
                             }
                         }
@@ -827,7 +836,7 @@ impl Application {
                                 pos,
                             );
                         }
-                        if let Some(ref m) = *state_c.mpris.borrow() {
+                        if let Some(m) = mpris_service(&state_c.mpris) {
                             m.handler.set_position_micros(pos * 1000);
                             let status = if is_playing {
                                 crate::mpris::PlaybackStatus::Playing
@@ -887,7 +896,7 @@ impl Application {
 
             let mpris_clone = Rc::clone(&mpris_pp);
             glib::spawn_future_local(async move {
-                if let Some(ref m) = *mpris_clone.borrow() {
+                if let Some(m) = mpris_service(&mpris_clone) {
                     m.handler.set_position_micros(pos * 1000);
                     let st = if playing {
                         crate::mpris::PlaybackStatus::Playing
@@ -941,7 +950,7 @@ impl Application {
                 );
                 let m_c = Rc::clone(&state_seek.mpris);
                 glib::spawn_future_local(async move {
-                    if let Some(ref m) = *m_c.borrow() {
+                    if let Some(m) = mpris_service(&m_c) {
                         m.emit_seeked(target_ms * 1000).await;
                     }
                 });
@@ -955,7 +964,7 @@ impl Application {
         player_bar.connect_volume(move |vol| {
             audio_vol.set_volume(vol);
             let _ = db_vol.set_setting("playback_volume", &format!("{:.3}", vol));
-            if let Some(ref m) = *mpris_vol.borrow() {
+            if let Some(m) = mpris_service(&mpris_vol) {
                 m.handler.set_volume(vol);
             }
         });
@@ -1010,7 +1019,7 @@ impl Application {
             win_shuf.player_bar().update_queue(curr.as_ref(), &items);
             let m_c = Rc::clone(&state_shuf.mpris);
             glib::spawn_future_local(async move {
-                if let Some(ref m) = *m_c.borrow() {
+                if let Some(m) = mpris_service(&m_c) {
                     m.update_shuffle(active).await;
                 }
             });
@@ -1029,7 +1038,7 @@ impl Application {
             win_rep.player_bar().set_repeat_mode(new_mode);
             let m_c = Rc::clone(&state_rep.mpris);
             glib::spawn_future_local(async move {
-                if let Some(ref m) = *m_c.borrow() {
+                if let Some(m) = mpris_service(&m_c) {
                     let loop_st = match new_mode {
                         crate::audio::types::RepeatMode::Off => crate::mpris::LoopStatus::None,
                         crate::audio::types::RepeatMode::One => crate::mpris::LoopStatus::Track,
@@ -1224,7 +1233,7 @@ impl Application {
 
             let mpris_clone = Rc::clone(&mpris_mini_pp);
             glib::spawn_future_local(async move {
-                if let Some(ref m) = *mpris_clone.borrow() {
+                if let Some(m) = mpris_service(&mpris_clone) {
                     m.handler.set_position_micros(pos * 1000);
                     let st = if playing {
                         crate::mpris::PlaybackStatus::Playing
@@ -1315,7 +1324,7 @@ impl Application {
                 );
                 let m_c = Rc::clone(&state_mini_seek.mpris);
                 glib::spawn_future_local(async move {
-                    if let Some(ref m) = *m_c.borrow() {
+                    if let Some(m) = mpris_service(&m_c) {
                         m.emit_seeked(target_ms * 1000).await;
                     }
                 });
@@ -2030,7 +2039,7 @@ impl Application {
                 win_pl_shuf.player_bar().update_queue(curr.as_ref(), &items);
                 let m_c = Rc::clone(&state_pl_shuf.mpris);
                 glib::spawn_future_local(async move {
-                    if let Some(ref m) = *m_c.borrow() {
+                    if let Some(m) = mpris_service(&m_c) {
                         m.update_shuffle(active).await;
                     }
                 });
@@ -2613,8 +2622,9 @@ impl Application {
         // 10. Profile Update
         let s_prof = Rc::clone(&state_c);
         let w_prof = Rc::clone(&win_c);
-        self.window.settings_view.connect_update_profile(
-            move |username, bio, city, country, avatar_path| {
+        self.window
+            .settings_view
+            .connect_update_profile(move |edit| {
                 let s = Rc::clone(&s_prof);
                 let w = Rc::clone(&w_prof);
                 glib::spawn_future_local(async move {
@@ -2622,7 +2632,7 @@ impl Application {
                     w.settings_view
                         .set_status("Updating profile info on SoundCloud...", false);
 
-                    if let Some(ref av_p) = avatar_path
+                    if let Some(ref av_p) = edit.avatar_path
                         && let Err(e) = s.client.upload_avatar(av_p).await
                     {
                         warn!("Could not upload avatar: {}", e);
@@ -2631,10 +2641,10 @@ impl Application {
                     match s
                         .client
                         .update_profile(
-                            &username,
-                            bio.as_deref(),
-                            city.as_deref(),
-                            country.as_deref(),
+                            &edit.username,
+                            edit.bio.as_deref(),
+                            edit.city.as_deref(),
+                            edit.country_code.as_deref(),
                         )
                         .await
                     {
@@ -2652,8 +2662,7 @@ impl Application {
                     }
                     w.settings_view.set_loading(false);
                 });
-            },
-        );
+            });
     }
 
     fn load_initial_data(&self) {
@@ -2943,7 +2952,7 @@ impl Application {
             let track_c = saved.track;
             let resume_pos = saved.position_ms;
             glib::spawn_future_local(async move {
-                if let Some(ref m) = *mpris_holder.borrow() {
+                if let Some(m) = mpris_service(&mpris_holder) {
                     m.handler.set_position_micros(resume_pos * 1000);
                     m.update_metadata(Some(&track_c)).await;
                     m.update_status(crate::mpris::PlaybackStatus::Paused).await;
@@ -3642,7 +3651,7 @@ async fn play_track_internal_with_seek(
                 send_now_playing_notification(state, window, &track);
 
                 // Update MPRIS / Windows SMTC metadata
-                if let Some(ref m) = *state.mpris.borrow() {
+                if let Some(m) = mpris_service(&state.mpris) {
                     m.handler.set_position_micros(seek_to_ms * 1000);
                     m.update_metadata(Some(&track)).await;
                     m.update_status(crate::mpris::PlaybackStatus::Playing).await;
@@ -3738,7 +3747,7 @@ fn jump_to_track_position(
                 .update(Some(track.clone()), is_playing, clamped_ms);
             let m_c = Rc::clone(&state.mpris);
             glib::spawn_future_local(async move {
-                if let Some(ref m) = *m_c.borrow() {
+                if let Some(m) = mpris_service(&m_c) {
                     m.emit_seeked(clamped_ms * 1000).await;
                 }
             });

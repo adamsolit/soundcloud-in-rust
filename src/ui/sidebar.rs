@@ -1,3 +1,4 @@
+use crate::ui::Callback;
 use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
@@ -28,9 +29,15 @@ pub struct Sidebar {
     brand_label: gtk::Label,
     btn_toggle: gtk::Button,
     is_collapsed: Rc<Cell<bool>>,
-    on_navigate: Rc<RefCell<Option<Box<dyn Fn(NavTarget)>>>>,
-    on_collapse_changed: Rc<RefCell<Option<Box<dyn Fn(bool)>>>>,
+    on_navigate: Callback<dyn Fn(NavTarget)>,
+    on_collapse_changed: Callback<dyn Fn(bool)>,
     apply_collapse: Rc<dyn Fn(bool)>,
+}
+
+impl Default for Sidebar {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Sidebar {
@@ -113,9 +120,8 @@ impl Sidebar {
         let mut buttons = Vec::new();
         let mut labels = Vec::new();
         let mut btn_boxes = Vec::new();
-        let on_navigate: Rc<RefCell<Option<Box<dyn Fn(NavTarget)>>>> = Rc::new(RefCell::new(None));
-        let on_collapse_changed: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> =
-            Rc::new(RefCell::new(None));
+        let on_navigate: Callback<dyn Fn(NavTarget)> = Rc::new(RefCell::new(None));
+        let on_collapse_changed: Callback<dyn Fn(bool)> = Rc::new(RefCell::new(None));
 
         for (target, icon_name, label_text) in nav_items {
             let btn_box = gtk::Box::builder()

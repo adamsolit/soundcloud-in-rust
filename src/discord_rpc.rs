@@ -12,7 +12,7 @@ const DISCORD_APP_ID: &str = "802958833214423081";
 pub enum DiscordCommand {
     SetEnabled(bool),
     UpdateActivity {
-        track: Option<Track>,
+        track: Option<Box<Track>>,
         is_playing: bool,
         position_ms: u64,
     },
@@ -31,7 +31,7 @@ impl DiscordRpc {
         std::thread::spawn(move || {
             let mut enabled = initial_enabled;
             let mut client: Option<IpcConn> = None;
-            let mut last_state: Option<(Option<Track>, bool, u64, std::time::Instant)> = None;
+            let mut last_state: Option<(Option<Box<Track>>, bool, u64, std::time::Instant)> = None;
             let mut nonce_counter: u64 = 1;
 
             loop {
@@ -128,7 +128,7 @@ impl DiscordRpc {
 
     pub fn update(&self, track: Option<Track>, is_playing: bool, position_ms: u64) {
         let _ = self.tx.send(DiscordCommand::UpdateActivity {
-            track,
+            track: track.map(Box::new),
             is_playing,
             position_ms,
         });

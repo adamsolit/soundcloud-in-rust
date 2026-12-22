@@ -85,6 +85,12 @@ pub struct SoundCloudSession {
     auth_store: AuthStore,
 }
 
+impl Default for SoundCloudSession {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl SoundCloudSession {
     pub fn new() -> Self {
         let auth_store = AuthStore::new();

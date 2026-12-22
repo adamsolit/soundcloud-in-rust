@@ -1,3 +1,4 @@
+use crate::ui::Callback;
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -5,6 +6,15 @@ use std::rc::Rc;
 
 use crate::models::user::UserProfile;
 use crate::ui::views::stream::format_count;
+
+/// Values submitted from the "Customize Profile" form.
+pub struct ProfileEdit {
+    pub username: String,
+    pub bio: Option<String>,
+    pub city: Option<String>,
+    pub country_code: Option<String>,
+    pub avatar_path: Option<String>,
+}
 
 pub struct SettingsView {
     container: gtk::Box,
@@ -47,24 +57,24 @@ pub struct SettingsView {
     spinner: gtk::Spinner,
     // Callbacks
     updating_switches: Rc<std::cell::Cell<bool>>,
-    on_connect_token: Rc<RefCell<Option<Box<dyn Fn(String)>>>>,
-    on_auto_detect_cookie: Rc<RefCell<Option<Box<dyn Fn()>>>>,
-    on_sign_out: Rc<RefCell<Option<Box<dyn Fn()>>>>,
-    on_sync_library: Rc<RefCell<Option<Box<dyn Fn()>>>>,
-    on_save_cid: Rc<RefCell<Option<Box<dyn Fn(String)>>>>,
-    on_discover_cid: Rc<RefCell<Option<Box<dyn Fn()>>>>,
-    on_clear_cache: Rc<RefCell<Option<Box<dyn Fn()>>>>,
-    on_toggle_normalization: Rc<RefCell<Option<Box<dyn Fn(bool)>>>>,
-    on_toggle_notifications: Rc<RefCell<Option<Box<dyn Fn(bool)>>>>,
-    on_toggle_discord_rpc: Rc<RefCell<Option<Box<dyn Fn(bool)>>>>,
-    on_toggle_intercept_links: Rc<RefCell<Option<Box<dyn Fn(bool)>>>>,
-    on_update_profile: Rc<
-        RefCell<
-            Option<
-                Box<dyn Fn(String, Option<String>, Option<String>, Option<String>, Option<String>)>,
-            >,
-        >,
-    >,
+    on_connect_token: Callback<dyn Fn(String)>,
+    on_auto_detect_cookie: Callback<dyn Fn()>,
+    on_sign_out: Callback<dyn Fn()>,
+    on_sync_library: Callback<dyn Fn()>,
+    on_save_cid: Callback<dyn Fn(String)>,
+    on_discover_cid: Callback<dyn Fn()>,
+    on_clear_cache: Callback<dyn Fn()>,
+    on_toggle_normalization: Callback<dyn Fn(bool)>,
+    on_toggle_notifications: Callback<dyn Fn(bool)>,
+    on_toggle_discord_rpc: Callback<dyn Fn(bool)>,
+    on_toggle_intercept_links: Callback<dyn Fn(bool)>,
+    on_update_profile: Callback<dyn Fn(ProfileEdit)>,
+}
+
+impl Default for SettingsView {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl SettingsView {
@@ -672,14 +682,13 @@ impl SettingsView {
         container.append(&scrolled);
 
         // Wiring Callbacks
-        let on_connect_token: Rc<RefCell<Option<Box<dyn Fn(String)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_auto_detect_cookie: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
-        let on_sign_out: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
-        let on_sync_library: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
-        let on_save_cid: Rc<RefCell<Option<Box<dyn Fn(String)>>>> = Rc::new(RefCell::new(None));
-        let on_discover_cid: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
-        let on_clear_cache: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+        let on_connect_token: Callback<dyn Fn(String)> = Rc::new(RefCell::new(None));
+        let on_auto_detect_cookie: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
+        let on_sign_out: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
+        let on_sync_library: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
+        let on_save_cid: Callback<dyn Fn(String)> = Rc::new(RefCell::new(None));
+        let on_discover_cid: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
+        let on_clear_cache: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
 
         // Connect button
         let conn_cb = Rc::clone(&on_connect_token);
@@ -754,21 +763,7 @@ impl SettingsView {
         });
 
         // Profile update
-        let on_update_profile: Rc<
-            RefCell<
-                Option<
-                    Box<
-                        dyn Fn(
-                            String,
-                            Option<String>,
-                            Option<String>,
-                            Option<String>,
-                            Option<String>,
-                        ),
-                    >,
-                >,
-            >,
-        > = Rc::new(RefCell::new(None));
+        let on_update_profile: Callback<dyn Fn(ProfileEdit)> = Rc::new(RefCell::new(None));
         let update_p_cb = Rc::clone(&on_update_profile);
         let u_entry_c = edit_username_entry.clone();
         let city_e_c = edit_city_entry.clone();
@@ -797,21 +792,23 @@ impl SettingsView {
                 let avatar = av_path_sub.borrow().clone();
 
                 if let Some(ref cb) = *update_p_cb.borrow() {
-                    cb(username, bio, city, country, avatar);
+                    cb(ProfileEdit {
+                        username,
+                        bio,
+                        city,
+                        country_code: country,
+                        avatar_path: avatar,
+                    });
                 }
             }
         });
 
         // Preferences callbacks
         let updating_switches = Rc::new(std::cell::Cell::new(false));
-        let on_toggle_normalization: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_toggle_notifications: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_toggle_discord_rpc: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_toggle_intercept_links: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> =
-            Rc::new(RefCell::new(None));
+        let on_toggle_normalization: Callback<dyn Fn(bool)> = Rc::new(RefCell::new(None));
+        let on_toggle_notifications: Callback<dyn Fn(bool)> = Rc::new(RefCell::new(None));
+        let on_toggle_discord_rpc: Callback<dyn Fn(bool)> = Rc::new(RefCell::new(None));
+        let on_toggle_intercept_links: Callback<dyn Fn(bool)> = Rc::new(RefCell::new(None));
 
         let norm_cb = Rc::clone(&on_toggle_normalization);
         let upd_norm = Rc::clone(&updating_switches);
@@ -1048,12 +1045,7 @@ impl SettingsView {
         *self.on_toggle_intercept_links.borrow_mut() = Some(Box::new(f));
     }
 
-    pub fn connect_update_profile<
-        F: Fn(String, Option<String>, Option<String>, Option<String>, Option<String>) + 'static,
-    >(
-        &self,
-        f: F,
-    ) {
+    pub fn connect_update_profile<F: Fn(ProfileEdit) + 'static>(&self, f: F) {
         *self.on_update_profile.borrow_mut() = Some(Box::new(f));
     }
 }

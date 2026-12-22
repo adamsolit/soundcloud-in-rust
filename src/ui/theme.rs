@@ -21,7 +21,7 @@ impl AppTheme {
         }
     }
 
-    pub fn from_str(_s: &str) -> Self {
+    pub fn from_name(_s: &str) -> Self {
         AppTheme::AnthropicClassical
     }
 }
@@ -59,11 +59,14 @@ mod tests {
     #[test]
     fn test_theme_defaults() {
         assert_eq!(
-            AppTheme::from_str("anthropic"),
+            AppTheme::from_name("anthropic"),
             AppTheme::AnthropicClassical
         );
-        assert_eq!(AppTheme::from_str("obsidian"), AppTheme::AnthropicClassical);
-        assert_eq!(AppTheme::from_str("unknown"), AppTheme::AnthropicClassical);
+        assert_eq!(
+            AppTheme::from_name("obsidian"),
+            AppTheme::AnthropicClassical
+        );
+        assert_eq!(AppTheme::from_name("unknown"), AppTheme::AnthropicClassical);
         assert_eq!(AppTheme::AnthropicClassical.as_str(), "anthropic");
         assert_eq!(
             AppTheme::AnthropicClassical.display_name(),

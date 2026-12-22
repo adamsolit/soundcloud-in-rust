@@ -19,6 +19,12 @@ pub struct SoundCloudClient {
     pub session: SoundCloudSession,
 }
 
+impl Default for SoundCloudClient {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl SoundCloudClient {
     pub fn new() -> Self {
         let http = Client::builder()

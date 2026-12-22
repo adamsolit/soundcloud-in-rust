@@ -1,3 +1,4 @@
+use crate::ui::Callback;
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -17,21 +18,27 @@ pub struct SearchView {
     current_filter: Rc<RefCell<SearchFilter>>,
     current_query: Rc<RefCell<String>>,
     search_generation: Rc<std::cell::Cell<u64>>,
-    on_search: Rc<RefCell<Option<Box<dyn Fn(String, SearchFilter)>>>>,
-    on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>>,
-    on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>>,
-    on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_select_user: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
-    on_select_playlist: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
-    on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>>,
+    on_search: Callback<dyn Fn(String, SearchFilter)>,
+    on_play_track: Callback<dyn Fn(Track)>,
+    on_play_queue: Callback<dyn Fn(Vec<Track>, usize)>,
+    on_like_track: Callback<dyn Fn(Track, bool)>,
+    on_select_track: Callback<dyn Fn(Track)>,
+    on_select_user: Callback<dyn Fn(u64)>,
+    on_select_playlist: Callback<dyn Fn(u64)>,
+    on_queue_track: Callback<dyn Fn(Track)>,
+    on_add_to_playlist: Callback<dyn Fn(Track)>,
+    on_stash_track: Callback<dyn Fn(Track)>,
+    is_stashed_fn: Callback<dyn Fn(u64) -> bool>,
     current_tracks: Rc<RefCell<Vec<Track>>>,
     explore_tracks: Rc<RefCell<Vec<Track>>>,
     explore_suggestions: Rc<RefCell<Vec<String>>>,
     explore_loaded: Rc<std::cell::Cell<bool>>,
+}
+
+impl Default for SearchView {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl SearchView {
@@ -89,8 +96,7 @@ impl SearchView {
 
         let current_query = Rc::new(RefCell::new(String::new()));
         let search_generation = Rc::new(std::cell::Cell::new(0u64));
-        let on_search: Rc<RefCell<Option<Box<dyn Fn(String, SearchFilter)>>>> =
-            Rc::new(RefCell::new(None));
+        let on_search: Callback<dyn Fn(String, SearchFilter)> = Rc::new(RefCell::new(None));
 
         for (filter_type, label) in filters {
             let chip = gtk::Button::builder()

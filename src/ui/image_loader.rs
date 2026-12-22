@@ -37,8 +37,8 @@ impl TextureCache {
     }
 
     fn insert(&mut self, key: String, texture: gdk::Texture) {
-        if self.map.contains_key(&key) {
-            self.map.insert(key, texture);
+        if let Some(slot) = self.map.get_mut(&key) {
+            *slot = texture;
             return;
         }
 

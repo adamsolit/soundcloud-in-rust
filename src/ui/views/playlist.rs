@@ -1,3 +1,4 @@
+use crate::ui::Callback;
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -23,21 +24,27 @@ pub struct PlaylistView {
     is_authenticated: Rc<std::cell::Cell<bool>>,
     current_user_id: Rc<std::cell::Cell<Option<u64>>>,
     // Callbacks
-    on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>>,
-    on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>>,
-    on_unlike_playlist: Rc<RefCell<Option<Box<dyn Fn(u64, bool)>>>>,
-    on_select_playlist: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
-    on_create_playlist: Rc<RefCell<Option<Box<dyn Fn(CreatePlaylistPayload)>>>>,
-    on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_remove_track: Rc<RefCell<Option<Box<dyn Fn(u64, u64)>>>>,
-    on_refresh_list: Rc<RefCell<Option<Box<dyn Fn()>>>>,
-    on_refresh_detail: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
-    on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_artist_click: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
-    on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>>,
+    on_play_track: Callback<dyn Fn(Track)>,
+    on_play_queue: Callback<dyn Fn(Vec<Track>, usize)>,
+    on_like_track: Callback<dyn Fn(Track, bool)>,
+    on_unlike_playlist: Callback<dyn Fn(u64, bool)>,
+    on_select_playlist: Callback<dyn Fn(u64)>,
+    on_create_playlist: Callback<dyn Fn(CreatePlaylistPayload)>,
+    on_queue_track: Callback<dyn Fn(Track)>,
+    on_add_to_playlist: Callback<dyn Fn(Track)>,
+    on_remove_track: Callback<dyn Fn(u64, u64)>,
+    on_refresh_list: Callback<dyn Fn()>,
+    on_refresh_detail: Callback<dyn Fn(u64)>,
+    on_select_track: Callback<dyn Fn(Track)>,
+    on_artist_click: Callback<dyn Fn(u64)>,
+    on_stash_track: Callback<dyn Fn(Track)>,
+    is_stashed_fn: Callback<dyn Fn(u64) -> bool>,
+}
+
+impl Default for PlaylistView {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl PlaylistView {
@@ -202,28 +209,22 @@ impl PlaylistView {
         let current_detail_playlist: Rc<RefCell<Option<Playlist>>> = Rc::new(RefCell::new(None));
         let is_authenticated = Rc::new(std::cell::Cell::new(false));
         let current_user_id: Rc<std::cell::Cell<Option<u64>>> = Rc::new(std::cell::Cell::new(None));
-        let on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>> =
+        let on_play_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let on_play_queue: Callback<dyn Fn(Vec<Track>, usize)> = Rc::new(RefCell::new(None));
+        let on_like_track: Callback<dyn Fn(Track, bool)> = Rc::new(RefCell::new(None));
+        let on_unlike_playlist: Callback<dyn Fn(u64, bool)> = Rc::new(RefCell::new(None));
+        let on_select_playlist: Callback<dyn Fn(u64)> = Rc::new(RefCell::new(None));
+        let on_create_playlist: Callback<dyn Fn(CreatePlaylistPayload)> =
             Rc::new(RefCell::new(None));
-        let on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_unlike_playlist: Rc<RefCell<Option<Box<dyn Fn(u64, bool)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_select_playlist: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
-        let on_create_playlist: Rc<RefCell<Option<Box<dyn Fn(CreatePlaylistPayload)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_remove_track: Rc<RefCell<Option<Box<dyn Fn(u64, u64)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_refresh_list: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
-        let on_refresh_detail: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
-        let on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_artist_click: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
-        let on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>> =
-            Rc::new(RefCell::new(None));
+        let on_queue_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let on_add_to_playlist: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let on_remove_track: Callback<dyn Fn(u64, u64)> = Rc::new(RefCell::new(None));
+        let on_refresh_list: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
+        let on_refresh_detail: Callback<dyn Fn(u64)> = Rc::new(RefCell::new(None));
+        let on_select_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let on_artist_click: Callback<dyn Fn(u64)> = Rc::new(RefCell::new(None));
+        let on_stash_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let is_stashed_fn: Callback<dyn Fn(u64) -> bool> = Rc::new(RefCell::new(None));
 
         let ref_list_cb = Rc::clone(&on_refresh_list);
         btn_refresh_list.connect_clicked(move |_| {
@@ -993,7 +994,7 @@ impl PlaylistView {
 
 fn show_create_playlist_dialog(
     parent: &gtk::Box,
-    on_create: Rc<RefCell<Option<Box<dyn Fn(CreatePlaylistPayload)>>>>,
+    on_create: Callback<dyn Fn(CreatePlaylistPayload)>,
 ) {
     let window = parent.root().and_downcast::<gtk::Window>();
     let dialog = gtk::Window::builder()

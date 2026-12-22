@@ -1,3 +1,4 @@
+use crate::ui::Callback;
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -27,19 +28,25 @@ pub struct LibraryView {
     tab_stash_btn: gtk::Button,
     current_tab: Rc<RefCell<LibraryTab>>,
     is_authenticated: Rc<std::cell::Cell<bool>>,
-    on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>>,
-    on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>>,
-    on_tab_change: Rc<RefCell<Option<Box<dyn Fn(LibraryTab)>>>>,
-    on_refresh: Rc<RefCell<Option<Box<dyn Fn(LibraryTab)>>>>,
-    on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_artist_click: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
-    on_remove_stash: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
-    on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>>,
+    on_play_track: Callback<dyn Fn(Track)>,
+    on_play_queue: Callback<dyn Fn(Vec<Track>, usize)>,
+    on_like_track: Callback<dyn Fn(Track, bool)>,
+    on_tab_change: Callback<dyn Fn(LibraryTab)>,
+    on_refresh: Callback<dyn Fn(LibraryTab)>,
+    on_queue_track: Callback<dyn Fn(Track)>,
+    on_add_to_playlist: Callback<dyn Fn(Track)>,
+    on_select_track: Callback<dyn Fn(Track)>,
+    on_artist_click: Callback<dyn Fn(u64)>,
+    on_remove_stash: Callback<dyn Fn(u64)>,
+    on_stash_track: Callback<dyn Fn(Track)>,
+    is_stashed_fn: Callback<dyn Fn(u64) -> bool>,
     current_tracks: Rc<RefCell<Vec<Track>>>,
+}
+
+impl Default for LibraryView {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl LibraryView {
@@ -154,23 +161,18 @@ impl LibraryView {
 
         let current_tab = Rc::new(RefCell::new(LibraryTab::Likes));
         let is_authenticated = Rc::new(std::cell::Cell::new(false));
-        let on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_tab_change: Rc<RefCell<Option<Box<dyn Fn(LibraryTab)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_refresh: Rc<RefCell<Option<Box<dyn Fn(LibraryTab)>>>> = Rc::new(RefCell::new(None));
-        let on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_artist_click: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
-        let on_remove_stash: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
-        let on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>> =
-            Rc::new(RefCell::new(None));
+        let on_play_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let on_play_queue: Callback<dyn Fn(Vec<Track>, usize)> = Rc::new(RefCell::new(None));
+        let on_like_track: Callback<dyn Fn(Track, bool)> = Rc::new(RefCell::new(None));
+        let on_tab_change: Callback<dyn Fn(LibraryTab)> = Rc::new(RefCell::new(None));
+        let on_refresh: Callback<dyn Fn(LibraryTab)> = Rc::new(RefCell::new(None));
+        let on_queue_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let on_add_to_playlist: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let on_select_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let on_artist_click: Callback<dyn Fn(u64)> = Rc::new(RefCell::new(None));
+        let on_remove_stash: Callback<dyn Fn(u64)> = Rc::new(RefCell::new(None));
+        let on_stash_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let is_stashed_fn: Callback<dyn Fn(u64) -> bool> = Rc::new(RefCell::new(None));
         let current_tracks = Rc::new(RefCell::new(Vec::new()));
 
         let refresh_tab_c = Rc::clone(&current_tab);

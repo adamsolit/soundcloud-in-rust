@@ -7,7 +7,6 @@ description = "Native SoundCloud desktop client for Linux and Windows built with
 license = "MIT"
 readme = "README.md"
 repository = "https://github.com/adamsolit/soundcloud-in-rust"
-homepage = "https://github.com/adamsolit/soundcloud-in-rust"
 keywords = ["soundcloud", "audio", "streaming", "gtk4", "mpv"]
 categories = ["multimedia::audio"]
 
@@ -15,7 +14,6 @@ categories = ["multimedia::audio"]
 aes = "0.8"
 aes-gcm = "0.10"
 anyhow = "1.0.104"
-base64 = "0.22"
 cbc = { version = "0.1", features = ["alloc"] }
 chrono = { version = "0.4.45", features = ["serde"] }
 dirs = "6.0"
@@ -31,7 +29,6 @@ keyring = "4.2.0"
 libc = "0.2"
 libadwaita = { version = "0.9.2", features = ["v1_5"] }
 pangocairo = "0.22.9"
-parking_lot = "0.13.0"
 reqwest = { version = "0.13.5", features = ["json", "cookies", "multipart", "stream"] }
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -52,6 +49,7 @@ gstreamer = ["dep:gstreamer", "dep:gstreamer-audio", "dep:gstreamer-player"]
 mpris-server = "0.11.0"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+base64 = "0.22"
 souvlaki = "0.9.3"
 
 [profile.release]

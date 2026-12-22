@@ -1,3 +1,4 @@
+use crate::ui::Callback;
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -14,20 +15,26 @@ pub struct StreamView {
     loading_spinner: gtk::Spinner,
     auth_banner: gtk::Box,
     is_authenticated: Rc<std::cell::Cell<bool>>,
-    on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>>,
-    on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>>,
-    on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_genre_change: Rc<RefCell<Option<Box<dyn Fn(String)>>>>,
-    on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_artist_click: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
-    on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>>,
-    on_refresh: Rc<RefCell<Option<Box<dyn Fn(String)>>>>,
-    on_open_settings: Rc<RefCell<Option<Box<dyn Fn()>>>>,
+    on_play_track: Callback<dyn Fn(Track)>,
+    on_play_queue: Callback<dyn Fn(Vec<Track>, usize)>,
+    on_like_track: Callback<dyn Fn(Track, bool)>,
+    on_select_track: Callback<dyn Fn(Track)>,
+    on_genre_change: Callback<dyn Fn(String)>,
+    on_queue_track: Callback<dyn Fn(Track)>,
+    on_add_to_playlist: Callback<dyn Fn(Track)>,
+    on_artist_click: Callback<dyn Fn(u64)>,
+    on_stash_track: Callback<dyn Fn(Track)>,
+    is_stashed_fn: Callback<dyn Fn(u64) -> bool>,
+    on_refresh: Callback<dyn Fn(String)>,
+    on_open_settings: Callback<dyn Fn()>,
     current_genre: Rc<RefCell<String>>,
     current_tracks: Rc<RefCell<Vec<Track>>>,
+}
+
+impl Default for StreamView {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl StreamView {
@@ -147,8 +154,8 @@ impl StreamView {
         let on_artist_click = Rc::new(RefCell::new(None));
         let on_stash_track = Rc::new(RefCell::new(None));
         let is_stashed_fn = Rc::new(RefCell::new(None));
-        let on_refresh: Rc<RefCell<Option<Box<dyn Fn(String)>>>> = Rc::new(RefCell::new(None));
-        let on_open_settings: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+        let on_refresh: Callback<dyn Fn(String)> = Rc::new(RefCell::new(None));
+        let on_open_settings: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
         let current_genre = Rc::new(RefCell::new("my_stream".to_string()));
         let current_tracks = Rc::new(RefCell::new(Vec::new()));
 

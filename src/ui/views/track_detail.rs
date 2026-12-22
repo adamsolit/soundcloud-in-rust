@@ -1,3 +1,4 @@
+use crate::ui::Callback;
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -32,17 +33,23 @@ pub struct TrackDetailView {
     current_track: Rc<RefCell<Option<Track>>>,
     is_liked: Rc<std::cell::Cell<bool>>,
     current_position_ms: Rc<RefCell<u64>>,
-    on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>>,
-    on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_seek: Rc<RefCell<Option<Box<dyn Fn(f64)>>>>,
-    on_jump_timestamp: Rc<RefCell<Option<Box<dyn Fn(Track, u64)>>>>,
-    on_post_comment: Rc<RefCell<Option<Box<dyn Fn(u64, String, u64)>>>>,
-    on_select_user: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
-    on_add_bookmark: Rc<RefCell<Option<Box<dyn Fn(u64, u64, String)>>>>,
-    on_edit_bookmark: Rc<RefCell<Option<Box<dyn Fn(i64, String)>>>>,
-    on_delete_bookmark: Rc<RefCell<Option<Box<dyn Fn(i64)>>>>,
-    on_stash_toggle: Rc<RefCell<Option<Box<dyn Fn()>>>>,
+    on_play_track: Callback<dyn Fn(Track)>,
+    on_like_track: Callback<dyn Fn(Track, bool)>,
+    on_add_to_playlist: Callback<dyn Fn(Track)>,
+    on_seek: Callback<dyn Fn(f64)>,
+    on_jump_timestamp: Callback<dyn Fn(Track, u64)>,
+    on_post_comment: Callback<dyn Fn(u64, String, u64)>,
+    on_select_user: Callback<dyn Fn(u64)>,
+    on_add_bookmark: Callback<dyn Fn(u64, u64, String)>,
+    on_edit_bookmark: Callback<dyn Fn(i64, String)>,
+    on_delete_bookmark: Callback<dyn Fn(i64)>,
+    on_stash_toggle: Callback<dyn Fn()>,
+}
+
+impl Default for TrackDetailView {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl TrackDetailView {
@@ -297,23 +304,17 @@ impl TrackDetailView {
         let current_track: Rc<RefCell<Option<Track>>> = Rc::new(RefCell::new(None));
         let is_liked = Rc::new(std::cell::Cell::new(false));
         let current_position_ms = Rc::new(RefCell::new(0));
-        let on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_seek: Rc<RefCell<Option<Box<dyn Fn(f64)>>>> = Rc::new(RefCell::new(None));
-        let on_jump_timestamp: Rc<RefCell<Option<Box<dyn Fn(Track, u64)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_post_comment: Rc<RefCell<Option<Box<dyn Fn(u64, String, u64)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_select_user: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
-        let on_add_bookmark: Rc<RefCell<Option<Box<dyn Fn(u64, u64, String)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_edit_bookmark: Rc<RefCell<Option<Box<dyn Fn(i64, String)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_delete_bookmark: Rc<RefCell<Option<Box<dyn Fn(i64)>>>> = Rc::new(RefCell::new(None));
-        let on_stash_toggle: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+        let on_play_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let on_like_track: Callback<dyn Fn(Track, bool)> = Rc::new(RefCell::new(None));
+        let on_add_to_playlist: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let on_seek: Callback<dyn Fn(f64)> = Rc::new(RefCell::new(None));
+        let on_jump_timestamp: Callback<dyn Fn(Track, u64)> = Rc::new(RefCell::new(None));
+        let on_post_comment: Callback<dyn Fn(u64, String, u64)> = Rc::new(RefCell::new(None));
+        let on_select_user: Callback<dyn Fn(u64)> = Rc::new(RefCell::new(None));
+        let on_add_bookmark: Callback<dyn Fn(u64, u64, String)> = Rc::new(RefCell::new(None));
+        let on_edit_bookmark: Callback<dyn Fn(i64, String)> = Rc::new(RefCell::new(None));
+        let on_delete_bookmark: Callback<dyn Fn(i64)> = Rc::new(RefCell::new(None));
+        let on_stash_toggle: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
 
         // Click artist label to open their artist profile
         let user_sel_cb = Rc::clone(&on_select_user);

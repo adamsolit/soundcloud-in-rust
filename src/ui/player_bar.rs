@@ -1,3 +1,4 @@
+use crate::ui::Callback;
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::{Cell, RefCell};
@@ -45,16 +46,22 @@ pub struct PlayerBar {
     is_stashed: Rc<RefCell<bool>>,
     saved_volume: Rc<Cell<f64>>,
     is_muted: Rc<Cell<bool>>,
-    on_queue_jump: Rc<RefCell<Option<Box<dyn Fn(usize)>>>>,
-    on_queue_remove: Rc<RefCell<Option<Box<dyn Fn(usize)>>>>,
-    on_queue_clear: Rc<RefCell<Option<Box<dyn Fn()>>>>,
-    on_toggle_mini: Rc<RefCell<Option<Box<dyn Fn()>>>>,
-    on_speed_change: Rc<RefCell<Option<Box<dyn Fn(f64)>>>>,
-    on_sleep_timer: Rc<RefCell<Option<Box<dyn Fn(Option<u32>, bool)>>>>,
-    on_add_bookmark: Rc<RefCell<Option<Box<dyn Fn()>>>>,
-    on_stash_toggle: Rc<RefCell<Option<Box<dyn Fn()>>>>,
-    on_save_bookmark: Rc<RefCell<Option<Box<dyn Fn(u64, String)>>>>,
-    on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
+    on_queue_jump: Callback<dyn Fn(usize)>,
+    on_queue_remove: Callback<dyn Fn(usize)>,
+    on_queue_clear: Callback<dyn Fn()>,
+    on_toggle_mini: Callback<dyn Fn()>,
+    on_speed_change: Callback<dyn Fn(f64)>,
+    on_sleep_timer: Callback<dyn Fn(Option<u32>, bool)>,
+    on_add_bookmark: Callback<dyn Fn()>,
+    on_stash_toggle: Callback<dyn Fn()>,
+    on_save_bookmark: Callback<dyn Fn(u64, String)>,
+    on_add_to_playlist: Callback<dyn Fn(Track)>,
+}
+
+impl Default for PlayerBar {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl PlayerBar {
@@ -398,8 +405,7 @@ impl PlayerBar {
         sleep_hdr.append(&sleep_status_lbl);
         more_box.append(&sleep_hdr);
 
-        let on_sleep_timer: Rc<RefCell<Option<Box<dyn Fn(Option<u32>, bool)>>>> =
-            Rc::new(RefCell::new(None));
+        let on_sleep_timer: Callback<dyn Fn(Option<u32>, bool)> = Rc::new(RefCell::new(None));
 
         let sleep_grid_row1 = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
@@ -527,8 +533,7 @@ impl PlayerBar {
         });
 
         let bm_current_pos_ms = Rc::new(Cell::new(0u64));
-        let on_save_bookmark: Rc<RefCell<Option<Box<dyn Fn(u64, String)>>>> =
-            Rc::new(RefCell::new(None));
+        let on_save_bookmark: Callback<dyn Fn(u64, String)> = Rc::new(RefCell::new(None));
 
         let do_save = {
             let pop = bookmark_popover.clone();
@@ -764,15 +769,14 @@ impl PlayerBar {
 
         let is_stashed = Rc::new(RefCell::new(false));
 
-        let on_queue_jump: Rc<RefCell<Option<Box<dyn Fn(usize)>>>> = Rc::new(RefCell::new(None));
-        let on_queue_remove: Rc<RefCell<Option<Box<dyn Fn(usize)>>>> = Rc::new(RefCell::new(None));
-        let on_queue_clear: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
-        let on_toggle_mini: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
-        let on_speed_change: Rc<RefCell<Option<Box<dyn Fn(f64)>>>> = Rc::new(RefCell::new(None));
-        let on_add_bookmark: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
-        let on_stash_toggle: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
-        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> =
-            Rc::new(RefCell::new(None));
+        let on_queue_jump: Callback<dyn Fn(usize)> = Rc::new(RefCell::new(None));
+        let on_queue_remove: Callback<dyn Fn(usize)> = Rc::new(RefCell::new(None));
+        let on_queue_clear: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
+        let on_toggle_mini: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
+        let on_speed_change: Callback<dyn Fn(f64)> = Rc::new(RefCell::new(None));
+        let on_add_bookmark: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
+        let on_stash_toggle: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
+        let on_add_to_playlist: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
 
         let clear_cb_c = Rc::clone(&on_queue_clear);
         q_clear_btn.connect_clicked(move |_| {
@@ -1404,10 +1408,10 @@ mod tests {
             if let Some(t) = track_opt {
                 {
                     let mut guard = cur_c.borrow_mut();
-                    if let Some(ref mut cur) = *guard {
-                        if cur.id == t.id {
-                            cur.user_favorite = Some(liked);
-                        }
+                    if let Some(ref mut cur) = *guard
+                        && cur.id == t.id
+                    {
+                        cur.user_favorite = Some(liked);
                     }
                 }
                 pb_c.update_like_ui(liked);

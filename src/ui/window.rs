@@ -33,7 +33,7 @@ pub struct MainWindow {
     pub upload_view: Rc<UploadView>,
     pub track_detail_view: Rc<TrackDetailView>,
     pub settings_view: Rc<SettingsView>,
-    on_view_changed: Rc<std::cell::RefCell<Option<Box<dyn Fn(&str)>>>>,
+    on_view_changed: crate::ui::Callback<dyn Fn(&str)>,
 }
 
 impl MainWindow {
@@ -204,7 +204,7 @@ impl MainWindow {
         window.set_content(Some(&toast_overlay));
 
         let previous_view = Rc::new(std::cell::RefCell::new("discover".to_string()));
-        let on_view_changed: Rc<std::cell::RefCell<Option<Box<dyn Fn(&str)>>>> =
+        let on_view_changed: crate::ui::Callback<dyn Fn(&str)> =
             Rc::new(std::cell::RefCell::new(None));
 
         // Connect sidebar navigation

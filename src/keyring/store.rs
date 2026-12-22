@@ -21,6 +21,12 @@ pub struct AuthStore {
     fallback_path: PathBuf,
 }
 
+impl Default for AuthStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl AuthStore {
     pub fn new() -> Self {
         let app_dir = crate::paths::data_dir();

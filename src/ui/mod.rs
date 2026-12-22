@@ -9,7 +9,11 @@ pub mod views;
 pub mod waveform_widget;
 pub mod window;
 
-pub const APP_CSS: &str = include_str!("style.css");
+use std::cell::RefCell;
+use std::rc::Rc;
+
+/// Late-bound view callback slot, e.g. `Callback<dyn Fn(Track)>`.
+pub type Callback<F> = Rc<RefCell<Option<Box<F>>>>;
 
 pub fn load_css() {
     theme::apply_theme(theme::current_theme());

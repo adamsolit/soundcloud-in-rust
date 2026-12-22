@@ -1,3 +1,4 @@
+use crate::ui::Callback;
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -19,9 +20,15 @@ pub struct MessagesView {
     spinner: gtk::Spinner,
     current_other_user_id: Rc<RefCell<Option<u64>>>,
     current_user_id: Rc<RefCell<u64>>,
-    on_select_conversation: Rc<RefCell<Option<Box<dyn Fn(u64)>>>>,
-    on_send_message: Rc<RefCell<Option<Box<dyn Fn(u64, String)>>>>,
-    on_refresh: Rc<RefCell<Option<Box<dyn Fn()>>>>,
+    on_select_conversation: Callback<dyn Fn(u64)>,
+    on_send_message: Callback<dyn Fn(u64, String)>,
+    on_refresh: Callback<dyn Fn()>,
+}
+
+impl Default for MessagesView {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl MessagesView {
@@ -184,11 +191,9 @@ impl MessagesView {
 
         let current_other_user_id = Rc::new(RefCell::new(None));
         let current_user_id = Rc::new(RefCell::new(0u64));
-        let on_select_conversation: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_send_message: Rc<RefCell<Option<Box<dyn Fn(u64, String)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_refresh: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+        let on_select_conversation: Callback<dyn Fn(u64)> = Rc::new(RefCell::new(None));
+        let on_send_message: Callback<dyn Fn(u64, String)> = Rc::new(RefCell::new(None));
+        let on_refresh: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
 
         // Connect refresh
         let ref_cb = Rc::clone(&on_refresh);

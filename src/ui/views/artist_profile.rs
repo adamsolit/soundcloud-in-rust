@@ -1,3 +1,4 @@
+use crate::ui::Callback;
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::{Cell, RefCell};
@@ -26,17 +27,23 @@ pub struct ArtistProfileView {
     current_artist: Rc<RefCell<Option<UserProfile>>>,
     current_tracks: Rc<RefCell<Vec<Track>>>,
     is_following: Rc<Cell<bool>>,
-    on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>>,
-    on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>>,
-    on_play_all: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>)>>>>,
-    on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_toggle_follow: Rc<RefCell<Option<Box<dyn Fn(u64, bool)>>>>,
-    on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>>,
-    on_back: Rc<RefCell<Option<Box<dyn Fn()>>>>,
+    on_play_track: Callback<dyn Fn(Track)>,
+    on_play_queue: Callback<dyn Fn(Vec<Track>, usize)>,
+    on_like_track: Callback<dyn Fn(Track, bool)>,
+    on_play_all: Callback<dyn Fn(Vec<Track>)>,
+    on_select_track: Callback<dyn Fn(Track)>,
+    on_toggle_follow: Callback<dyn Fn(u64, bool)>,
+    on_queue_track: Callback<dyn Fn(Track)>,
+    on_add_to_playlist: Callback<dyn Fn(Track)>,
+    on_stash_track: Callback<dyn Fn(Track)>,
+    is_stashed_fn: Callback<dyn Fn(u64) -> bool>,
+    on_back: Callback<dyn Fn()>,
+}
+
+impl Default for ArtistProfileView {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ArtistProfileView {
@@ -216,22 +223,17 @@ impl ArtistProfileView {
         let current_tracks = Rc::new(RefCell::new(Vec::new()));
         let is_following = Rc::new(Cell::new(false));
 
-        let on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_play_all: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>)>>>> = Rc::new(RefCell::new(None));
-        let on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_toggle_follow: Rc<RefCell<Option<Box<dyn Fn(u64, bool)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> =
-            Rc::new(RefCell::new(None));
-        let on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>> =
-            Rc::new(RefCell::new(None));
-        let on_back: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+        let on_play_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let on_play_queue: Callback<dyn Fn(Vec<Track>, usize)> = Rc::new(RefCell::new(None));
+        let on_like_track: Callback<dyn Fn(Track, bool)> = Rc::new(RefCell::new(None));
+        let on_play_all: Callback<dyn Fn(Vec<Track>)> = Rc::new(RefCell::new(None));
+        let on_select_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let on_toggle_follow: Callback<dyn Fn(u64, bool)> = Rc::new(RefCell::new(None));
+        let on_queue_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let on_add_to_playlist: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let on_stash_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let is_stashed_fn: Callback<dyn Fn(u64) -> bool> = Rc::new(RefCell::new(None));
+        let on_back: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
 
         // Connect Back button
         let back_cb = Rc::clone(&on_back);

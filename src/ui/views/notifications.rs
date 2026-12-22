@@ -1,3 +1,4 @@
+use crate::ui::Callback;
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -11,8 +12,14 @@ pub struct NotificationsView {
     list_box: gtk::Box,
     loading_spinner: gtk::Spinner,
     refresh_btn: gtk::Button,
-    on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>>,
-    on_refresh: Rc<RefCell<Option<Box<dyn Fn()>>>>,
+    on_play_track: Callback<dyn Fn(Track)>,
+    on_refresh: Callback<dyn Fn()>,
+}
+
+impl Default for NotificationsView {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl NotificationsView {
@@ -74,8 +81,8 @@ impl NotificationsView {
         scrolled.set_child(Some(&list_box));
         container.append(&scrolled);
 
-        let on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_refresh: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+        let on_play_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let on_refresh: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
 
         let ref_cb = Rc::clone(&on_refresh);
         refresh_btn.connect_clicked(move |_| {

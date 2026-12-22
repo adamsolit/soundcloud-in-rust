@@ -469,7 +469,7 @@ impl Database {
         }
 
         let mut sorted_genres: Vec<(String, usize)> = genre_counts.into_iter().collect();
-        sorted_genres.sort_by(|a, b| b.1.cmp(&a.1));
+        sorted_genres.sort_by_key(|g| std::cmp::Reverse(g.1));
 
         let top: Vec<String> = sorted_genres
             .into_iter()

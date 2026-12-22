@@ -1,3 +1,4 @@
+use crate::ui::Callback;
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -26,7 +27,13 @@ pub struct UploadView {
     upload_btn: gtk::Button,
     progress_bar: gtk::ProgressBar,
     progress_label: gtk::Label,
-    on_upload: Rc<RefCell<Option<Box<dyn Fn(TrackUploadMetadata)>>>>,
+    on_upload: Callback<dyn Fn(TrackUploadMetadata)>,
+}
+
+impl Default for UploadView {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl UploadView {
@@ -363,8 +370,7 @@ impl UploadView {
         scrolled.set_child(Some(&form_box));
         container.append(&scrolled);
 
-        let on_upload: Rc<RefCell<Option<Box<dyn Fn(TrackUploadMetadata)>>>> =
-            Rc::new(RefCell::new(None));
+        let on_upload: Callback<dyn Fn(TrackUploadMetadata)> = Rc::new(RefCell::new(None));
 
         // Connect upload click
         let upload_cb = Rc::clone(&on_upload);
