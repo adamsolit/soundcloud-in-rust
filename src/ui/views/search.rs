@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use crate::models::search::{SearchFilter, SearchResultItem, SearchResults};
 use crate::models::track::Track;
+use crate::ui::status;
+use crate::ui::track_row::{self, TrackRowHandlers, TrackRowOptions};
 use crate::ui::views::stream::format_count;
 
 pub struct SearchView {
@@ -404,12 +406,12 @@ impl SearchView {
         }
 
         if results.collection.is_empty() {
-            let empty_lbl = gtk::Label::builder()
-                .label("No matches found. Try searching for something else.")
-                .css_classes(["player-artist"])
-                .margin_top(40)
-                .build();
-            self.results_box.append(&empty_lbl);
+            self.current_tracks.borrow_mut().clear();
+            self.results_box.append(&status::message(
+                "system-search-symbolic",
+                "No matches",
+                "Try another spelling or a different filter.",
+            ));
             return;
         }
 
@@ -443,241 +445,50 @@ impl SearchView {
     }
 
     fn create_track_row(&self, track: Track, track_idx: usize) -> gtk::Box {
-        let row = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .css_classes(["track-card"])
-            .hexpand(true)
-            .build();
-
-        let art_img = gtk::Image::builder()
-            .pixel_size(44)
-            .icon_name("audio-x-generic-symbolic")
-            .css_classes(["track-card-artwork"])
-            .valign(gtk::Align::Center)
-            .build();
-
-        let art_url = track.thumbnail_url();
-        crate::ui::image_loader::load_into_image(
-            &art_img,
-            art_url.as_deref(),
-            "audio-x-generic-symbolic",
-        );
-
-        let play_btn = gtk::Button::builder()
-            .icon_name("media-playback-start-symbolic")
-            .css_classes(["btn-transport-play"])
-            .width_request(34)
-            .height_request(34)
-            .valign(gtk::Align::Center)
-            .build();
-
-        let track_play = track.clone();
-        let play_cb = Rc::clone(&self.on_play_track);
-        let queue_cb = Rc::clone(&self.on_play_queue);
-        let cur_tracks_c1 = Rc::clone(&self.current_tracks);
-        play_btn.connect_clicked(move |_| {
-            if let Some(ref cb) = *queue_cb.borrow() {
-                let tracks = cur_tracks_c1.borrow().clone();
-                cb(tracks, track_idx);
-            } else if let Some(ref cb) = *play_cb.borrow() {
-                cb(track_play.clone());
-            }
-        });
-
-        let info_box = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(2)
-            .hexpand(true)
-            .valign(gtk::Align::Center)
-            .build();
-
-        let title_lbl = gtk::Label::builder()
-            .label(&track.title)
-            .css_classes(["track-card-title"])
-            .xalign(0.0)
-            .hexpand(true)
-            .wrap(true)
-            .wrap_mode(gtk::pango::WrapMode::WordChar)
-            .lines(2)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .tooltip_text(&track.title)
-            .build();
-
-        let artist_lbl = gtk::Label::builder()
-            .label(track.artist_name())
-            .css_classes(["track-card-artist"])
-            .halign(gtk::Align::Start)
-            .build();
-
-        info_box.append(&title_lbl);
-        info_box.append(&artist_lbl);
-
-        let dur_lbl = gtk::Label::builder()
-            .label(track.duration_formatted())
-            .css_classes(["time-label"])
-            .valign(gtk::Align::Center)
-            .build();
-
-        let is_liked = track.user_favorite.unwrap_or(false);
-        let like_btn = gtk::Button::builder()
-            .icon_name(if is_liked {
-                "starred-symbolic"
-            } else {
-                "non-starred-symbolic"
-            })
-            .css_classes(["btn-card-like"])
-            .tooltip_text(if is_liked {
-                "Unlike track"
-            } else {
-                "Like track"
-            })
-            .valign(gtk::Align::Center)
-            .build();
-        if is_liked {
-            like_btn.add_css_class("btn-heart-liked");
-        }
-
-        let is_liked_cell = std::cell::Cell::new(is_liked);
-        let like_btn_c = like_btn.clone();
-        let track_like = track.clone();
-        let like_cb = Rc::clone(&self.on_like_track);
-        like_btn.connect_clicked(move |_| {
-            let next = !is_liked_cell.get();
-            is_liked_cell.set(next);
-            if next {
-                like_btn_c.add_css_class("btn-heart-liked");
-                like_btn_c.set_icon_name("starred-symbolic");
-                like_btn_c.set_tooltip_text(Some("Unlike track"));
-            } else {
-                like_btn_c.remove_css_class("btn-heart-liked");
-                like_btn_c.set_icon_name("non-starred-symbolic");
-                like_btn_c.set_tooltip_text(Some("Like track"));
-            }
-            if let Some(ref cb) = *like_cb.borrow() {
-                cb(track_like.clone(), next);
-            }
-        });
-
-        let click_area = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .hexpand(true)
-            .build();
-
-        click_area.append(&art_img);
-        click_area.append(&play_btn);
-        click_area.append(&info_box);
-
-        // Click click_area to play track immediately (consistent across app)
-        let click_g = gtk::GestureClick::new();
-        let track_play_row = track.clone();
-        let play_cb_row = Rc::clone(&self.on_play_track);
-        let queue_cb_row = Rc::clone(&self.on_play_queue);
-        let cur_tracks_c2 = Rc::clone(&self.current_tracks);
-        click_g.connect_pressed(move |_g, _n, _x, _y| {
-            if let Some(ref cb) = *queue_cb_row.borrow() {
-                let tracks = cur_tracks_c2.borrow().clone();
-                cb(tracks, track_idx);
-            } else if let Some(ref cb) = *play_cb_row.borrow() {
-                cb(track_play_row.clone());
-            }
-        });
-        click_area.add_controller(click_g);
-
-        let add_pl_btn = gtk::Button::builder()
-            .icon_name("list-add-symbolic")
-            .css_classes(["btn-card-like"])
-            .tooltip_text("Add to Playlist")
-            .valign(gtk::Align::Center)
-            .build();
-        let track_add_pl = track.clone();
-        let add_pl_btn_cb = Rc::clone(&self.on_add_to_playlist);
-        add_pl_btn.connect_clicked(move |_| {
-            if let Some(ref cb) = *add_pl_btn_cb.borrow() {
-                cb(track_add_pl.clone());
-            }
-        });
-
-        row.append(&click_area);
-        row.append(&like_btn);
-        row.append(&add_pl_btn);
-        row.append(&dur_lbl);
-
-        // Click title to view track detail
-        let title_g = gtk::GestureClick::new();
-        let track_detail = track.clone();
-        let detail_cb = Rc::clone(&self.on_select_track);
-        title_g.connect_pressed(move |_g, _n, _x, _y| {
-            if let Some(ref cb) = *detail_cb.borrow() {
-                cb(track_detail.clone());
-            }
-        });
-        title_lbl.add_controller(title_g);
-        title_lbl.set_tooltip_text(Some("Click title to view comments & details"));
-
-        // Right-click context menu
-        let play_cb_ctx = Rc::clone(&self.on_play_track);
-        let queue_cb_ctx = Rc::clone(&self.on_play_queue);
-        let cur_tracks_ctx = Rc::clone(&self.current_tracks);
-        let q_up_next_ctx = Rc::clone(&self.on_queue_track);
-        let add_pl_ctx = Rc::clone(&self.on_add_to_playlist);
-        let detail_cb_ctx = Rc::clone(&self.on_select_track);
-        let artist_cb_ctx = Rc::clone(&self.on_select_user);
-        let like_cb_ctx = Rc::clone(&self.on_like_track);
-        let stash_cb_ctx = Rc::clone(&self.on_stash_track);
-        let is_st_ctx = Rc::clone(&self.is_stashed_fn);
-
-        let actions = crate::ui::context_menu::TrackActions {
-            on_play: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *queue_cb_ctx.borrow() {
-                    let tracks = cur_tracks_ctx.borrow().clone();
-                    cb(tracks, track_idx);
-                } else if let Some(ref cb) = *play_cb_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            on_add_to_queue: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *q_up_next_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            on_add_to_playlist: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *add_pl_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            on_view_details: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *detail_cb_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            on_artist_profile: Some(Rc::new(move |uid| {
-                if let Some(ref cb) = *artist_cb_ctx.borrow() {
-                    cb(uid);
-                }
-            })),
-            on_toggle_like: Some(Rc::new(move |t, s| {
-                if let Some(ref cb) = *like_cb_ctx.borrow() {
-                    cb(t, s);
-                }
-            })),
-            on_stash_toggle: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *stash_cb_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            is_stashed: Some(Rc::new(move |id| {
-                if let Some(ref cb) = *is_st_ctx.borrow() {
-                    cb(id)
-                } else {
-                    false
-                }
-            })),
+        let options = TrackRowOptions {
+            liked: track.user_favorite.unwrap_or(false),
+            title_opens_details: true,
+            ..Default::default()
         };
-        crate::ui::context_menu::attach_track_context_menu(&row, track, actions);
+        track_row::build(
+            &self.current_tracks,
+            track_idx,
+            &track,
+            &self.row_handlers(),
+            options,
+        )
+    }
 
-        row
+    /// Shown instead of results when a search fails. Retry repeats the current query.
+    pub fn set_error(&self) {
+        self.current_tracks.borrow_mut().clear();
+        status::clear(&self.results_box);
+        let query = Rc::clone(&self.current_query);
+        let filter = Rc::clone(&self.current_filter);
+        let on_search = Rc::clone(&self.on_search);
+        self.results_box.append(&status::error(
+            "Search failed",
+            "Check your connection and try again.",
+            move || {
+                let (query, filter) = (query.borrow().clone(), *filter.borrow());
+                if let Some(ref cb) = *on_search.borrow() {
+                    cb(query, filter);
+                }
+            },
+        ));
+    }
+
+    fn row_handlers(&self) -> TrackRowHandlers {
+        TrackRowHandlers {
+            play_queue: Rc::clone(&self.on_play_queue),
+            like: Rc::clone(&self.on_like_track),
+            add_to_playlist: Rc::clone(&self.on_add_to_playlist),
+            queue_next: Rc::clone(&self.on_queue_track),
+            select: Rc::clone(&self.on_select_track),
+            artist: Some(Rc::clone(&self.on_select_user)),
+            stash: Rc::clone(&self.on_stash_track),
+            is_stashed: Rc::clone(&self.is_stashed_fn),
+        }
     }
 
     fn create_playlist_row(&self, playlist: crate::models::playlist::Playlist) -> gtk::Box {

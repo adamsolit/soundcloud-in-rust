@@ -275,6 +275,23 @@ impl StreamView {
         self.loading_spinner.set_spinning(loading);
     }
 
+    pub fn set_error(&self) {
+        self.current_tracks.borrow_mut().clear();
+        crate::ui::status::clear(&self.tracks_flow);
+        let genre = Rc::clone(&self.current_genre);
+        let refresh = Rc::clone(&self.on_refresh);
+        self.tracks_flow.append(&crate::ui::status::error(
+            "Couldn't load tracks",
+            "Check your connection and try again.",
+            move || {
+                let genre = genre.borrow().clone();
+                if let Some(ref cb) = *refresh.borrow() {
+                    cb(genre);
+                }
+            },
+        ));
+    }
+
     pub fn set_tracks(&self, tracks: Vec<Track>) {
         // Clear existing tracks
         while let Some(child) = self.tracks_flow.first_child() {
@@ -585,7 +602,7 @@ impl StreamView {
                 }
             })),
         };
-        crate::ui::context_menu::attach_track_context_menu(&card, track, actions);
+        crate::ui::context_menu::attach_track_context_menu(&card, Rc::new(track), actions);
 
         card
     }

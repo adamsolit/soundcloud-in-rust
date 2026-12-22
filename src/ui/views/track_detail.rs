@@ -510,6 +510,10 @@ impl TrackDetailView {
         self.waveform.set_duration_ms(track.duration);
         self.set_liked(track.user_favorite.unwrap_or(false));
         if switched_track {
+            // Never leave the previous track's comments or bookmarks under the new title
+            self.set_bookmarks(Vec::new(), track.duration);
+            self.waveform.set_comments(Vec::new());
+            self.show_comments_message("Loading comments…");
             self.waveform.set_progress(0.0);
             self.update_position(0, track.duration);
         }
@@ -542,6 +546,25 @@ impl TrackDetailView {
             "Add personal note at {} (or press B)...",
             format_milliseconds(position_ms)
         )));
+    }
+
+    /// Replaces the comment list with a short note (loading or failed).
+    pub fn show_comments_message(&self, text: &str) {
+        crate::ui::status::clear(&self.comments_list);
+        self.comments_list.append(
+            &gtk::Label::builder()
+                .label(text)
+                .css_classes(["player-artist"])
+                .margin_top(20)
+                .build(),
+        );
+    }
+
+    /// Gives a comment that could not be posted back to the user.
+    pub fn restore_comment_text(&self, text: &str) {
+        if self.comment_input.text().is_empty() {
+            self.comment_input.set_text(text);
+        }
     }
 
     pub fn set_comments(&self, comments: Vec<Comment>, duration_ms: u64) {

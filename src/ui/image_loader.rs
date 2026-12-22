@@ -1,13 +1,12 @@
 use gdk4 as gdk;
-use gtk::gio;
 use gtk::prelude::*;
 use gtk4 as gtk;
 use libadwaita as adw;
-use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::LazyLock;
-use tracing::{debug, warn};
+use tracing::debug;
 
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
@@ -17,50 +16,88 @@ static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
         .unwrap_or_default()
 });
 
-const MAX_MEM_TEXTURES: usize = 40;
+/// Decoded artwork kept in memory. One 500x500 cover is about 1 MB, a list thumbnail 40 KB.
+const MAX_MEMORY_BYTES: usize = 48 * 1024 * 1024;
+/// Artwork kept on disk between launches.
+const MAX_DISK_BYTES: u64 = 200 * 1024 * 1024;
 
+/// Least-recently-used texture cache bounded by decoded size.
+#[derive(Default)]
 struct TextureCache {
-    map: HashMap<String, gdk::Texture>,
-    order: VecDeque<String>,
+    map: HashMap<String, (gdk::Texture, u64)>,
+    clock: u64,
+    bytes: usize,
+}
+
+fn texture_bytes(texture: &gdk::Texture) -> usize {
+    texture.width().max(0) as usize * texture.height().max(0) as usize * 4
 }
 
 impl TextureCache {
-    fn new() -> Self {
-        Self {
-            map: HashMap::new(),
-            order: VecDeque::new(),
-        }
-    }
-
-    fn get(&self, key: &str) -> Option<gdk::Texture> {
-        self.map.get(key).cloned()
+    fn get(&mut self, key: &str) -> Option<gdk::Texture> {
+        self.clock += 1;
+        let (texture, used) = self.map.get_mut(key)?;
+        *used = self.clock;
+        Some(texture.clone())
     }
 
     fn insert(&mut self, key: String, texture: gdk::Texture) {
-        if let Some(slot) = self.map.get_mut(&key) {
-            *slot = texture;
-            return;
+        self.clock += 1;
+        self.bytes += texture_bytes(&texture);
+        if let Some((old, _)) = self.map.insert(key, (texture, self.clock)) {
+            self.bytes -= texture_bytes(&old);
         }
-
-        while self.order.len() >= MAX_MEM_TEXTURES {
-            if let Some(old_key) = self.order.pop_front() {
-                self.map.remove(&old_key);
+        while self.bytes > MAX_MEMORY_BYTES && self.map.len() > 1 {
+            let Some(oldest) = self
+                .map
+                .iter()
+                .min_by_key(|(_, (_, used))| *used)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            if let Some((old, _)) = self.map.remove(&oldest) {
+                self.bytes -= texture_bytes(&old);
             }
         }
-
-        self.order.push_back(key.clone());
-        self.map.insert(key, texture);
     }
 }
 
 thread_local! {
-    static MEM_CACHE: RefCell<TextureCache> = RefCell::new(TextureCache::new());
+    static MEM_CACHE: RefCell<TextureCache> = RefCell::new(TextureCache::default());
+    /// Newest load per widget address, so a slow earlier image can't replace a later one.
+    static ACTIVE_LOADS: RefCell<HashMap<usize, u64>> = RefCell::new(HashMap::new());
+    static NEXT_LOAD: Cell<u64> = const { Cell::new(0) };
 }
 
 pub fn get_cache_dir() -> PathBuf {
     let dir = crate::paths::cache_dir().join("artwork");
     let _ = std::fs::create_dir_all(&dir);
     dir
+}
+
+/// Deletes the least recently written artwork once the cache exceeds its limit. Blocking.
+pub fn prune_disk_cache() {
+    let Ok(entries) = std::fs::read_dir(get_cache_dir()) else {
+        return;
+    };
+    let mut files: Vec<_> = entries
+        .flatten()
+        .filter_map(|e| {
+            let meta = e.metadata().ok().filter(|m| m.is_file())?;
+            Some((meta.modified().ok()?, meta.len(), e.path()))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|(_, len, _)| len).sum();
+    files.sort_by_key(|(modified, _, _)| *modified);
+    for (_, len, path) in files {
+        if total <= MAX_DISK_BYTES {
+            break;
+        }
+        if std::fs::remove_file(path).is_ok() {
+            total -= len;
+        }
+    }
 }
 
 fn hash_url(url: &str) -> String {
@@ -72,209 +109,98 @@ fn hash_url(url: &str) -> String {
     format!("{:016x}", h)
 }
 
+/// Loads an image from disk or the network, decoding it off the UI thread.
+async fn fetch_texture(url: &str) -> Option<gdk::Texture> {
+    let ext = if url.contains(".png") { "png" } else { "jpg" };
+    let path = get_cache_dir().join(format!("{}.{}", hash_url(url), ext));
+
+    let cached_path = path.clone();
+    let from_disk = tokio::task::spawn_blocking(move || {
+        let bytes = std::fs::read(cached_path).ok()?;
+        gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes)).ok()
+    })
+    .await
+    .ok()
+    .flatten();
+    if from_disk.is_some() {
+        return from_disk;
+    }
+
+    let resp = HTTP_CLIENT.get(url).send().await;
+    let bytes = match resp.and_then(|r| r.error_for_status()) {
+        Ok(resp) => resp.bytes().await.ok()?,
+        Err(e) => {
+            debug!("Artwork download failed: {}", e.without_url());
+            return None;
+        }
+    };
+    tokio::task::spawn_blocking(move || {
+        let texture = gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes.clone())).ok()?;
+        // Only cache what decoded, so an error page is never stored as artwork
+        let _ = crate::paths::write_atomic(&path, &bytes, false);
+        Some(texture)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Shows `url` in `widget` via `apply`; `None` means "show the fallback".
+fn load<W: IsA<gtk::Widget>>(
+    widget: &W,
+    url: Option<&str>,
+    apply: impl Fn(&W, Option<&gdk::Texture>) + 'static,
+) {
+    let key = widget.as_ptr() as usize;
+    let request = NEXT_LOAD.get() + 1;
+    NEXT_LOAD.set(request);
+    ACTIVE_LOADS.with_borrow_mut(|loads| loads.remove(&key));
+
+    let Some(url) = url.filter(|s| !s.trim().is_empty()) else {
+        apply(widget, None);
+        return;
+    };
+    if let Some(texture) = MEM_CACHE.with_borrow_mut(|cache| cache.get(url)) {
+        apply(widget, Some(&texture));
+        return;
+    }
+    apply(widget, None);
+
+    ACTIVE_LOADS.with_borrow_mut(|loads| loads.insert(key, request));
+    let weak = widget.downgrade();
+    let url = url.to_string();
+    glib::spawn_future_local(async move {
+        let texture = fetch_texture(&url).await;
+        if let Some(ref texture) = texture {
+            MEM_CACHE.with_borrow_mut(|cache| cache.insert(url, texture.clone()));
+        }
+        let is_latest = ACTIVE_LOADS.with_borrow_mut(|loads| {
+            let latest = loads.get(&key) == Some(&request);
+            if latest {
+                loads.remove(&key);
+            }
+            latest
+        });
+        if is_latest
+            && let Some(widget) = weak.upgrade()
+            && texture.is_some()
+        {
+            apply(&widget, texture.as_ref());
+        }
+    });
+}
+
 /// Loads artwork asynchronously into an `adw::Avatar` (strict fixed-size circle).
 pub fn load_into_avatar(avatar: &adw::Avatar, url: Option<&str>) {
-    let Some(url_str) = url.filter(|s| !s.trim().is_empty()) else {
-        avatar.set_custom_image(None::<&gdk::Texture>);
-        return;
-    };
-
-    let url_key = url_str.to_string();
-
-    if let Some(texture) = MEM_CACHE.with(|cache| cache.borrow().get(&url_key)) {
-        avatar.set_custom_image(Some(&texture));
-        return;
-    }
-
-    let ext = if url_key.contains(".png") {
-        "png"
-    } else {
-        "jpg"
-    };
-    let file_path = get_cache_dir().join(format!("{}.{}", hash_url(&url_key), ext));
-
-    if file_path.exists() {
-        let gio_file = gio::File::for_path(&file_path);
-        if let Ok(texture) = gdk::Texture::from_file(&gio_file) {
-            MEM_CACHE.with(|cache| {
-                cache.borrow_mut().insert(url_key.clone(), texture.clone());
-            });
-            avatar.set_custom_image(Some(&texture));
-            return;
-        }
-    }
-
-    let avatar_weak = avatar.downgrade();
-    let url_to_fetch = url_key.clone();
-
-    glib::spawn_future_local(async move {
-        if let Ok(resp) = HTTP_CLIENT.get(&url_to_fetch).send().await
-            && resp.status().is_success()
-            && let Ok(bytes) = resp.bytes().await
-        {
-            let _ = tokio::fs::write(&file_path, &bytes).await;
-            let glib_bytes = glib::Bytes::from_owned(bytes);
-            if let Ok(texture) = gdk::Texture::from_bytes(&glib_bytes) {
-                MEM_CACHE.with(|cache| {
-                    cache.borrow_mut().insert(url_to_fetch, texture.clone());
-                });
-                if let Some(av) = avatar_weak.upgrade() {
-                    av.set_custom_image(Some(&texture));
-                }
-            }
-        }
+    load(avatar, url, |avatar, texture| {
+        avatar.set_custom_image(texture)
     });
 }
 
-/// Loads artwork asynchronously into a `gtk::Picture`.
-/// Checks memory cache, then disk cache, then fetches over HTTP.
-pub fn load_into_picture(picture: &gtk::Picture, url: Option<&str>) {
-    let Some(url_str) = url.filter(|s| !s.trim().is_empty()) else {
-        picture.set_paintable(None::<&gdk::Texture>);
-        return;
-    };
-
-    let url_key = url_str.to_string();
-
-    // 1. Check in-memory texture cache
-    let cached_texture = MEM_CACHE.with(|cache| cache.borrow().get(&url_key));
-    if let Some(texture) = cached_texture {
-        picture.set_paintable(Some(&texture));
-        return;
-    }
-
-    // 2. Check disk cache
-    let ext = if url_key.contains(".png") {
-        "png"
-    } else {
-        "jpg"
-    };
-    let file_path = get_cache_dir().join(format!("{}.{}", hash_url(&url_key), ext));
-
-    if file_path.exists() {
-        let gio_file = gio::File::for_path(&file_path);
-        if let Ok(texture) = gdk::Texture::from_file(&gio_file) {
-            MEM_CACHE.with(|cache| {
-                cache.borrow_mut().insert(url_key.clone(), texture.clone());
-            });
-            picture.set_paintable(Some(&texture));
-            return;
-        }
-    }
-
-    // 3. Asynchronously download via HTTP
-    let picture_weak = picture.downgrade();
-    let url_to_fetch = url_key.clone();
-
-    glib::spawn_future_local(async move {
-        match HTTP_CLIENT.get(&url_to_fetch).send().await {
-            Ok(resp) if resp.status().is_success() => {
-                if let Ok(bytes) = resp.bytes().await {
-                    let _ = tokio::fs::write(&file_path, &bytes).await;
-                    let glib_bytes = glib::Bytes::from_owned(bytes);
-                    match gdk::Texture::from_bytes(&glib_bytes) {
-                        Ok(texture) => {
-                            MEM_CACHE.with(|cache| {
-                                cache.borrow_mut().insert(url_to_fetch, texture.clone());
-                            });
-                            if let Some(pic) = picture_weak.upgrade() {
-                                pic.set_paintable(Some(&texture));
-                            }
-                        }
-                        Err(e) => {
-                            warn!("Failed to decode texture from bytes: {}", e);
-                        }
-                    }
-                }
-            }
-            Ok(resp) => {
-                debug!(
-                    "Failed to download image HTTP {}: {}",
-                    resp.status(),
-                    url_to_fetch
-                );
-            }
-            Err(e) => {
-                debug!("Network error downloading artwork {}: {}", url_to_fetch, e);
-            }
-        }
-    });
-}
-
-/// Loads artwork asynchronously into a `gtk::Image`.
-/// If URL is None or download fails, resets to `fallback_icon`.
+/// Loads artwork asynchronously into a `gtk::Image`, showing `fallback_icon` until it arrives.
 pub fn load_into_image(image: &gtk::Image, url: Option<&str>, fallback_icon: &'static str) {
-    let Some(url_str) = url.filter(|s| !s.trim().is_empty()) else {
-        image.set_icon_name(Some(fallback_icon));
-        return;
-    };
-
-    let url_key = url_str.to_string();
-
-    // 1. Check in-memory texture cache
-    let cached_texture = MEM_CACHE.with(|cache| cache.borrow().get(&url_key));
-    if let Some(texture) = cached_texture {
-        image.set_paintable(Some(&texture));
-        return;
-    }
-
-    // 2. Check disk cache
-    let ext = if url_key.contains(".png") {
-        "png"
-    } else {
-        "jpg"
-    };
-    let file_path = get_cache_dir().join(format!("{}.{}", hash_url(&url_key), ext));
-
-    if file_path.exists() {
-        let gio_file = gio::File::for_path(&file_path);
-        if let Ok(texture) = gdk::Texture::from_file(&gio_file) {
-            MEM_CACHE.with(|cache| {
-                cache.borrow_mut().insert(url_key.clone(), texture.clone());
-            });
-            image.set_paintable(Some(&texture));
-            return;
-        }
-    }
-
-    // Set fallback while downloading
-    image.set_icon_name(Some(fallback_icon));
-
-    // 3. Asynchronously download via HTTP
-    let image_weak = image.downgrade();
-    let url_to_fetch = url_key.clone();
-
-    glib::spawn_future_local(async move {
-        match HTTP_CLIENT.get(&url_to_fetch).send().await {
-            Ok(resp) if resp.status().is_success() => {
-                if let Ok(bytes) = resp.bytes().await {
-                    let _ = tokio::fs::write(&file_path, &bytes).await;
-                    let glib_bytes = glib::Bytes::from_owned(bytes);
-                    match gdk::Texture::from_bytes(&glib_bytes) {
-                        Ok(texture) => {
-                            MEM_CACHE.with(|cache| {
-                                cache.borrow_mut().insert(url_to_fetch, texture.clone());
-                            });
-                            if let Some(img) = image_weak.upgrade() {
-                                img.set_paintable(Some(&texture));
-                            }
-                        }
-                        Err(e) => {
-                            warn!("Failed to decode texture from bytes: {}", e);
-                        }
-                    }
-                }
-            }
-            Ok(resp) => {
-                debug!(
-                    "Failed to download image HTTP {}: {}",
-                    resp.status(),
-                    url_to_fetch
-                );
-            }
-            Err(e) => {
-                debug!("Network error downloading artwork {}: {}", url_to_fetch, e);
-            }
-        }
+    load(image, url, move |image, texture| match texture {
+        Some(texture) => image.set_paintable(Some(texture)),
+        None => image.set_icon_name(Some(fallback_icon)),
     });
 }

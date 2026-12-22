@@ -379,6 +379,7 @@ fn test_activity_summary_and_parsing() {
         description: Some("Islamic recitations".to_string()),
         city: Some("Cairo".to_string()),
         country: Some("EG".to_string()),
+        country_code: None,
         verified: Some(true),
     };
 
@@ -411,6 +412,7 @@ fn test_conversation_other_user_resolution() {
         description: None,
         city: None,
         country: None,
+        country_code: None,
         verified: None,
     };
 
@@ -428,6 +430,7 @@ fn test_conversation_other_user_resolution() {
         description: None,
         city: None,
         country: None,
+        country_code: None,
         verified: None,
     };
 

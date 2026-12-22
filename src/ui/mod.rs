@@ -4,7 +4,9 @@ pub mod mini_player;
 pub mod player_bar;
 pub mod shortcuts_dialog;
 pub mod sidebar;
+pub mod status;
 pub mod theme;
+pub mod track_row;
 pub mod views;
 pub mod waveform_widget;
 pub mod window;
@@ -25,9 +27,18 @@ mod tests {
     use gtk4 as gtk;
 
     #[test]
-    fn test_css_loads_validly() {
-        let _ = gtk::init();
+    fn stylesheet_has_no_parsing_errors() {
+        if gtk::init().is_err() {
+            return; // No display (CI)
+        }
+        let errors: Rc<RefCell<Vec<String>>> = Rc::default();
         let provider = gtk::CssProvider::new();
+        let sink = Rc::clone(&errors);
+        provider.connect_parsing_error(move |_, section, error| {
+            let line = section.start_location().lines() + 1;
+            sink.borrow_mut().push(format!("line {line}: {error}"));
+        });
         provider.load_from_string(theme::CSS_ANTHROPIC);
+        assert!(errors.borrow().is_empty(), "{:#?}", errors.borrow());
     }
 }

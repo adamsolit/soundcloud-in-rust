@@ -258,6 +258,17 @@ impl MessagesView {
         *self.current_user_id.borrow_mut() = user_id;
     }
 
+    pub fn current_other_user_id(&self) -> Option<u64> {
+        *self.current_other_user_id.borrow()
+    }
+
+    /// Gives a message that could not be sent back to the user.
+    pub fn restore_message_text(&self, text: &str) {
+        if self.msg_entry.text().is_empty() {
+            self.msg_entry.set_text(text);
+        }
+    }
+
     pub fn set_loading(&self, loading: bool) {
         self.spinner.set_spinning(loading);
     }

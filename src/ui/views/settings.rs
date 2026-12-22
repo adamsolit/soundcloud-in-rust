@@ -29,6 +29,7 @@ pub struct SettingsView {
     oauth_entry: gtk::PasswordEntry,
     btn_open_browser: gtk::Button,
     btn_auto_detect: gtk::Button,
+    btn_scan_windows: gtk::Button,
     btn_connect: gtk::Button,
     btn_sync: gtk::Button,
     btn_sign_out: gtk::Button,
@@ -237,6 +238,17 @@ impl SettingsView {
 
         helper_actions_row.append(&btn_open_browser);
         helper_actions_row.append(&btn_auto_detect);
+
+        // Only offered after a normal scan finds nothing and a Windows drive is mounted
+        let btn_scan_windows = gtk::Button::builder()
+            .label("Search mounted Windows drive")
+            .css_classes(["filter-chip"])
+            .tooltip_text(
+                "Looks for a SoundCloud session in the browsers of your Windows installation",
+            )
+            .visible(false)
+            .build();
+        helper_actions_row.append(&btn_scan_windows);
         guest_box.append(&helper_actions_row);
 
         // Entry and connect button
@@ -780,7 +792,9 @@ impl SettingsView {
                 };
                 let country = {
                     let co = ctry_e_c.text().trim().to_string();
-                    if co.is_empty() { None } else { Some(co) }
+                    // The API expects an ISO 3166 two-letter code
+                    let is_code = co.len() == 2 && co.chars().all(|c| c.is_ascii_alphabetic());
+                    is_code.then(|| co.to_ascii_uppercase())
                 };
                 let bio = {
                     let buffer = bio_v_c.buffer();
@@ -866,6 +880,7 @@ impl SettingsView {
             oauth_entry,
             btn_open_browser,
             btn_auto_detect,
+            btn_scan_windows,
             btn_connect,
             btn_sync,
             btn_sign_out,
@@ -935,7 +950,7 @@ impl SettingsView {
             self.edit_city_entry
                 .set_text(u.city.as_deref().unwrap_or(""));
             self.edit_country_entry
-                .set_text(u.country.as_deref().unwrap_or(""));
+                .set_text(u.country_code.as_deref().unwrap_or(""));
             self.edit_bio_view
                 .buffer()
                 .set_text(u.description.as_deref().unwrap_or(""));
@@ -979,6 +994,14 @@ impl SettingsView {
 
     pub fn connect_auto_detect<F: Fn() + 'static>(&self, f: F) {
         *self.on_auto_detect_cookie.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn offer_windows_scan(&self, offer: bool) {
+        self.btn_scan_windows.set_visible(offer);
+    }
+
+    pub fn connect_scan_windows<F: Fn() + 'static>(&self, f: F) {
+        self.btn_scan_windows.connect_clicked(move |_| f());
     }
 
     pub fn connect_sign_out<F: Fn() + 'static>(&self, f: F) {

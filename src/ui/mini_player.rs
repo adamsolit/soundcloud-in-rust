@@ -191,6 +191,10 @@ impl MiniPlayerWindow {
         }
     }
 
+    pub fn waveform(&self) -> &WaveformWidget {
+        &self.waveform
+    }
+
     pub fn window(&self) -> &gtk::Window {
         &self.window
     }

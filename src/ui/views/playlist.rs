@@ -6,6 +6,8 @@ use std::rc::Rc;
 
 use crate::models::playlist::{CreatePlaylistPayload, Playlist};
 use crate::models::track::Track;
+use crate::ui::status;
+use crate::ui::track_row::{self, TrackRowHandlers, TrackRowOptions, TrailingAction};
 
 pub struct PlaylistView {
     container: gtk::Box,
@@ -39,6 +41,10 @@ pub struct PlaylistView {
     on_artist_click: Callback<dyn Fn(u64)>,
     on_stash_track: Callback<dyn Fn(Track)>,
     is_stashed_fn: Callback<dyn Fn(u64) -> bool>,
+    /// Tracks of the open playlist, shared by all of its rows.
+    detail_tracks: track_row::SharedTracks,
+    /// Fingerprint of the playlist cards on screen; see `set_playlists`.
+    rendered_key: RefCell<String>,
 }
 
 impl Default for PlaylistView {
@@ -413,6 +419,8 @@ impl PlaylistView {
             on_artist_click,
             on_stash_track,
             is_stashed_fn,
+            detail_tracks: Default::default(),
+            rendered_key: RefCell::new(String::new()),
         }
     }
 
@@ -428,6 +436,12 @@ impl PlaylistView {
         self.current_user_id.set(user_id);
     }
 
+    /// Makes the next `set_playlists` rebuild the list, e.g. to restore a card hidden by a failed
+    /// delete.
+    pub fn invalidate_list(&self) {
+        self.rendered_key.borrow_mut().clear();
+    }
+
     pub fn is_detail_visible(&self) -> bool {
         self.view_stack.visible_child_name().as_deref() == Some("detail")
     }
@@ -437,23 +451,32 @@ impl PlaylistView {
     }
 
     pub fn set_playlists(&self, playlists: Vec<Playlist>) {
-        while let Some(child) = self.playlists_flow.first_child() {
-            self.playlists_flow.remove(&child);
+        // Unchanged lists keep their rows and scroll position
+        let key = format!(
+            "{}|{:?}|{:?}",
+            self.is_authenticated.get(),
+            self.current_user_id.get(),
+            playlists
+                .iter()
+                .map(|p| (p.id, &p.title, p.track_count, &p.artwork_url))
+                .collect::<Vec<_>>()
+        );
+        if self.rendered_key.replace(key.clone()) == key {
+            return;
         }
+        status::clear(&self.playlists_flow);
 
         if playlists.is_empty() {
-            let msg = if self.is_authenticated.get() {
-                "You have no playlists yet. Click '+ New Playlist' to create one."
+            let body = if self.is_authenticated.get() {
+                "Create one with New Playlist."
             } else {
-                "Sign in to your SoundCloud account in Settings to view and sync your playlists."
+                "Sign in from Settings to sync your playlists."
             };
-            let empty_lbl = gtk::Label::builder()
-                .label(msg)
-                .css_classes(["player-artist"])
-                .margin_top(40)
-                .wrap(true)
-                .build();
-            self.playlists_flow.append(&empty_lbl);
+            self.playlists_flow.append(&status::message(
+                "media-playlist-consecutive-symbolic",
+                "No playlists yet",
+                body,
+            ));
             return;
         }
 
@@ -612,6 +635,7 @@ impl PlaylistView {
             playlist.owner_id().is_some() && playlist.owner_id() == self.current_user_id.get();
         let playlist_id = playlist.id;
         *self.current_detail_playlist.borrow_mut() = Some(playlist.clone());
+        *self.detail_tracks.borrow_mut() = playlist.tracks.clone();
 
         self.detail_title.set_label(&playlist.title);
         self.detail_author
@@ -662,257 +686,49 @@ impl PlaylistView {
                 .build();
             self.detail_tracks_flow.append(&empty_lbl);
         } else {
-            let all_tracks = playlist.tracks.clone();
-            for (idx, track) in playlist.tracks.iter().enumerate() {
-                let row = self.create_detail_track_row(
-                    track.clone(),
-                    idx,
-                    all_tracks.clone(),
-                    playlist_id,
-                    is_owned,
-                );
-                self.detail_tracks_flow.append(&row);
+            let handlers = self.row_handlers();
+            for (index, track) in playlist.tracks.iter().enumerate() {
+                let track_id = track.id;
+                let remove = Rc::clone(&self.on_remove_track);
+                let options = TrackRowOptions {
+                    liked: track.user_favorite.unwrap_or(false),
+                    numbered: true,
+                    trailing: is_owned.then(|| TrailingAction {
+                        icon: "list-remove-symbolic",
+                        tooltip: "Remove from playlist",
+                        on_click: Box::new(move |row: &gtk::Box| {
+                            row.set_visible(false);
+                            if let Some(ref cb) = *remove.borrow() {
+                                cb(playlist_id, track_id);
+                            }
+                        }),
+                    }),
+                    ..Default::default()
+                };
+                self.detail_tracks_flow.append(&track_row::build(
+                    &self.detail_tracks,
+                    index,
+                    track,
+                    &handlers,
+                    options,
+                ));
             }
         }
 
         self.view_stack.set_visible_child_name("detail");
     }
 
-    fn create_detail_track_row(
-        &self,
-        track: Track,
-        index: usize,
-        all_tracks: Vec<Track>,
-        playlist_id: u64,
-        is_owned: bool,
-    ) -> gtk::Box {
-        let row = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .css_classes(["track-card"])
-            .hexpand(true)
-            .build();
-
-        // 1. Track Index
-        let idx_lbl = gtk::Label::builder()
-            .label(format!("{:02}", index + 1))
-            .css_classes(["time-label"])
-            .width_chars(3)
-            .valign(gtk::Align::Center)
-            .build();
-
-        // 2. Play button
-        let play_btn = gtk::Button::builder()
-            .icon_name("media-playback-start-symbolic")
-            .css_classes(["btn-transport"])
-            .valign(gtk::Align::Center)
-            .build();
-
-        let queue_cb = Rc::clone(&self.on_play_queue);
-        let all_tracks_clone = all_tracks.clone();
-        play_btn.connect_clicked(move |_| {
-            if let Some(ref cb) = *queue_cb.borrow() {
-                cb(all_tracks_clone.clone(), index);
-            }
-        });
-
-        // 3. Title & Artist
-        let meta_vbox = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(2)
-            .hexpand(true)
-            .valign(gtk::Align::Center)
-            .build();
-
-        let title_lbl = gtk::Label::builder()
-            .label(&track.title)
-            .css_classes(["track-card-title"])
-            .xalign(0.0)
-            .hexpand(true)
-            .wrap(true)
-            .wrap_mode(gtk::pango::WrapMode::WordChar)
-            .lines(2)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .tooltip_text(&track.title)
-            .build();
-
-        let artist_lbl = gtk::Label::builder()
-            .label(track.artist_name())
-            .css_classes(["track-card-artist"])
-            .halign(gtk::Align::Start)
-            .build();
-
-        meta_vbox.append(&title_lbl);
-        meta_vbox.append(&artist_lbl);
-
-        // 4. Like button
-        let is_liked = track.user_favorite.unwrap_or(false);
-        let like_icon = if is_liked {
-            "starred-symbolic"
-        } else {
-            "non-starred-symbolic"
-        };
-        let like_tooltip = if is_liked {
-            "Unlike track"
-        } else {
-            "Like track"
-        };
-
-        let like_btn = gtk::Button::builder()
-            .icon_name(like_icon)
-            .css_classes(["btn-card-like"])
-            .valign(gtk::Align::Center)
-            .tooltip_text(like_tooltip)
-            .build();
-        if is_liked {
-            like_btn.add_css_class("btn-heart-liked");
+    fn row_handlers(&self) -> TrackRowHandlers {
+        TrackRowHandlers {
+            play_queue: Rc::clone(&self.on_play_queue),
+            like: Rc::clone(&self.on_like_track),
+            add_to_playlist: Rc::clone(&self.on_add_to_playlist),
+            queue_next: Rc::clone(&self.on_queue_track),
+            select: Rc::clone(&self.on_select_track),
+            artist: Some(Rc::clone(&self.on_artist_click)),
+            stash: Rc::clone(&self.on_stash_track),
+            is_stashed: Rc::clone(&self.is_stashed_fn),
         }
-
-        let is_liked_cell = std::cell::Cell::new(is_liked);
-        let like_btn_c = like_btn.clone();
-        let track_like = track.clone();
-        let like_cb = Rc::clone(&self.on_like_track);
-        like_btn.connect_clicked(move |_| {
-            let next = !is_liked_cell.get();
-            is_liked_cell.set(next);
-            if next {
-                like_btn_c.add_css_class("btn-heart-liked");
-                like_btn_c.set_icon_name("starred-symbolic");
-                like_btn_c.set_tooltip_text(Some("Unlike track"));
-            } else {
-                like_btn_c.remove_css_class("btn-heart-liked");
-                like_btn_c.set_icon_name("non-starred-symbolic");
-                like_btn_c.set_tooltip_text(Some("Like track"));
-            }
-            if let Some(ref cb) = *like_cb.borrow() {
-                cb(track_like.clone(), next);
-            }
-        });
-
-        // 5. Duration
-        let dur_lbl = gtk::Label::builder()
-            .label(track.duration_formatted())
-            .css_classes(["time-label"])
-            .valign(gtk::Align::Center)
-            .build();
-
-        let click_area = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .hexpand(true)
-            .build();
-
-        click_area.append(&idx_lbl);
-        click_area.append(&play_btn);
-        click_area.append(&meta_vbox);
-
-        // Click click_area to play
-        let row_gesture = gtk::GestureClick::new();
-        let queue_cb2 = Rc::clone(&self.on_play_queue);
-        let all_tracks_clone2 = all_tracks;
-        row_gesture.connect_pressed(move |_g, _n, _x, _y| {
-            if let Some(ref cb) = *queue_cb2.borrow() {
-                cb(all_tracks_clone2.clone(), index);
-            }
-        });
-        click_area.add_controller(row_gesture);
-
-        let add_pl_btn = gtk::Button::builder()
-            .icon_name("list-add-symbolic")
-            .css_classes(["btn-card-like"])
-            .valign(gtk::Align::Center)
-            .tooltip_text("Add to Playlist")
-            .build();
-        let track_add_pl = track.clone();
-        let add_pl_btn_cb = Rc::clone(&self.on_add_to_playlist);
-        add_pl_btn.connect_clicked(move |_| {
-            if let Some(ref cb) = *add_pl_btn_cb.borrow() {
-                cb(track_add_pl.clone());
-            }
-        });
-
-        row.append(&click_area);
-        row.append(&like_btn);
-        row.append(&add_pl_btn);
-        if is_owned {
-            let rem_btn = gtk::Button::builder()
-                .icon_name("list-remove-symbolic")
-                .css_classes(["btn-card-like"])
-                .valign(gtk::Align::Center)
-                .tooltip_text("Remove track from playlist")
-                .build();
-            let rem_cb = Rc::clone(&self.on_remove_track);
-            let tid = track.id;
-            let row_weak = row.downgrade();
-            rem_btn.connect_clicked(move |_| {
-                if let Some(r) = row_weak.upgrade() {
-                    r.set_visible(false);
-                }
-                if let Some(ref cb) = *rem_cb.borrow() {
-                    cb(playlist_id, tid);
-                }
-            });
-            row.append(&rem_btn);
-        }
-        row.append(&dur_lbl);
-
-        // Right-click context menu
-        let play_cb_ctx = Rc::clone(&self.on_play_track);
-        let queue_cb_ctx = Rc::clone(&self.on_queue_track);
-        let add_pl_ctx = Rc::clone(&self.on_add_to_playlist);
-        let like_cb_ctx = Rc::clone(&self.on_like_track);
-        let detail_cb_ctx = Rc::clone(&self.on_select_track);
-        let artist_cb_ctx = Rc::clone(&self.on_artist_click);
-        let stash_cb_ctx = Rc::clone(&self.on_stash_track);
-        let is_st_ctx = Rc::clone(&self.is_stashed_fn);
-
-        let actions = crate::ui::context_menu::TrackActions {
-            on_play: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *play_cb_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            on_add_to_queue: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *queue_cb_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            on_add_to_playlist: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *add_pl_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            on_view_details: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *detail_cb_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            on_artist_profile: Some(Rc::new(move |u| {
-                if let Some(ref cb) = *artist_cb_ctx.borrow() {
-                    cb(u);
-                }
-            })),
-            on_toggle_like: Some(Rc::new(move |t, s| {
-                if let Some(ref cb) = *like_cb_ctx.borrow() {
-                    cb(t, s);
-                }
-            })),
-            on_stash_toggle: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *stash_cb_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            is_stashed: Some(Rc::new(move |id| {
-                if let Some(ref cb) = *is_st_ctx.borrow() {
-                    cb(id)
-                } else {
-                    false
-                }
-            })),
-        };
-        crate::ui::context_menu::attach_track_context_menu(&row, track, actions);
-
-        row
     }
 
     pub fn set_loading(&self, loading: bool) {

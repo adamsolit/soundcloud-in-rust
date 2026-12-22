@@ -25,7 +25,7 @@ impl SearchFilter {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct SearchResults {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::lenient_vec")]
     pub collection: Vec<SearchResultItem>,
     pub next_href: Option<String>,
     #[serde(default)]

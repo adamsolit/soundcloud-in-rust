@@ -6,6 +6,8 @@ use std::rc::Rc;
 
 use crate::models::playlist::Playlist;
 use crate::models::track::Track;
+use crate::ui::status;
+use crate::ui::track_row::{self, TrackRowHandlers, TrackRowOptions, TrailingAction};
 use crate::ui::views::playlist::PlaylistView;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +43,8 @@ pub struct LibraryView {
     on_stash_track: Callback<dyn Fn(Track)>,
     is_stashed_fn: Callback<dyn Fn(u64) -> bool>,
     current_tracks: Rc<RefCell<Vec<Track>>>,
+    /// Fingerprint of the rows on screen; see `set_tracks`.
+    rendered_key: RefCell<String>,
 }
 
 impl Default for LibraryView {
@@ -290,6 +294,7 @@ impl LibraryView {
             on_stash_track,
             is_stashed_fn,
             current_tracks,
+            rendered_key: RefCell::new(String::new()),
         }
     }
 
@@ -319,42 +324,67 @@ impl LibraryView {
         *self.current_tab.borrow_mut() = LibraryTab::Playlists;
     }
 
+    /// Replaces the track list. Rows are only rebuilt when something visible changed, so a
+    /// background sync never resets the scroll position.
     pub fn set_tracks(&self, tracks: Vec<Track>) {
-        while let Some(child) = self.tracks_flow.first_child() {
-            self.tracks_flow.remove(&child);
-        }
-
-        *self.current_tracks.borrow_mut() = tracks.clone();
-
-        if tracks.is_empty() {
-            let tab = *self.current_tab.borrow();
-            let msg = match tab {
-                LibraryTab::Likes => {
-                    if self.is_authenticated.get() {
-                        "No liked tracks found. Click the star icon on any track to add it here."
-                    } else {
-                        "Sign in via Settings to sync your SoundCloud liked tracks."
-                    }
-                }
-                LibraryTab::History => "No playback history recorded yet.",
-                LibraryTab::Stash => {
-                    "No offline stashed tracks yet. Click the download icon on any track to stash it for offline playback."
-                }
-                LibraryTab::Playlists => "",
-            };
-
-            let empty_lbl = gtk::Label::builder()
-                .label(msg)
-                .css_classes(["player-artist"])
-                .margin_top(40)
-                .build();
-            self.tracks_flow.append(&empty_lbl);
+        let tab = self.current_tab();
+        let key = format!(
+            "{:?}|{}|{:?}",
+            tab,
+            self.is_authenticated.get(),
+            tracks
+                .iter()
+                .map(|t| (t.id, t.user_favorite))
+                .collect::<Vec<_>>()
+        );
+        if self.rendered_key.replace(key.clone()) == key {
             return;
         }
 
-        for (index, track) in tracks.into_iter().enumerate() {
-            let row = self.create_track_row(track, index);
-            self.tracks_flow.append(&row);
+        status::clear(&self.tracks_flow);
+        *self.current_tracks.borrow_mut() = tracks.clone();
+
+        if tracks.is_empty() {
+            let page = match tab {
+                LibraryTab::Likes if self.is_authenticated.get() => status::message(
+                    "non-starred-symbolic",
+                    "No liked tracks yet",
+                    "Tracks you star show up here.",
+                ),
+                LibraryTab::Likes => status::message(
+                    "non-starred-symbolic",
+                    "No liked tracks yet",
+                    "Sign in from Settings to sync your SoundCloud likes.",
+                ),
+                LibraryTab::History => status::message(
+                    "document-open-recent-symbolic",
+                    "Nothing played yet",
+                    "Tracks you listen to show up here.",
+                ),
+                LibraryTab::Stash | LibraryTab::Playlists => return,
+            };
+            self.tracks_flow.append(&page);
+            return;
+        }
+
+        let handlers = self.row_handlers();
+        for (index, track) in tracks.iter().enumerate() {
+            let options = TrackRowOptions {
+                liked: tab == LibraryTab::Likes || track.user_favorite.unwrap_or(false),
+                on_liked: (tab == LibraryTab::Likes).then(|| {
+                    Box::new(|row: &gtk::Box, liked: bool| {
+                        row.set_opacity(if liked { 1.0 } else { 0.35 });
+                    }) as track_row::LikeHook
+                }),
+                ..Default::default()
+            };
+            self.tracks_flow.append(&track_row::build(
+                &self.current_tracks,
+                index,
+                track,
+                &handlers,
+                options,
+            ));
         }
     }
 
@@ -362,241 +392,17 @@ impl LibraryView {
         self.playlist_view.set_playlists(playlists);
     }
 
-    fn create_track_row(&self, track: Track, index: usize) -> gtk::Box {
-        let row = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .css_classes(["track-card"])
-            .hexpand(true)
-            .build();
-
-        let art_img = gtk::Image::builder()
-            .pixel_size(44)
-            .icon_name("audio-x-generic-symbolic")
-            .css_classes(["track-card-artwork"])
-            .valign(gtk::Align::Center)
-            .build();
-
-        let art_url = track.thumbnail_url();
-        crate::ui::image_loader::load_into_image(
-            &art_img,
-            art_url.as_deref(),
-            "audio-x-generic-symbolic",
-        );
-
-        let play_btn = gtk::Button::builder()
-            .icon_name("media-playback-start-symbolic")
-            .css_classes(["btn-transport-play"])
-            .width_request(32)
-            .height_request(32)
-            .valign(gtk::Align::Center)
-            .build();
-
-        let track_play = track.clone();
-        let play_cb = Rc::clone(&self.on_play_track);
-        let queue_cb = Rc::clone(&self.on_play_queue);
-        let cur_tracks_c1 = Rc::clone(&self.current_tracks);
-        play_btn.connect_clicked(move |_| {
-            if let Some(ref cb) = *queue_cb.borrow() {
-                let tracks = cur_tracks_c1.borrow().clone();
-                cb(tracks, index);
-            } else if let Some(ref cb) = *play_cb.borrow() {
-                cb(track_play.clone());
-            }
-        });
-
-        let info_box = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(2)
-            .hexpand(true)
-            .valign(gtk::Align::Center)
-            .build();
-
-        let title_lbl = gtk::Label::builder()
-            .label(&track.title)
-            .css_classes(["track-card-title"])
-            .xalign(0.0)
-            .hexpand(true)
-            .wrap(true)
-            .wrap_mode(gtk::pango::WrapMode::WordChar)
-            .lines(2)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .tooltip_text(&track.title)
-            .build();
-
-        let artist_lbl = gtk::Label::builder()
-            .label(track.artist_name())
-            .css_classes(["track-card-artist"])
-            .halign(gtk::Align::Start)
-            .build();
-
-        info_box.append(&title_lbl);
-        info_box.append(&artist_lbl);
-
-        let dur_lbl = gtk::Label::builder()
-            .label(track.duration_formatted())
-            .css_classes(["time-label"])
-            .valign(gtk::Align::Center)
-            .build();
-
-        let is_liked = if *self.current_tab.borrow() == LibraryTab::Likes {
-            true
-        } else {
-            track.user_favorite.unwrap_or(false)
-        };
-
-        let like_btn = gtk::Button::builder()
-            .icon_name(if is_liked {
-                "starred-symbolic"
-            } else {
-                "non-starred-symbolic"
-            })
-            .css_classes(["btn-card-like"])
-            .tooltip_text(if is_liked {
-                "Unlike track"
-            } else {
-                "Like track"
-            })
-            .valign(gtk::Align::Center)
-            .build();
-        if is_liked {
-            like_btn.add_css_class("btn-heart-liked");
+    fn row_handlers(&self) -> TrackRowHandlers {
+        TrackRowHandlers {
+            play_queue: Rc::clone(&self.on_play_queue),
+            like: Rc::clone(&self.on_like_track),
+            add_to_playlist: Rc::clone(&self.on_add_to_playlist),
+            queue_next: Rc::clone(&self.on_queue_track),
+            select: Rc::clone(&self.on_select_track),
+            artist: Some(Rc::clone(&self.on_artist_click)),
+            stash: Rc::clone(&self.on_stash_track),
+            is_stashed: Rc::clone(&self.is_stashed_fn),
         }
-
-        let is_liked_cell = std::cell::Cell::new(is_liked);
-        let like_btn_c = like_btn.clone();
-        let track_like = track.clone();
-        let like_cb = Rc::clone(&self.on_like_track);
-        let cur_tab_check = Rc::clone(&self.current_tab);
-        let row_dim = row.clone();
-        like_btn.connect_clicked(move |_| {
-            let next = !is_liked_cell.get();
-            is_liked_cell.set(next);
-            if next {
-                like_btn_c.add_css_class("btn-heart-liked");
-                like_btn_c.set_icon_name("starred-symbolic");
-                like_btn_c.set_tooltip_text(Some("Unlike track"));
-                row_dim.set_opacity(1.0);
-            } else {
-                like_btn_c.remove_css_class("btn-heart-liked");
-                like_btn_c.set_icon_name("non-starred-symbolic");
-                like_btn_c.set_tooltip_text(Some("Like track"));
-                if *cur_tab_check.borrow() == LibraryTab::Likes {
-                    row_dim.set_opacity(0.35);
-                }
-            }
-            if let Some(ref cb) = *like_cb.borrow() {
-                cb(track_like.clone(), next);
-            }
-        });
-
-        let click_area = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .hexpand(true)
-            .build();
-
-        click_area.append(&art_img);
-        click_area.append(&play_btn);
-        click_area.append(&info_box);
-
-        // Click click_area to play
-        let click_g = gtk::GestureClick::new();
-        let track_for_play = track.clone();
-        let play_cb2 = Rc::clone(&self.on_play_track);
-        let queue_cb2 = Rc::clone(&self.on_play_queue);
-        let cur_tracks_c2 = Rc::clone(&self.current_tracks);
-        click_g.connect_pressed(move |_g, _n, _x, _y| {
-            if let Some(ref cb) = *queue_cb2.borrow() {
-                let tracks = cur_tracks_c2.borrow().clone();
-                cb(tracks, index);
-            } else if let Some(ref cb) = *play_cb2.borrow() {
-                cb(track_for_play.clone());
-            }
-        });
-        click_area.add_controller(click_g);
-
-        let add_pl_btn = gtk::Button::builder()
-            .icon_name("list-add-symbolic")
-            .css_classes(["btn-card-like"])
-            .tooltip_text("Add to Playlist")
-            .valign(gtk::Align::Center)
-            .build();
-        let track_add_pl = track.clone();
-        let add_pl_btn_cb = Rc::clone(&self.on_add_to_playlist);
-        add_pl_btn.connect_clicked(move |_| {
-            if let Some(ref cb) = *add_pl_btn_cb.borrow() {
-                cb(track_add_pl.clone());
-            }
-        });
-
-        row.append(&click_area);
-        row.append(&like_btn);
-        row.append(&add_pl_btn);
-        row.append(&dur_lbl);
-
-        // Right-click context menu
-        let play_cb_ctx = Rc::clone(&self.on_play_track);
-        let queue_cb_ctx = Rc::clone(&self.on_play_queue);
-        let cur_tracks_ctx = Rc::clone(&self.current_tracks);
-        let q_up_next_ctx = Rc::clone(&self.on_queue_track);
-        let add_pl_ctx = Rc::clone(&self.on_add_to_playlist);
-        let like_cb_ctx = Rc::clone(&self.on_like_track);
-        let detail_cb_ctx = Rc::clone(&self.on_select_track);
-        let artist_cb_ctx = Rc::clone(&self.on_artist_click);
-        let stash_cb_ctx = Rc::clone(&self.on_stash_track);
-        let is_st_ctx = Rc::clone(&self.is_stashed_fn);
-
-        let actions = crate::ui::context_menu::TrackActions {
-            on_play: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *queue_cb_ctx.borrow() {
-                    let tracks = cur_tracks_ctx.borrow().clone();
-                    cb(tracks, index);
-                } else if let Some(ref cb) = *play_cb_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            on_add_to_queue: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *q_up_next_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            on_add_to_playlist: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *add_pl_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            on_view_details: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *detail_cb_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            on_artist_profile: Some(Rc::new(move |u| {
-                if let Some(ref cb) = *artist_cb_ctx.borrow() {
-                    cb(u);
-                }
-            })),
-            on_toggle_like: Some(Rc::new(move |t, s| {
-                if let Some(ref cb) = *like_cb_ctx.borrow() {
-                    cb(t, s);
-                }
-            })),
-            on_stash_toggle: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *stash_cb_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            is_stashed: Some(Rc::new(move |id| {
-                if let Some(ref cb) = *is_st_ctx.borrow() {
-                    cb(id)
-                } else {
-                    false
-                }
-            })),
-        };
-        crate::ui::context_menu::attach_track_context_menu(&row, track, actions);
-
-        row
     }
 
     pub fn connect_play_track<F: Fn(Track) + 'static>(&self, f: F) {
@@ -648,261 +454,66 @@ impl LibraryView {
     }
 
     pub fn set_stashed_tracks(&self, items: Vec<(Track, String, u64)>) {
-        while let Some(child) = self.tracks_flow.first_child() {
-            self.tracks_flow.remove(&child);
+        // This list shares its container with Likes and History
+        if self.current_tab() != LibraryTab::Stash {
+            return;
         }
-
-        let tracks: Vec<Track> = items.iter().map(|(t, _, _)| t.clone()).collect();
-        *self.current_tracks.borrow_mut() = tracks;
+        self.rendered_key.borrow_mut().clear();
+        status::clear(&self.tracks_flow);
+        *self.current_tracks.borrow_mut() = items.iter().map(|(t, _, _)| t.clone()).collect();
 
         if items.is_empty() {
-            let empty_lbl = gtk::Label::builder()
-                .label("No offline stashed tracks yet. Click the download icon on any track to save it for offline playback.")
-                .css_classes(["player-artist"])
-                .margin_top(40)
-                .build();
-            self.tracks_flow.append(&empty_lbl);
+            self.tracks_flow.append(&status::message(
+                "folder-download-symbolic",
+                "No downloads yet",
+                "Right-click a track and choose Download for Offline.",
+            ));
             return;
         }
 
-        let total_bytes: u64 = items.iter().map(|(_, _, sz)| *sz).sum();
-        let mb = total_bytes as f64 / (1024.0 * 1024.0);
-
-        let summary_box = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .css_classes(["track-card"])
-            .margin_bottom(8)
-            .build();
-
-        let icon = gtk::Image::builder()
-            .icon_name("folder-download-symbolic")
-            .pixel_size(24)
-            .css_classes(["filter-chip", "active"])
-            .build();
-
-        let summary_lbl = gtk::Label::builder()
-            .label(format!("Offline Stash: {} tracks • {:.1} MB cached locally (instant zero-latency playback)", items.len(), mb))
-            .css_classes(["brand-label"])
-            .halign(gtk::Align::Start)
-            .hexpand(true)
-            .build();
-
-        summary_box.append(&icon);
-        summary_box.append(&summary_lbl);
-        self.tracks_flow.append(&summary_box);
-
-        for (index, (track, _path, size_bytes)) in items.into_iter().enumerate() {
-            let row = self.create_stashed_track_row(track, size_bytes, index);
-            self.tracks_flow.append(&row);
-        }
-    }
-
-    fn create_stashed_track_row(&self, track: Track, size_bytes: u64, index: usize) -> gtk::Box {
-        let row = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .css_classes(["track-card"])
-            .hexpand(true)
-            .build();
-
-        let art_img = gtk::Image::builder()
-            .pixel_size(44)
-            .icon_name("audio-x-generic-symbolic")
-            .css_classes(["track-card-artwork"])
-            .valign(gtk::Align::Center)
-            .build();
-
-        let art_url = track.thumbnail_url();
-        crate::ui::image_loader::load_into_image(
-            &art_img,
-            art_url.as_deref(),
-            "audio-x-generic-symbolic",
+        let total_bytes: u64 = items.iter().map(|(_, _, size)| *size).sum();
+        self.tracks_flow.append(
+            &gtk::Label::builder()
+                .label(format!(
+                    "{} downloaded · {:.1} MB",
+                    items.len(),
+                    megabytes(total_bytes)
+                ))
+                .css_classes(["track-card-artist"])
+                .xalign(0.0)
+                .margin_bottom(4)
+                .build(),
         );
 
-        let play_btn = gtk::Button::builder()
-            .icon_name("media-playback-start-symbolic")
-            .css_classes(["btn-transport-play"])
-            .width_request(32)
-            .height_request(32)
-            .valign(gtk::Align::Center)
-            .build();
-
-        let track_play = track.clone();
-        let play_cb = Rc::clone(&self.on_play_track);
-        let queue_cb = Rc::clone(&self.on_play_queue);
-        let cur_tracks_c1 = Rc::clone(&self.current_tracks);
-        play_btn.connect_clicked(move |_| {
-            if let Some(ref cb) = *queue_cb.borrow() {
-                let tracks = cur_tracks_c1.borrow().clone();
-                cb(tracks, index);
-            } else if let Some(ref cb) = *play_cb.borrow() {
-                cb(track_play.clone());
-            }
-        });
-
-        let info_box = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(2)
-            .hexpand(true)
-            .valign(gtk::Align::Center)
-            .build();
-
-        let title_lbl = gtk::Label::builder()
-            .label(&track.title)
-            .css_classes(["track-card-title"])
-            .xalign(0.0)
-            .hexpand(true)
-            .wrap(true)
-            .wrap_mode(gtk::pango::WrapMode::WordChar)
-            .lines(2)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .tooltip_text(&track.title)
-            .build();
-
-        let artist_lbl = gtk::Label::builder()
-            .label(track.artist_name())
-            .css_classes(["track-card-artist"])
-            .halign(gtk::Align::Start)
-            .build();
-
-        info_box.append(&title_lbl);
-        info_box.append(&artist_lbl);
-
-        let mb = size_bytes as f64 / (1024.0 * 1024.0);
-        let size_lbl = gtk::Label::builder()
-            .label(format!("{:.1} MB", mb))
-            .css_classes(["filter-chip"])
-            .valign(gtk::Align::Center)
-            .build();
-
-        let dur_lbl = gtk::Label::builder()
-            .label(track.duration_formatted())
-            .css_classes(["time-label"])
-            .valign(gtk::Align::Center)
-            .build();
-
-        let del_btn = gtk::Button::builder()
-            .icon_name("user-trash-symbolic")
-            .css_classes(["btn-card-like"])
-            .tooltip_text("Delete from Offline Stash")
-            .valign(gtk::Align::Center)
-            .build();
-
-        let del_cb = Rc::clone(&self.on_remove_stash);
-        let track_id = track.id;
-        del_btn.connect_clicked(move |_| {
-            if let Some(ref cb) = *del_cb.borrow() {
-                cb(track_id);
-            }
-        });
-
-        let click_area = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .hexpand(true)
-            .build();
-
-        click_area.append(&art_img);
-        click_area.append(&play_btn);
-        click_area.append(&info_box);
-
-        let click_g = gtk::GestureClick::new();
-        let track_for_play = track.clone();
-        let play_cb2 = Rc::clone(&self.on_play_track);
-        let queue_cb2 = Rc::clone(&self.on_play_queue);
-        let cur_tracks_c2 = Rc::clone(&self.current_tracks);
-        click_g.connect_pressed(move |_g, _n, _x, _y| {
-            if let Some(ref cb) = *queue_cb2.borrow() {
-                let tracks = cur_tracks_c2.borrow().clone();
-                cb(tracks, index);
-            } else if let Some(ref cb) = *play_cb2.borrow() {
-                cb(track_for_play.clone());
-            }
-        });
-        click_area.add_controller(click_g);
-
-        let add_pl_btn = gtk::Button::builder()
-            .icon_name("list-add-symbolic")
-            .css_classes(["btn-card-like"])
-            .tooltip_text("Add to Playlist")
-            .valign(gtk::Align::Center)
-            .build();
-        let track_add_pl = track.clone();
-        let add_pl_btn_cb = Rc::clone(&self.on_add_to_playlist);
-        add_pl_btn.connect_clicked(move |_| {
-            if let Some(ref cb) = *add_pl_btn_cb.borrow() {
-                cb(track_add_pl.clone());
-            }
-        });
-
-        row.append(&click_area);
-        row.append(&size_lbl);
-        row.append(&add_pl_btn);
-        row.append(&dur_lbl);
-        row.append(&del_btn);
-
-        // Right-click context menu
-        let play_cb_ctx = Rc::clone(&self.on_play_track);
-        let queue_cb_ctx = Rc::clone(&self.on_play_queue);
-        let cur_tracks_ctx = Rc::clone(&self.current_tracks);
-        let q_up_next_ctx = Rc::clone(&self.on_queue_track);
-        let add_pl_ctx = Rc::clone(&self.on_add_to_playlist);
-        let like_cb_ctx = Rc::clone(&self.on_like_track);
-        let detail_cb_ctx = Rc::clone(&self.on_select_track);
-        let artist_cb_ctx = Rc::clone(&self.on_artist_click);
-        let stash_cb_ctx = Rc::clone(&self.on_stash_track);
-        let is_st_ctx = Rc::clone(&self.is_stashed_fn);
-
-        let actions = crate::ui::context_menu::TrackActions {
-            on_play: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *queue_cb_ctx.borrow() {
-                    let tracks = cur_tracks_ctx.borrow().clone();
-                    cb(tracks, index);
-                } else if let Some(ref cb) = *play_cb_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            on_add_to_queue: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *q_up_next_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            on_add_to_playlist: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *add_pl_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            on_view_details: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *detail_cb_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            on_artist_profile: Some(Rc::new(move |u| {
-                if let Some(ref cb) = *artist_cb_ctx.borrow() {
-                    cb(u);
-                }
-            })),
-            on_toggle_like: Some(Rc::new(move |t, s| {
-                if let Some(ref cb) = *like_cb_ctx.borrow() {
-                    cb(t, s);
-                }
-            })),
-            on_stash_toggle: Some(Rc::new(move |t| {
-                if let Some(ref cb) = *stash_cb_ctx.borrow() {
-                    cb(t);
-                }
-            })),
-            is_stashed: Some(Rc::new(move |id| {
-                if let Some(ref cb) = *is_st_ctx.borrow() {
-                    cb(id)
-                } else {
-                    false
-                }
-            })),
-        };
-        crate::ui::context_menu::attach_track_context_menu(&row, track, actions);
-
-        row
+        let handlers = self.row_handlers();
+        for (index, (track, _path, size)) in items.iter().enumerate() {
+            let track_id = track.id;
+            let remove = Rc::clone(&self.on_remove_stash);
+            let options = TrackRowOptions {
+                liked: track.user_favorite.unwrap_or(false),
+                detail: Some(format!("{:.1} MB", megabytes(*size))),
+                trailing: Some(TrailingAction {
+                    icon: "user-trash-symbolic",
+                    tooltip: "Remove download",
+                    on_click: Box::new(move |_| {
+                        if let Some(ref cb) = *remove.borrow() {
+                            cb(track_id);
+                        }
+                    }),
+                }),
+                ..Default::default()
+            };
+            self.tracks_flow.append(&track_row::build(
+                &self.current_tracks,
+                index,
+                track,
+                &handlers,
+                options,
+            ));
+        }
     }
+}
+
+fn megabytes(bytes: u64) -> f64 {
+    bytes as f64 / (1024.0 * 1024.0)
 }

@@ -352,6 +352,11 @@ impl MainWindow {
         *self.on_view_changed.borrow_mut() = Some(Box::new(f));
     }
 
+    /// Highlights the playing track in every list.
+    pub fn set_now_playing(&self, track_id: Option<u64>) {
+        crate::ui::track_row::set_now_playing(track_id);
+    }
+
     pub fn show_toast(&self, message: &str) {
         let toast = adw::Toast::builder().title(message).timeout(3).build();
         self.toast_overlay.add_toast(toast);

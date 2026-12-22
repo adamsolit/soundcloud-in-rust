@@ -13,6 +13,8 @@ pub struct UserProfile {
     pub permalink_url: Option<String>,
     pub avatar_url: Option<String>,
     pub country: Option<String>,
+    #[serde(default)]
+    pub country_code: Option<String>,
     pub city: Option<String>,
     pub description: Option<String>,
     #[serde(default)]
