@@ -5,47 +5,59 @@ use std::cell::RefCell;
 use std::f64::consts::PI;
 use std::rc::Rc;
 
-struct WaveformThemeColors {
-    played: (f64, f64, f64),
-    hover: (f64, f64, f64, f64),
-    unplayed: (f64, f64, f64, f64),
-    refl_played: (f64, f64, f64, f64),
-    refl_unplayed: (f64, f64, f64, f64),
-    comment: (f64, f64, f64),
-    bookmark: (f64, f64, f64),
-    bookmark_hairline: (f64, f64, f64, f64),
-    hover_line: (f64, f64, f64, f64),
-    pill_bg: (f64, f64, f64, f64),
-    pill_border: (f64, f64, f64, f64),
-    pill_text: (f64, f64, f64),
+/// Bars are drawn on whole pixels so they stay crisp instead of blurring across two columns.
+const BAR_WIDTH: f64 = 2.0;
+const BAR_STEP: f64 = 3.0;
+/// How close (px) the pointer must be to a bookmark to show its name.
+const BOOKMARK_HOVER_PX: f64 = 7.0;
+
+/// White at a given opacity; the whole widget is monochrome.
+fn ink(cr: &gtk::cairo::Context, alpha: f64) {
+    cr.set_source_rgba(1.0, 1.0, 1.0, alpha);
 }
 
-fn get_waveform_colors() -> WaveformThemeColors {
-    WaveformThemeColors {
-        played: (1.0, 1.0, 1.0),      // Crisp White #ffffff
-        hover: (1.0, 1.0, 1.0, 0.65), // Soft White
-        unplayed: (1.0, 1.0, 1.0, 0.18),
-        refl_played: (1.0, 1.0, 1.0, 0.35),
-        refl_unplayed: (1.0, 1.0, 1.0, 0.07),
-        comment: (1.0, 1.0, 1.0),
-        bookmark: (1.0, 1.0, 1.0),
-        bookmark_hairline: (1.0, 1.0, 1.0, 0.45),
-        hover_line: (1.0, 1.0, 1.0, 0.85),
-        pill_bg: (0.10, 0.10, 0.10, 0.96),
-        pill_border: (1.0, 1.0, 1.0, 0.35),
-        pill_text: (1.0, 1.0, 1.0),
+/// Reduces samples to one height (0..1) per bar. Each bar covers a bucket of samples and blends its
+/// peak with its average: sampling single points would drop peaks and make the shape flicker while
+/// resizing.
+fn bar_heights(samples: &[f32], bars: usize) -> Vec<f64> {
+    if samples.is_empty() {
+        return vec![0.3; bars];
     }
+    (0..bars)
+        .map(|i| {
+            let start = (i * samples.len() / bars).min(samples.len() - 1);
+            let end = ((i + 1) * samples.len() / bars).clamp(start + 1, samples.len());
+            let bucket = &samples[start..end];
+            let peak = bucket.iter().copied().fold(0.0f32, f32::max);
+            let mean = bucket.iter().sum::<f32>() / bucket.len() as f32;
+            // The exponent opens up the dynamics of loud, heavily compressed tracks
+            f64::from(peak * 0.55 + mean * 0.45)
+                .powf(1.35)
+                .clamp(0.05, 1.0)
+        })
+        .collect()
+}
+
+fn rounded_rect(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
+    cr.new_sub_path();
+    cr.arc(x + w - r, y + r, r, -PI / 2.0, 0.0);
+    cr.arc(x + w - r, y + h - r, r, 0.0, PI / 2.0);
+    cr.arc(x + r, y + h - r, r, PI / 2.0, PI);
+    cr.arc(x + r, y + r, r, PI, 1.5 * PI);
+    cr.close_path();
 }
 
 pub struct WaveformWidget {
     drawing_area: gtk::DrawingArea,
     samples: Rc<RefCell<Vec<f32>>>,
+    /// Bar heights for the current samples and width; recomputed only when either changes.
+    bars: Rc<RefCell<Vec<f64>>>,
     progress: Rc<RefCell<f64>>,
     is_dragging: Rc<std::cell::Cell<bool>>,
     hover_pos: Rc<RefCell<Option<f64>>>,
     duration_ms: Rc<RefCell<u64>>,
     comments: Rc<RefCell<Vec<(f64, String)>>>,
-    bookmarks: Rc<RefCell<Vec<(f64, String, i64)>>>,
+    bookmarks: Rc<RefCell<Vec<BookmarkMarker>>>,
     seek_callback: Callback<dyn Fn(f64)>,
 }
 
@@ -66,16 +78,18 @@ impl WaveformWidget {
             .collect();
 
         let samples = Rc::new(RefCell::new(default_samples));
+        let bars: Rc<RefCell<Vec<f64>>> = Rc::default();
         let progress = Rc::new(RefCell::new(0.0));
         let is_dragging = Rc::new(std::cell::Cell::new(false));
         let hover_pos = Rc::new(RefCell::new(None));
         let duration_ms = Rc::new(RefCell::new(0u64));
         let comments = Rc::new(RefCell::new(Vec::new()));
-        let bookmarks: Rc<RefCell<Vec<(f64, String, i64)>>> = Rc::new(RefCell::new(Vec::new()));
+        let bookmarks: Rc<RefCell<Vec<BookmarkMarker>>> = Rc::new(RefCell::new(Vec::new()));
         let seek_callback: Callback<dyn Fn(f64)> = Rc::new(RefCell::new(None));
 
         // Setup draw function
         let samples_clone = Rc::clone(&samples);
+        let bars_clone = Rc::clone(&bars);
         let progress_clone = Rc::clone(&progress);
         let hover_clone = Rc::clone(&hover_pos);
         let duration_clone = Rc::clone(&duration_ms);
@@ -85,8 +99,8 @@ impl WaveformWidget {
         let mut pill_font_desc = gtk::pango::FontDescription::from_string(
             "Inter, Adwaita Sans, Noto Sans Arabic, Cairo, Segoe UI, Tahoma, sans-serif",
         );
-        pill_font_desc.set_weight(gtk::pango::Weight::Bold);
-        pill_font_desc.set_absolute_size(9.5 * gtk::pango::SCALE as f64);
+        pill_font_desc.set_weight(gtk::pango::Weight::Semibold);
+        pill_font_desc.set_absolute_size(11.0 * gtk::pango::SCALE as f64);
 
         drawing_area.set_draw_func(move |area, cr, width_i, height_i| {
             let w = width_i as f64;
@@ -95,242 +109,108 @@ impl WaveformWidget {
                 return;
             }
 
-            let samples = samples_clone.borrow();
-            let current_prog = *progress_clone.borrow();
-            let current_hover = *hover_clone.borrow();
-            let comments = comments_clone.borrow();
+            let progress_x = *progress_clone.borrow() * w;
+            let hover = *hover_clone.borrow();
 
-            let bar_step = 4.0;
-            let bar_width = 2.4;
-            let num_bars = (w / bar_step).floor() as usize;
+            let bar_count = (w / BAR_STEP).floor() as usize;
+            let mut bars = bars_clone.borrow_mut();
+            if bars.len() != bar_count {
+                *bars = bar_heights(&samples_clone.borrow(), bar_count);
+            }
 
-            if num_bars == 0 {
+            // Upper bars with a short, fainter reflection below
+            let baseline = (h * 0.74).round();
+            let reflection_max = (h - baseline - 1.0).max(0.0);
+            let draw_bars = |from_x: f64, to_x: f64, alpha: f64| {
+                if to_x <= from_x {
+                    return;
+                }
+                let first = (from_x / BAR_STEP).ceil().max(0.0) as usize;
+                let last = ((to_x / BAR_STEP).ceil() as usize).min(bars.len());
+                if first >= last {
+                    return;
+                }
+                let visible = || bars[first..last].iter().enumerate();
+                ink(cr, alpha);
+                for (i, value) in visible() {
+                    let x = (first + i) as f64 * BAR_STEP;
+                    let height = (value * (baseline - 2.0)).round().max(2.0);
+                    cr.rectangle(x, baseline - height, BAR_WIDTH, height);
+                }
+                let _ = cr.fill();
+                ink(cr, alpha * 0.38);
+                for (i, value) in visible() {
+                    let x = (first + i) as f64 * BAR_STEP;
+                    let height = (value * reflection_max).round().max(1.0);
+                    cr.rectangle(x, baseline + 1.0, BAR_WIDTH, height.min(reflection_max));
+                }
+                let _ = cr.fill();
+            };
+
+            // Played, then what a click would play up to, then the rest
+            let hover_x = hover.map(|f| f * w);
+            let preview_end = hover_x.unwrap_or(progress_x).max(progress_x);
+            draw_bars(0.0, progress_x, 0.96);
+            draw_bars(progress_x, preview_end, 0.48);
+            draw_bars(preview_end, w, 0.22);
+
+            // Comments: small dots along the bottom edge
+            ink(cr, 0.55);
+            for (fraction, _) in comments_clone.borrow().iter() {
+                cr.arc(fraction * w, h - 2.0, 1.5, 0.0, 2.0 * PI);
+                let _ = cr.fill();
+            }
+
+            // Bookmarks: a flag on a hairline, outlined so it reads on played bars too
+            let bookmarks = bookmarks_clone.borrow();
+            let hovered_bookmark = hover_x.and_then(|x| nearest_bookmark(x, w, &bookmarks));
+            for (fraction, _, id) in bookmarks.iter() {
+                let x = (fraction * w).round().clamp(4.0, w - 4.0);
+                let active = hovered_bookmark.is_some_and(|b| b.2 == *id);
+                cr.set_source_rgba(0.0, 0.0, 0.0, 0.75);
+                cr.rectangle(x - 1.0, 0.0, 3.0, h);
+                let _ = cr.fill();
+                ink(cr, if active { 1.0 } else { 0.7 });
+                cr.rectangle(x, 0.0, 1.0, h);
+                let _ = cr.fill();
+                cr.set_source_rgba(0.0, 0.0, 0.0, 0.75);
+                cr.arc(x + 0.5, 4.0, if active { 5.0 } else { 4.0 }, 0.0, 2.0 * PI);
+                let _ = cr.fill();
+                ink(cr, 1.0);
+                cr.arc(x + 0.5, 4.0, if active { 4.0 } else { 3.0 }, 0.0, 2.0 * PI);
+                let _ = cr.fill();
+            }
+
+            // Hover line with a time (and bookmark name) pill beside it
+            let Some(hover_x) = hover_x else { return };
+            ink(cr, 0.9);
+            cr.rectangle(hover_x.round().min(w - 1.0), 0.0, 1.0, h);
+            let _ = cr.fill();
+
+            let dur = *duration_clone.borrow();
+            if dur == 0 {
                 return;
             }
-
-            // Resample samples to num_bars
-            let mut bar_values = Vec::with_capacity(num_bars);
-            let s_len = samples.len();
-
-            for i in 0..num_bars {
-                if s_len == 0 {
-                    bar_values.push(0.3);
-                } else {
-                    let s_idx = (i * s_len) / num_bars;
-                    let val = samples[s_idx.min(s_len - 1)] as f64;
-                    bar_values.push(val.clamp(0.08, 1.0));
-                }
-            }
-
-            let baseline_y = h * 0.72; // Signature soundcloud upper/lower ratio
-            let colors = get_waveform_colors();
-
-            // Draw bars using batched Cairo paths to eliminate GPU pipeline stalls
-            // Pass 1: Upper played bars
-            cr.set_source_rgb(colors.played.0, colors.played.1, colors.played.2);
-            for (i, &val) in bar_values.iter().enumerate() {
-                let bar_x = i as f64 * bar_step;
-                let bar_pct = (bar_x + bar_width * 0.5) / w;
-                if bar_pct <= current_prog {
-                    let top_height = (val * (baseline_y - 4.0)).max(2.0);
-                    cr.rectangle(bar_x, baseline_y - top_height, bar_width, top_height);
-                }
-            }
-            let _ = cr.fill();
-
-            // Pass 2: Upper hover scrubber preview (if any)
-            if let Some(hov) = current_hover {
-                if hov > current_prog {
-                    cr.set_source_rgba(
-                        colors.hover.0,
-                        colors.hover.1,
-                        colors.hover.2,
-                        colors.hover.3,
-                    );
-                    for (i, &val) in bar_values.iter().enumerate() {
-                        let bar_x = i as f64 * bar_step;
-                        let bar_pct = (bar_x + bar_width * 0.5) / w;
-                        if bar_pct > current_prog && bar_pct <= hov {
-                            let top_height = (val * (baseline_y - 4.0)).max(2.0);
-                            cr.rectangle(bar_x, baseline_y - top_height, bar_width, top_height);
-                        }
-                    }
-                    let _ = cr.fill();
-                }
-
-                // Unplayed bars beyond hover
-                cr.set_source_rgba(
-                    colors.unplayed.0,
-                    colors.unplayed.1,
-                    colors.unplayed.2,
-                    colors.unplayed.3,
-                );
-                for (i, &val) in bar_values.iter().enumerate() {
-                    let bar_x = i as f64 * bar_step;
-                    let bar_pct = (bar_x + bar_width * 0.5) / w;
-                    if bar_pct > current_prog && bar_pct > hov {
-                        let top_height = (val * (baseline_y - 4.0)).max(2.0);
-                        cr.rectangle(bar_x, baseline_y - top_height, bar_width, top_height);
-                    }
-                }
-                let _ = cr.fill();
+            let position_ms = (hover.unwrap_or(0.0) * dur as f64) as u64;
+            let text = format_hover_pill_text(position_ms, hovered_bookmark.map(|b| b.1.as_str()));
+            let layout = area.create_pango_layout(Some(&text));
+            layout.set_font_description(Some(&pill_font_desc));
+            let (_, logical) = layout.pixel_extents();
+            let pill_w = f64::from(logical.width()) + 12.0;
+            let pill_h = (f64::from(logical.height()) + 4.0).min(h);
+            // Beside the line, flipping sides at the right edge, so it never covers the pointer
+            let pill_x = if hover_x + 8.0 + pill_w <= w {
+                hover_x + 8.0
             } else {
-                // Pass 2b: Upper unplayed bars
-                cr.set_source_rgba(
-                    colors.unplayed.0,
-                    colors.unplayed.1,
-                    colors.unplayed.2,
-                    colors.unplayed.3,
-                );
-                for (i, &val) in bar_values.iter().enumerate() {
-                    let bar_x = i as f64 * bar_step;
-                    let bar_pct = (bar_x + bar_width * 0.5) / w;
-                    if bar_pct > current_prog {
-                        let top_height = (val * (baseline_y - 4.0)).max(2.0);
-                        cr.rectangle(bar_x, baseline_y - top_height, bar_width, top_height);
-                    }
-                }
-                let _ = cr.fill();
+                (hover_x - 8.0 - pill_w).max(0.0)
             }
-
-            // Pass 3: Lower reflection bars (played)
-            cr.set_source_rgba(
-                colors.refl_played.0,
-                colors.refl_played.1,
-                colors.refl_played.2,
-                colors.refl_played.3,
-            );
-            for (i, &val) in bar_values.iter().enumerate() {
-                let bar_x = i as f64 * bar_step;
-                let bar_pct = (bar_x + bar_width * 0.5) / w;
-                if bar_pct <= current_prog {
-                    let top_height = (val * (baseline_y - 4.0)).max(2.0);
-                    let bottom_height = (top_height * 0.35).min(h - baseline_y - 4.0);
-                    cr.rectangle(bar_x, baseline_y + 1.5, bar_width, bottom_height);
-                }
-            }
+            .round();
+            rounded_rect(cr, pill_x, 0.0, pill_w, pill_h, 5.0);
+            cr.set_source_rgba(0.96, 0.96, 0.96, 1.0);
             let _ = cr.fill();
-
-            // Pass 4: Lower reflection bars (unplayed)
-            cr.set_source_rgba(
-                colors.refl_unplayed.0,
-                colors.refl_unplayed.1,
-                colors.refl_unplayed.2,
-                colors.refl_unplayed.3,
-            );
-            for (i, &val) in bar_values.iter().enumerate() {
-                let bar_x = i as f64 * bar_step;
-                let bar_pct = (bar_x + bar_width * 0.5) / w;
-                if bar_pct > current_prog {
-                    let top_height = (val * (baseline_y - 4.0)).max(2.0);
-                    let bottom_height = (top_height * 0.35).min(h - baseline_y - 4.0);
-                    cr.rectangle(bar_x, baseline_y + 1.5, bar_width, bottom_height);
-                }
-            }
-            let _ = cr.fill();
-
-            // Draw comment markers along timeline
-            for (comment_pct, _text) in comments.iter() {
-                let marker_x = comment_pct * w;
-                cr.set_source_rgb(colors.comment.0, colors.comment.1, colors.comment.2);
-                cr.arc(marker_x, h - 3.5, 2.5, 0.0, 2.0 * PI);
-                let _ = cr.fill();
-            }
-
-            let bookmarks = bookmarks_clone.borrow();
-            // Draw personal bookmark markers
-            for (bm_pct, _note, _id) in bookmarks.iter() {
-                let bm_x = bm_pct * w;
-                // Diamond top flag
-                cr.set_source_rgb(colors.bookmark.0, colors.bookmark.1, colors.bookmark.2);
-                cr.move_to(bm_x, 1.0);
-                cr.line_to(bm_x + 3.0, 4.5);
-                cr.line_to(bm_x, 8.0);
-                cr.line_to(bm_x - 3.0, 4.5);
-                cr.close_path();
-                let _ = cr.fill();
-
-                // Subtle hairline down the waveform
-                cr.set_source_rgba(
-                    colors.bookmark_hairline.0,
-                    colors.bookmark_hairline.1,
-                    colors.bookmark_hairline.2,
-                    colors.bookmark_hairline.3,
-                );
-                cr.set_line_width(0.75);
-                cr.move_to(bm_x, 8.0);
-                cr.line_to(bm_x, h - 2.0);
-                let _ = cr.stroke();
-            }
-
-            // Draw hover scrub indicator line and time indicator pill
-            if let Some(hov) = current_hover {
-                let hov_x = hov * w;
-                cr.set_source_rgba(
-                    colors.hover_line.0,
-                    colors.hover_line.1,
-                    colors.hover_line.2,
-                    colors.hover_line.3,
-                );
-                cr.set_line_width(1.0);
-                cr.move_to(hov_x, 0.0);
-                cr.line_to(hov_x, h);
-                let _ = cr.stroke();
-
-                let dur = *duration_clone.borrow();
-                if dur > 0 {
-                    let hover_sec = (hov * dur as f64 / 1000.0) as u64;
-                    let time_str = format_hover_pill_text(hover_sec, hov, &bookmarks);
-
-                    let layout = area.create_pango_layout(Some(&time_str));
-                    layout.set_font_description(Some(&pill_font_desc));
-                    pangocairo::functions::update_layout(cr, &layout);
-
-                    let (ink, logical) = layout.extents();
-                    let pango_scale = gtk::pango::SCALE as f64;
-                    let ink_x = ink.x() as f64 / pango_scale;
-                    let ink_y = ink.y() as f64 / pango_scale;
-                    let ink_w = ink.width() as f64 / pango_scale;
-                    let ink_h = ink.height() as f64 / pango_scale;
-                    let log_w = logical.width() as f64 / pango_scale;
-
-                    let text_w = log_w.max(ink_w);
-                    let pad_x = 5.5;
-                    let pad_y = 3.0;
-                    let pill_w = text_w + pad_x * 2.0;
-                    let pill_h = (ink_h + pad_y * 2.0).max(14.0);
-                    let pill_x = (hov_x - pill_w * 0.5).clamp(2.0, (w - pill_w - 2.0).max(2.0));
-                    let pill_y = 1.0;
-
-                    // Pill background
-                    cr.set_source_rgba(
-                        colors.pill_bg.0,
-                        colors.pill_bg.1,
-                        colors.pill_bg.2,
-                        colors.pill_bg.3,
-                    );
-                    cr.rectangle(pill_x, pill_y, pill_w, pill_h);
-                    let _ = cr.fill();
-
-                    // Pill crisp 1px border
-                    cr.set_source_rgba(
-                        colors.pill_border.0,
-                        colors.pill_border.1,
-                        colors.pill_border.2,
-                        colors.pill_border.3,
-                    );
-                    cr.set_line_width(0.75);
-                    cr.rectangle(pill_x, pill_y, pill_w, pill_h);
-                    let _ = cr.stroke();
-
-                    // Time and bookmark text via PangoCairo (supports Arabic, RTL BiDi, and font fallback)
-                    cr.set_source_rgb(colors.pill_text.0, colors.pill_text.1, colors.pill_text.2);
-                    let draw_x = pill_x + pad_x - ink_x.min(0.0);
-                    let draw_y = pill_y + (pill_h - ink_h) * 0.5 - ink_y;
-                    cr.move_to(draw_x, draw_y);
-                    pangocairo::functions::show_layout(cr, &layout);
-                }
-            }
+            cr.set_source_rgb(0.07, 0.07, 0.07);
+            cr.move_to(pill_x + 6.0, (pill_h - f64::from(logical.height())) / 2.0);
+            pangocairo::functions::show_layout(cr, &layout);
         });
 
         // Unified Click + Drag Gesture (fires seek cleanly once on release, prevents double-seek & timer fight while scrubbing)
@@ -341,7 +221,9 @@ impl WaveformWidget {
         let da_drag_begin = drawing_area.clone();
         let prog_drag_begin = Rc::clone(&progress);
         let is_drag_begin = Rc::clone(&is_dragging);
-        drag_gesture.connect_drag_begin(move |_gesture, start_x, _start_y| {
+        drag_gesture.connect_drag_begin(move |gesture, start_x, _start_y| {
+            // Scrubbing must not also drag the window (mini player)
+            gesture.set_state(gtk::EventSequenceState::Claimed);
             *drag_start_x_begin.borrow_mut() = start_x;
             is_drag_begin.set(true);
             let width = da_drag_begin.width() as f64;
@@ -354,6 +236,7 @@ impl WaveformWidget {
 
         let da_drag_update = drawing_area.clone();
         let prog_drag_update = Rc::clone(&progress);
+        let hover_drag_update = Rc::clone(&hover_pos);
         let drag_start_x_update = Rc::clone(&drag_start_x);
         drag_gesture.connect_drag_update(move |_gesture, offset_x, _offset_y| {
             let width = da_drag_update.width() as f64;
@@ -361,6 +244,7 @@ impl WaveformWidget {
                 let current_x = *drag_start_x_update.borrow() + offset_x;
                 let pct = (current_x / width).clamp(0.0, 1.0);
                 *prog_drag_update.borrow_mut() = pct;
+                *hover_drag_update.borrow_mut() = Some(pct);
                 da_drag_update.queue_draw();
             }
         });
@@ -414,6 +298,7 @@ impl WaveformWidget {
         Self {
             drawing_area,
             samples,
+            bars,
             progress,
             is_dragging,
             hover_pos,
@@ -435,6 +320,7 @@ impl WaveformWidget {
 
     pub fn set_samples(&self, new_samples: Vec<f32>) {
         *self.samples.borrow_mut() = new_samples;
+        self.bars.borrow_mut().clear();
         self.drawing_area.queue_draw();
     }
 
@@ -462,7 +348,7 @@ impl WaveformWidget {
         self.drawing_area.queue_draw();
     }
 
-    pub fn set_bookmarks(&self, bookmark_list: Vec<(f64, String, i64)>) {
+    pub fn set_bookmarks(&self, bookmark_list: Vec<BookmarkMarker>) {
         *self.bookmarks.borrow_mut() = bookmark_list;
         self.drawing_area.queue_draw();
     }
@@ -475,41 +361,68 @@ impl WaveformWidget {
     }
 }
 
-fn format_hover_pill_text(hover_sec: u64, hov: f64, bookmarks: &[(f64, String, i64)]) -> String {
-    let mins = hover_sec / 60;
-    let secs = hover_sec % 60;
-    let base_time = format!("{}:{:02}", mins, secs);
+type BookmarkMarker = (f64, String, i64);
 
-    for (bm_pct, note, _) in bookmarks {
-        if f64::abs(hov - *bm_pct) < 0.015 {
-            let clean_note = if note.chars().count() > 18 {
-                format!("{}...", note.chars().take(18).collect::<String>())
-            } else {
-                note.to_string()
-            };
-            // LRM anchors timestamp left while FSI/PDI isolates RTL/mixed bookmark notes.
-            return format!("\u{200E}{} • \u{2068}{}\u{2069}", base_time, clean_note);
-        }
-    }
+/// The bookmark under the pointer, if any.
+fn nearest_bookmark(x: f64, width: f64, bookmarks: &[BookmarkMarker]) -> Option<&BookmarkMarker> {
+    bookmarks
+        .iter()
+        .map(|b| ((b.0 * width - x).abs(), b))
+        .filter(|(distance, _)| *distance <= BOOKMARK_HOVER_PX)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, b)| b)
+}
 
-    base_time
+fn format_hover_pill_text(position_ms: u64, bookmark: Option<&str>) -> String {
+    let time = crate::models::track::format_milliseconds(position_ms);
+    let Some(note) = bookmark else {
+        return time;
+    };
+    let note = if note.chars().count() > 28 {
+        format!("{}…", note.chars().take(27).collect::<String>().trim_end())
+    } else {
+        note.to_string()
+    };
+    // LRM anchors the timestamp left while FSI/PDI isolates RTL/mixed bookmark names.
+    format!("\u{200E}{time}  \u{2068}{note}\u{2069}")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::format_hover_pill_text;
+    use super::*;
 
     #[test]
-    fn test_hover_pill_plain_time() {
-        assert_eq!(format_hover_pill_text(76 * 60 + 40, 0.5, &[]), "76:40");
+    fn hover_pill_uses_the_same_time_format_as_the_rest_of_the_app() {
+        assert_eq!(format_hover_pill_text(4_600_000, None), "1:16:40");
+        assert_eq!(format_hover_pill_text(65_000, None), "1:05");
     }
 
     #[test]
-    fn test_hover_pill_arabic_bookmark_truncation() {
-        let bookmarks = vec![(0.5, "بداية المقطع الثاني والختام الطويل".to_string(), 1)];
-        let rendered = format_hover_pill_text(76 * 60 + 40, 0.501, &bookmarks);
-        assert!(rendered.starts_with("\u{200E}76:40 • \u{2068}"));
-        assert!(rendered.ends_with("...\u{2069}"));
-        assert!(rendered.contains("بداية المقطع"));
+    fn hover_pill_isolates_and_shortens_arabic_bookmark_names() {
+        let note = "بداية المقطع الثاني والختام الطويل جدا";
+        let rendered = format_hover_pill_text(65_000, Some(note));
+        assert!(rendered.starts_with("\u{200E}1:05  \u{2068}بداية المقطع"));
+        assert!(rendered.ends_with("…\u{2069}"));
+    }
+
+    #[test]
+    fn bookmarks_are_matched_by_pixel_distance() {
+        let marks = vec![(0.0, "start".to_string(), 1), (1.0, "end".to_string(), 2)];
+        let at = |x| nearest_bookmark(x, 1000.0, &marks).map(|b| b.2);
+        assert_eq!(at(0.0), Some(1));
+        assert_eq!(at(6.0), Some(1));
+        assert_eq!(at(20.0), None);
+        assert_eq!(at(1000.0), Some(2));
+    }
+
+    #[test]
+    fn bars_keep_peaks_and_match_the_requested_count() {
+        let mut samples = vec![0.1f32; 1800];
+        samples[901] = 1.0; // a single loud sample
+        let bars = bar_heights(&samples, 300);
+        assert_eq!(bars.len(), 300);
+        assert!(bars[150] > bars[10] * 3.0);
+        assert_eq!(bar_heights(&[0.5, 1.0], 6).len(), 6);
+        assert_eq!(bar_heights(&[], 4), vec![0.3; 4]);
     }
 }
