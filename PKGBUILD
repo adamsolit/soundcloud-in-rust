@@ -1,6 +1,6 @@
 # Maintainer: adamsolit
 pkgname=soundcloud-desktop
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="Native SoundCloud desktop client built with Rust, GTK4, Libadwaita, and MPV"
 arch=('x86_64')

@@ -34,27 +34,27 @@ A native SoundCloud desktop client for **Linux** and **Windows**, written in **R
 
 ---
 
-## Downloads (`v1.0.0`)
+## Downloads (`v1.1.0`)
 
 | Platform | Package | Details |
 | :--- | :--- | :--- |
-| **Windows (64-bit)** | [`soundcloud-v1.0.0-windows-x86_64.zip`](https://github.com/adamsolit/soundcloud-in-rust/releases/download/v1.0.0/soundcloud-v1.0.0-windows-x86_64.zip) | Self-contained portable folder (`soundcloud.exe`, `mpv.exe`, GTK4/Libadwaita DLLs, fonts, `run.bat`). |
-| **Windows (Executable)** | [`soundcloud.exe`](https://github.com/adamsolit/soundcloud-in-rust/releases/download/v1.0.0/soundcloud.exe) | Standalone update binary to replace `soundcloud.exe` inside an existing portable folder. |
-| **Linux (64-bit)** | [`soundcloud-v1.0.0-linux-x86_64.tar.gz`](https://github.com/adamsolit/soundcloud-in-rust/releases/download/v1.0.0/soundcloud-v1.0.0-linux-x86_64.tar.gz) | Pre-built `soundcloud` binary (auto-installs desktop entry, icon, and `soundcloud://` handler on first launch). |
+| **Windows (64-bit)** | [`soundcloud-v1.1.0-windows-x86_64.zip`](https://github.com/adamsolit/soundcloud-in-rust/releases/download/v1.1.0/soundcloud-v1.1.0-windows-x86_64.zip) | Self-contained portable folder (`soundcloud.exe`, `mpv.exe`, GTK4/Libadwaita DLLs, fonts, `run.bat`). |
+| **Windows (Executable)** | [`soundcloud.exe`](https://github.com/adamsolit/soundcloud-in-rust/releases/download/v1.1.0/soundcloud.exe) | Standalone update binary to replace `soundcloud.exe` inside an existing portable folder. |
+| **Linux (64-bit)** | [`soundcloud-v1.1.0-linux-x86_64.tar.gz`](https://github.com/adamsolit/soundcloud-in-rust/releases/download/v1.1.0/soundcloud-v1.1.0-linux-x86_64.tar.gz) | Pre-built `soundcloud` binary (auto-installs desktop entry, icon, and `soundcloud://` handler on first launch). |
 
 ---
 
 ## Installation
 
 ### Windows
-1. Download and extract [`soundcloud-v1.0.0-windows-x86_64.zip`](https://github.com/adamsolit/soundcloud-in-rust/releases/download/v1.0.0/soundcloud-v1.0.0-windows-x86_64.zip).
+1. Download and extract [`soundcloud-v1.1.0-windows-x86_64.zip`](https://github.com/adamsolit/soundcloud-in-rust/releases/download/v1.1.0/soundcloud-v1.1.0-windows-x86_64.zip).
 2. Launch `soundcloud.exe` (or `run.bat`).
 
 ### Linux (Pre-built Binary)
 Requires system `gtk4`, `libadwaita`, and `mpv`:
 
 ```bash
-tar -xzf soundcloud-v1.0.0-linux-x86_64.tar.gz
+tar -xzf soundcloud-v1.1.0-linux-x86_64.tar.gz
 install -Dm755 soundcloud ~/.local/bin/soundcloud
 soundcloud
 ```
