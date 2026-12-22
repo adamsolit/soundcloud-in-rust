@@ -44,21 +44,21 @@ impl Playlist {
                     return Some(s.to_string());
                 }
             }
-            if let Some(ref u) = track.user {
-                if let Some(ref a) = u.avatar_url {
-                    let s = a.trim();
-                    if !s.is_empty() && s != "null" {
-                        return Some(s.to_string());
-                    }
-                }
-            }
-        }
-        if let Some(ref u) = self.user {
-            if let Some(ref a) = u.avatar_url {
+            if let Some(ref u) = track.user
+                && let Some(ref a) = u.avatar_url
+            {
                 let s = a.trim();
                 if !s.is_empty() && s != "null" {
                     return Some(s.to_string());
                 }
+            }
+        }
+        if let Some(ref u) = self.user
+            && let Some(ref a) = u.avatar_url
+        {
+            let s = a.trim();
+            if !s.is_empty() && s != "null" {
+                return Some(s.to_string());
             }
         }
         None

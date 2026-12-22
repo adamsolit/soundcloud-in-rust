@@ -45,10 +45,10 @@ fn main() {
             .status();
 
         let mut compiled = false;
-        if let Ok(s) = windres_status {
-            if s.success() {
-                compiled = true;
-            }
+        if let Ok(s) = windres_status
+            && s.success()
+        {
+            compiled = true;
         }
 
         if !compiled {
@@ -59,18 +59,18 @@ fn main() {
                 .arg(&rc_path)
                 .status();
 
-            if let Ok(s) = rc_status {
-                if s.success() {
-                    let cvt_status = std::process::Command::new("llvm-cvtres")
-                        .arg(format!("/out:{}", obj_path.to_string_lossy()))
-                        .arg("/machine:X64")
-                        .arg(&res_path)
-                        .status();
-                    if let Ok(s2) = cvt_status {
-                        if s2.success() {
-                            compiled = true;
-                        }
-                    }
+            if let Ok(s) = rc_status
+                && s.success()
+            {
+                let cvt_status = std::process::Command::new("llvm-cvtres")
+                    .arg(format!("/out:{}", obj_path.to_string_lossy()))
+                    .arg("/machine:X64")
+                    .arg(&res_path)
+                    .status();
+                if let Ok(s2) = cvt_status
+                    && s2.success()
+                {
+                    compiled = true;
                 }
             }
         }

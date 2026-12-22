@@ -8,52 +8,52 @@ pub fn is_soundcloud_url(raw: &str) -> bool {
     if trimmed.starts_with("soundcloud://") {
         return true;
     }
-    if let Ok(parsed) = url::Url::parse(trimmed) {
-        if let Some(host) = parsed.host_str() {
-            let h = host.to_ascii_lowercase();
-            if h == "on.soundcloud.com" {
-                return parsed.path().trim_matches('/').len() >= 2;
+    if let Ok(parsed) = url::Url::parse(trimmed)
+        && let Some(host) = parsed.host_str()
+    {
+        let h = host.to_ascii_lowercase();
+        if h == "on.soundcloud.com" {
+            return parsed.path().trim_matches('/').len() >= 2;
+        }
+        if h == "soundcloud.com" || h == "www.soundcloud.com" || h == "m.soundcloud.com" {
+            let first_seg = parsed
+                .path()
+                .trim_start_matches('/')
+                .split('/')
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if first_seg.is_empty() {
+                return false;
             }
-            if h == "soundcloud.com" || h == "www.soundcloud.com" || h == "m.soundcloud.com" {
-                let first_seg = parsed
-                    .path()
-                    .trim_start_matches('/')
-                    .split('/')
-                    .next()
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                if first_seg.is_empty() {
-                    return false;
-                }
-                const WEB_ONLY_PREFIXES: &[&str] = &[
-                    "signin",
-                    "login",
-                    "logout",
-                    "signup",
-                    "settings",
-                    "pages",
-                    "terms-of-use",
-                    "oauth",
-                    "connect",
-                    "imprint",
-                    "mobile",
-                    "jobs",
-                    "pro",
-                    "go",
-                    "apps",
-                    "discover",
-                    "stream",
-                    "feed",
-                    "notifications",
-                    "messages",
-                    "upload",
-                    "you",
-                    "search",
-                    "charts",
-                    "stations",
-                ];
-                return !WEB_ONLY_PREFIXES.contains(&first_seg.as_str());
-            }
+            const WEB_ONLY_PREFIXES: &[&str] = &[
+                "signin",
+                "login",
+                "logout",
+                "signup",
+                "settings",
+                "pages",
+                "terms-of-use",
+                "oauth",
+                "connect",
+                "imprint",
+                "mobile",
+                "jobs",
+                "pro",
+                "go",
+                "apps",
+                "discover",
+                "stream",
+                "feed",
+                "notifications",
+                "messages",
+                "upload",
+                "you",
+                "search",
+                "charts",
+                "stations",
+            ];
+            return !WEB_ONLY_PREFIXES.contains(&first_seg.as_str());
         }
     }
     false
@@ -145,12 +145,12 @@ pub fn set_linux_web_link_interception(enabled: bool) -> Result<()> {
     let router_path = app_dir.join(router_desktop_name());
 
     if enabled {
-        if let Some(current) = query_xdg_default_https() {
-            if current != router_desktop_name() {
-                let cfg_dir = crate::paths::config_dir();
-                let _ = std::fs::create_dir_all(&cfg_dir);
-                let _ = std::fs::write(fallback_browser_file(), format!("{}\n", current));
-            }
+        if let Some(current) = query_xdg_default_https()
+            && current != router_desktop_name()
+        {
+            let cfg_dir = crate::paths::config_dir();
+            let _ = std::fs::create_dir_all(&cfg_dir);
+            let _ = std::fs::write(fallback_browser_file(), format!("{}\n", current));
         }
         let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("soundcloud"));
         let content = format!(
@@ -222,10 +222,8 @@ pub fn forward_url_to_running_app(url: &str) -> bool {
 /// Returns `true` if handled (process should exit immediately), or `false` to continue normal GTK launch.
 #[cfg(target_os = "linux")]
 pub fn handle_linux_router_cli(url: &str) -> bool {
-    if is_soundcloud_url(url) && is_app_running_in_background() {
-        if forward_url_to_running_app(url) {
-            return true;
-        }
+    if is_soundcloud_url(url) && is_app_running_in_background() && forward_url_to_running_app(url) {
+        return true;
     }
 
     // Forward to the user's real default browser immediately

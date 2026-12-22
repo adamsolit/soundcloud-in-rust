@@ -89,13 +89,13 @@ impl AudioEngine {
                 let cb_c = Arc::clone(callback);
                 driver_arc.set_on_eof(move |is_eof| {
                     *state_c.lock().unwrap() = PlaybackState::Stopped;
-                    if let Ok(guard) = cb_c.lock() {
-                        if let Some(ref cb) = *guard {
-                            if is_eof {
-                                cb(AudioEvent::TrackEnded);
-                            }
-                            cb(AudioEvent::StateChanged(PlaybackState::Stopped));
+                    if let Ok(guard) = cb_c.lock()
+                        && let Some(ref cb) = *guard
+                    {
+                        if is_eof {
+                            cb(AudioEvent::TrackEnded);
                         }
+                        cb(AudioEvent::StateChanged(PlaybackState::Stopped));
                     }
                 });
                 Some(driver_arc)
@@ -218,11 +218,11 @@ impl AudioEngine {
             }
         }
 
-        if let Ok(guard) = self.callback.lock() {
-            if let Some(ref cb) = *guard {
-                cb(AudioEvent::TrackStarted(Box::new(track)));
-                cb(AudioEvent::StateChanged(PlaybackState::Playing));
-            }
+        if let Ok(guard) = self.callback.lock()
+            && let Some(ref cb) = *guard
+        {
+            cb(AudioEvent::TrackStarted(Box::new(track)));
+            cb(AudioEvent::StateChanged(PlaybackState::Playing));
         }
 
         Ok(())
@@ -239,10 +239,10 @@ impl AudioEngine {
             }
         }
         *self.state.lock().unwrap() = PlaybackState::Paused;
-        if let Ok(guard) = self.callback.lock() {
-            if let Some(ref cb) = *guard {
-                cb(AudioEvent::StateChanged(PlaybackState::Paused));
-            }
+        if let Ok(guard) = self.callback.lock()
+            && let Some(ref cb) = *guard
+        {
+            cb(AudioEvent::StateChanged(PlaybackState::Paused));
         }
     }
 
@@ -257,10 +257,10 @@ impl AudioEngine {
             }
         }
         *self.state.lock().unwrap() = PlaybackState::Playing;
-        if let Ok(guard) = self.callback.lock() {
-            if let Some(ref cb) = *guard {
-                cb(AudioEvent::StateChanged(PlaybackState::Playing));
-            }
+        if let Ok(guard) = self.callback.lock()
+            && let Some(ref cb) = *guard
+        {
+            cb(AudioEvent::StateChanged(PlaybackState::Playing));
         }
     }
 
@@ -270,10 +270,10 @@ impl AudioEngine {
             PlaybackState::Playing => self.pause(),
             PlaybackState::Paused => self.resume(),
             PlaybackState::Stopped => {
-                if let Some(ref mpv) = self.get_mpv() {
-                    if mpv.get_position_ms() > 0 {
-                        self.resume();
-                    }
+                if let Some(ref mpv) = self.get_mpv()
+                    && mpv.get_position_ms() > 0
+                {
+                    self.resume();
                 }
             }
             PlaybackState::Buffering => self.pause(),
@@ -291,10 +291,10 @@ impl AudioEngine {
             }
         }
         *self.state.lock().unwrap() = PlaybackState::Stopped;
-        if let Ok(guard) = self.callback.lock() {
-            if let Some(ref cb) = *guard {
-                cb(AudioEvent::StateChanged(PlaybackState::Stopped));
-            }
+        if let Ok(guard) = self.callback.lock()
+            && let Some(ref cb) = *guard
+        {
+            cb(AudioEvent::StateChanged(PlaybackState::Stopped));
         }
     }
 

@@ -120,21 +120,21 @@ pub fn scan_for_soundcloud_cookies_report() -> CookieScanReport {
         // Dual-boot Windows plaintext Gecko profiles if mounted on Linux
         for mount_root in &["/mnt/windows/Users", "/mnt/c/Users", "/media/windows/Users"] {
             let users_dir = Path::new(mount_root);
-            if users_dir.is_dir() {
-                if let Ok(entries) = std::fs::read_dir(users_dir) {
-                    for entry in entries.flatten() {
-                        let roaming = entry.path().join("AppData").join("Roaming");
-                        if roaming.is_dir() {
-                            for rel in &[
-                                ["zen", "Profiles"],
-                                ["Mozilla", "Firefox"],
-                                ["librewolf", "Profiles"],
-                                ["Floorp", "Profiles"],
-                                ["Waterfox", "Profiles"],
-                            ] {
-                                let p = roaming.join(rel[0]).join(rel[1]);
-                                collect_sqlite_files(&p, 0, &mut seen_paths, &mut candidate_dbs);
-                            }
+            if users_dir.is_dir()
+                && let Ok(entries) = std::fs::read_dir(users_dir)
+            {
+                for entry in entries.flatten() {
+                    let roaming = entry.path().join("AppData").join("Roaming");
+                    if roaming.is_dir() {
+                        for rel in &[
+                            ["zen", "Profiles"],
+                            ["Mozilla", "Firefox"],
+                            ["librewolf", "Profiles"],
+                            ["Floorp", "Profiles"],
+                            ["Waterfox", "Profiles"],
+                        ] {
+                            let p = roaming.join(rel[0]).join(rel[1]);
+                            collect_sqlite_files(&p, 0, &mut seen_paths, &mut candidate_dbs);
                         }
                     }
                 }
@@ -283,10 +283,10 @@ fn effective_mtime(path: &Path) -> SystemTime {
         .unwrap_or(SystemTime::UNIX_EPOCH);
     let mut wal = path.as_os_str().to_os_string();
     wal.push("-wal");
-    if let Ok(m) = std::fs::metadata(&wal).and_then(|m| m.modified()) {
-        if m > best {
-            best = m;
-        }
+    if let Ok(m) = std::fs::metadata(&wal).and_then(|m| m.modified())
+        && m > best
+    {
+        best = m;
     }
     best
 }
@@ -490,11 +490,10 @@ fn extract_tokens_from_cookies_db(
              WHERE host LIKE '%soundcloud.com%'
              AND name = 'oauth_token'
              ORDER BY lastAccessed DESC;",
-        ) {
-            if let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) {
-                for tok in rows.flatten() {
-                    push_if_valid(&tok, &mut outcome.tokens);
-                }
+        ) && let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0))
+        {
+            for tok in rows.flatten() {
+                push_if_valid(&tok, &mut outcome.tokens);
             }
         }
 
@@ -614,12 +613,12 @@ pub fn extract_chromium_plaintext(
         ];
         for cand in &candidates {
             let hash = Sha256::digest(cand.as_bytes());
-            if plaintext[..32] == hash[..] {
-                if let Ok(s) = std::str::from_utf8(&plaintext[32..]) {
-                    let clean = crate::api::auth::sanitize_token(s);
-                    if looks_like_soundcloud_token(&clean) {
-                        return Some(clean);
-                    }
+            if plaintext[..32] == hash[..]
+                && let Ok(s) = std::str::from_utf8(&plaintext[32..])
+            {
+                let clean = crate::api::auth::sanitize_token(s);
+                if looks_like_soundcloud_token(&clean) {
+                    return Some(clean);
                 }
             }
         }
@@ -634,12 +633,13 @@ pub fn extract_chromium_plaintext(
     }
 
     // 3. Fallback for schema v24+ where host_key normalization differed slightly
-    if meta_version >= 24 && plaintext.len() > 32 {
-        if let Ok(s) = std::str::from_utf8(&plaintext[32..]) {
-            let clean = crate::api::auth::sanitize_token(s);
-            if looks_like_soundcloud_token(&clean) {
-                return Some(clean);
-            }
+    if meta_version >= 24
+        && plaintext.len() > 32
+        && let Ok(s) = std::str::from_utf8(&plaintext[32..])
+    {
+        let clean = crate::api::auth::sanitize_token(s);
+        if looks_like_soundcloud_token(&clean) {
+            return Some(clean);
         }
     }
 
@@ -737,10 +737,9 @@ fn collect_linux_chromium_secrets() -> Vec<String> {
         if let Ok(out) = std::process::Command::new("secret-tool")
             .args(["lookup", "application", app])
             .output()
+            && out.status.success()
         {
-            if out.status.success() {
-                push_secret(String::from_utf8_lossy(&out.stdout).to_string());
-            }
+            push_secret(String::from_utf8_lossy(&out.stdout).to_string());
         }
     }
 
@@ -756,12 +755,11 @@ fn collect_linux_chromium_secrets() -> Vec<String> {
         if let Ok(out) = std::process::Command::new("kwallet-query")
             .args(["kdewallet", "-f", folder, "-r", entry])
             .output()
+            && out.status.success()
         {
-            if out.status.success() {
-                let text = String::from_utf8_lossy(&out.stdout).to_string();
-                if !text.contains("Failed to read entry") {
-                    push_secret(text);
-                }
+            let text = String::from_utf8_lossy(&out.stdout).to_string();
+            if !text.contains("Failed to read entry") {
+                push_secret(text);
             }
         }
     }
@@ -772,10 +770,10 @@ fn collect_linux_chromium_secrets() -> Vec<String> {
         ("Chrome Safe Storage", "Chrome"),
         ("Brave Safe Storage", "Brave"),
     ] {
-        if let Ok(entry) = keyring::Entry::new(service, user) {
-            if let Ok(pwd) = entry.get_password() {
-                push_secret(pwd);
-            }
+        if let Ok(entry) = keyring::Entry::new(service, user)
+            && let Ok(pwd) = entry.get_password()
+        {
+            push_secret(pwd);
         }
     }
 

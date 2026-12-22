@@ -119,10 +119,10 @@ impl SearchView {
 
                 // Re-run search immediately if there is an active query
                 let q = q_chip.borrow().clone();
-                if !q.is_empty() {
-                    if let Some(ref cb) = *search_cb_chip.borrow() {
-                        cb(q, filter_type);
-                    }
+                if !q.is_empty()
+                    && let Some(ref cb) = *search_cb_chip.borrow()
+                {
+                    cb(q, filter_type);
                 }
             });
 
@@ -508,7 +508,7 @@ impl SearchView {
         info_box.append(&artist_lbl);
 
         let dur_lbl = gtk::Label::builder()
-            .label(&track.duration_formatted())
+            .label(track.duration_formatted())
             .css_classes(["time-label"])
             .valign(gtk::Align::Center)
             .build();

@@ -21,24 +21,23 @@ pub async fn fetch_waveform_samples(
             url.to_string()
         };
 
-        if let Ok(resp) = http.get(&json_url).send().await {
-            if let Ok(waveform_data) = resp.json::<WaveformResponse>().await {
-                if !waveform_data.samples.is_empty() {
-                    let max_sample = waveform_data
-                        .height
-                        .unwrap_or_else(|| *waveform_data.samples.iter().max().unwrap_or(&100))
-                        as f32;
-                    let divisor = if max_sample > 0.0 { max_sample } else { 100.0 };
+        if let Ok(resp) = http.get(&json_url).send().await
+            && let Ok(waveform_data) = resp.json::<WaveformResponse>().await
+            && !waveform_data.samples.is_empty()
+        {
+            let max_sample = waveform_data
+                .height
+                .unwrap_or_else(|| *waveform_data.samples.iter().max().unwrap_or(&100))
+                as f32;
+            let divisor = if max_sample > 0.0 { max_sample } else { 100.0 };
 
-                    let normalized: Vec<f32> = waveform_data
-                        .samples
-                        .iter()
-                        .map(|&s| (s as f32 / divisor).clamp(0.02, 1.0))
-                        .collect();
-                    debug!("Parsed {} real waveform points from CDN", normalized.len());
-                    return normalized;
-                }
-            }
+            let normalized: Vec<f32> = waveform_data
+                .samples
+                .iter()
+                .map(|&s| (s as f32 / divisor).clamp(0.02, 1.0))
+                .collect();
+            debug!("Parsed {} real waveform points from CDN", normalized.len());
+            return normalized;
         }
     }
 

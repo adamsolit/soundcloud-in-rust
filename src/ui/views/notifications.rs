@@ -158,7 +158,7 @@ impl NotificationsView {
             .build();
 
         let desc_lbl = gtk::Label::builder()
-            .label(&item.action_summary())
+            .label(item.action_summary())
             .css_classes(["track-card-title"])
             .halign(gtk::Align::Start)
             .ellipsize(gtk::pango::EllipsizeMode::End)

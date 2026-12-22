@@ -212,7 +212,7 @@ impl PlayerInterface for MprisHandler {
     async fn seek(&self, offset: Time) -> fdo::Result<()> {
         let _ = self
             .cmd_tx
-            .send(MprisCommand::Seek(offset.as_micros() as i64 / 1000));
+            .send(MprisCommand::Seek(offset.as_micros() / 1000));
         Ok(())
     }
 

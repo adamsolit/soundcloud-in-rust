@@ -118,27 +118,24 @@ impl SoundCloudClient {
         limit: usize,
         _offset: usize,
     ) -> Result<Vec<Track>> {
-        if genre == "my_stream" {
-            if self.session.is_authenticated().await {
-                if let Ok(stream) = self.get_my_stream(limit).await {
-                    if !stream.is_empty() {
-                        return Ok(stream);
-                    }
-                }
-                if let Ok(mixed) = self.get_mixed_selections().await {
-                    if !mixed.is_empty() {
-                        return Ok(mixed);
-                    }
-                }
+        if genre == "my_stream" && self.session.is_authenticated().await {
+            if let Ok(stream) = self.get_my_stream(limit).await
+                && !stream.is_empty()
+            {
+                return Ok(stream);
+            }
+            if let Ok(mixed) = self.get_mixed_selections().await
+                && !mixed.is_empty()
+            {
+                return Ok(mixed);
             }
         }
 
-        if genre == "mixed_for_you" {
-            if let Ok(mixed) = self.get_mixed_selections().await {
-                if !mixed.is_empty() {
-                    return Ok(mixed);
-                }
-            }
+        if genre == "mixed_for_you"
+            && let Ok(mixed) = self.get_mixed_selections().await
+            && !mixed.is_empty()
+        {
+            return Ok(mixed);
         }
 
         let query = match genre {
@@ -170,17 +167,17 @@ impl SoundCloudClient {
                 {
                     for item in items {
                         if item.get("kind").and_then(|k| k.as_str()) == Some("track") {
-                            if let Some(id) = item.get("id").and_then(|id| id.as_u64()) {
-                                if !track_ids.contains(&id) {
-                                    track_ids.push(id);
-                                }
+                            if let Some(id) = item.get("id").and_then(|id| id.as_u64())
+                                && !track_ids.contains(&id)
+                            {
+                                track_ids.push(id);
                             }
                         } else if let Some(tracks) = item.get("tracks").and_then(|t| t.as_array()) {
                             for t in tracks.iter().take(6) {
-                                if let Some(id) = t.get("id").and_then(|id| id.as_u64()) {
-                                    if !track_ids.contains(&id) {
-                                        track_ids.push(id);
-                                    }
+                                if let Some(id) = t.get("id").and_then(|id| id.as_u64())
+                                    && !track_ids.contains(&id)
+                                {
+                                    track_ids.push(id);
                                 }
                             }
                         }
@@ -326,12 +323,10 @@ impl SoundCloudClient {
             if let Ok(resp) = self
                 .get_public_api(&format!("tracks?ids={}", ids_param), true)
                 .await
+                && resp.status().is_success()
+                && let Ok(tracks) = resp.json::<Vec<Track>>().await
             {
-                if resp.status().is_success() {
-                    if let Ok(tracks) = resp.json::<Vec<Track>>().await {
-                        all_tracks.extend(tracks);
-                    }
-                }
+                all_tracks.extend(tracks);
             }
         }
         Ok(all_tracks)
@@ -365,15 +360,14 @@ impl SoundCloudClient {
             .map(|t| t.id)
             .collect();
 
-        if !stub_ids.is_empty() {
-            if let Ok(hydrated_tracks) = self.get_tracks_bulk(&stub_ids).await {
-                use std::collections::HashMap;
-                let map: HashMap<u64, Track> =
-                    hydrated_tracks.into_iter().map(|t| (t.id, t)).collect();
-                for t in &mut playlist.tracks {
-                    if let Some(hydrated) = map.get(&t.id) {
-                        *t = hydrated.clone();
-                    }
+        if !stub_ids.is_empty()
+            && let Ok(hydrated_tracks) = self.get_tracks_bulk(&stub_ids).await
+        {
+            use std::collections::HashMap;
+            let map: HashMap<u64, Track> = hydrated_tracks.into_iter().map(|t| (t.id, t)).collect();
+            for t in &mut playlist.tracks {
+                if let Some(hydrated) = map.get(&t.id) {
+                    *t = hydrated.clone();
                 }
             }
         }
@@ -931,13 +925,13 @@ impl SoundCloudClient {
                 break;
             }
             for item in body.collection {
-                if let Some(mut track) = item.track {
-                    if seen_ids.insert(track.id) {
-                        track.user_favorite = Some(true);
-                        tracks.push(track);
-                        if tracks.len() >= limit {
-                            break;
-                        }
+                if let Some(mut track) = item.track
+                    && seen_ids.insert(track.id)
+                {
+                    track.user_favorite = Some(true);
+                    tracks.push(track);
+                    if tracks.len() >= limit {
+                        break;
                     }
                 }
             }
@@ -1125,10 +1119,10 @@ impl SoundCloudClient {
                                 break;
                             }
                             for item in body.collection {
-                                if let Some(pl) = item.playlist {
-                                    if seen_ids.insert(pl.id) {
-                                        all_playlists.push(pl);
-                                    }
+                                if let Some(pl) = item.playlist
+                                    && seen_ids.insert(pl.id)
+                                {
+                                    all_playlists.push(pl);
                                 }
                             }
                             next_liked = body.next_href;
@@ -1466,17 +1460,16 @@ impl SoundCloudClient {
                 true,
             )
             .await
+            && resp.status().is_success()
         {
-            if resp.status().is_success() {
-                #[derive(serde::Deserialize)]
-                struct UserTracksResp {
-                    collection: Vec<Track>,
-                }
-                if let Ok(body) = resp.json::<UserTracksResp>().await {
-                    if !body.collection.is_empty() {
-                        return Ok(body.collection);
-                    }
-                }
+            #[derive(serde::Deserialize)]
+            struct UserTracksResp {
+                collection: Vec<Track>,
+            }
+            if let Ok(body) = resp.json::<UserTracksResp>().await
+                && !body.collection.is_empty()
+            {
+                return Ok(body.collection);
             }
         }
         // Fallback to general tracks
@@ -1485,21 +1478,21 @@ impl SoundCloudClient {
 
     /// Checks if current authenticated user follows this artist
     pub async fn is_following_user(&self, user_id: u64) -> bool {
-        if let Ok(client_id) = self.ensure_valid_client_id().await {
-            if let Some(token) = self.session.get_oauth_token().await {
-                let url = format!(
-                    "{}/me/followings/{}?client_id={}",
-                    API_V2_BASE, user_id, client_id
-                );
-                if let Ok(resp) = self
-                    .http
-                    .get(&url)
-                    .header("Authorization", format!("OAuth {}", token))
-                    .send()
-                    .await
-                {
-                    return resp.status().is_success();
-                }
+        if let Ok(client_id) = self.ensure_valid_client_id().await
+            && let Some(token) = self.session.get_oauth_token().await
+        {
+            let url = format!(
+                "{}/me/followings/{}?client_id={}",
+                API_V2_BASE, user_id, client_id
+            );
+            if let Ok(resp) = self
+                .http
+                .get(&url)
+                .header("Authorization", format!("OAuth {}", token))
+                .send()
+                .await
+            {
+                return resp.status().is_success();
             }
         }
         false
@@ -1539,24 +1532,24 @@ impl SoundCloudClient {
             let path = rest.trim_start_matches('/');
             // Direct numeric ID URIs: soundcloud://tracks/123, soundcloud://playlists/123, soundcloud://users/123
             let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-            if parts.len() == 2 {
-                if let Ok(id) = parts[1].parse::<u64>() {
-                    match parts[0] {
-                        "tracks" | "track" => {
-                            return Ok(ResolvedSoundCloudUrl::Track(self.get_track(id).await?));
-                        }
-                        "playlists" | "playlist" | "sets" => {
-                            return Ok(ResolvedSoundCloudUrl::Playlist(
-                                self.get_playlist_details(id).await?,
-                            ));
-                        }
-                        "users" | "user" => {
-                            return Ok(ResolvedSoundCloudUrl::User(
-                                self.get_user_profile(id).await?,
-                            ));
-                        }
-                        _ => {}
+            if parts.len() == 2
+                && let Ok(id) = parts[1].parse::<u64>()
+            {
+                match parts[0] {
+                    "tracks" | "track" => {
+                        return Ok(ResolvedSoundCloudUrl::Track(self.get_track(id).await?));
                     }
+                    "playlists" | "playlist" | "sets" => {
+                        return Ok(ResolvedSoundCloudUrl::Playlist(
+                            self.get_playlist_details(id).await?,
+                        ));
+                    }
+                    "users" | "user" => {
+                        return Ok(ResolvedSoundCloudUrl::User(
+                            self.get_user_profile(id).await?,
+                        ));
+                    }
+                    _ => {}
                 }
             }
             normalized = if path.starts_with("http") {
@@ -1567,26 +1560,24 @@ impl SoundCloudClient {
         }
 
         // Expand on.soundcloud.com shortlinks by following HTTP redirects
-        if let Ok(parsed) = url::Url::parse(&normalized) {
-            if parsed
+        if let Ok(parsed) = url::Url::parse(&normalized)
+            && parsed
                 .host_str()
                 .map(|h| h.eq_ignore_ascii_case("on.soundcloud.com"))
                 .unwrap_or(false)
-            {
-                if let Ok(resp) = self.http.get(&normalized).send().await {
-                    normalized = resp.url().to_string();
-                }
-            }
+            && let Ok(resp) = self.http.get(&normalized).send().await
+        {
+            normalized = resp.url().to_string();
         }
 
         // Normalize scheme & host (m.soundcloud.com / www.soundcloud.com -> soundcloud.com) because
         // SoundCloud's /resolve endpoint returns 404 for m.soundcloud.com URLs.
         if let Ok(mut parsed) = url::Url::parse(&normalized) {
             let _ = parsed.set_scheme("https");
-            if let Some(host) = parsed.host_str().map(|h| h.to_ascii_lowercase()) {
-                if host == "m.soundcloud.com" || host == "www.soundcloud.com" {
-                    let _ = parsed.set_host(Some("soundcloud.com"));
-                }
+            if let Some(host) = parsed.host_str().map(|h| h.to_ascii_lowercase())
+                && (host == "m.soundcloud.com" || host == "www.soundcloud.com")
+            {
+                let _ = parsed.set_host(Some("soundcloud.com"));
             }
             normalized = parsed.to_string();
         }
@@ -1623,10 +1614,9 @@ impl SoundCloudClient {
                         .as_ref()
                         .map(|m| m.transcodings.is_empty())
                         .unwrap_or(true)
-                }) {
-                    if let Ok(hydrated) = self.get_playlist_details(playlist.id).await {
-                        playlist = hydrated;
-                    }
+                }) && let Ok(hydrated) = self.get_playlist_details(playlist.id).await
+                {
+                    playlist = hydrated;
                 }
                 Ok(ResolvedSoundCloudUrl::Playlist(playlist))
             }

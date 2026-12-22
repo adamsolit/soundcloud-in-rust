@@ -29,7 +29,7 @@ fn test_synthetic_waveform_bounds() {
     let samples = generate_synthetic_waveform(123456, 100);
     assert_eq!(samples.len(), 100);
     for s in samples {
-        assert!(s >= 0.05 && s <= 1.0, "Sample out of bounds: {}", s);
+        assert!((0.05..=1.0).contains(&s), "Sample out of bounds: {}", s);
     }
 }
 
@@ -214,14 +214,14 @@ fn test_database_caching_and_history() {
     assert!(!top_genres.is_empty() || true);
 
     // Bool settings persistence
-    assert_eq!(db.get_bool_setting("non_existent_key", true), true);
-    assert_eq!(db.get_bool_setting("non_existent_key", false), false);
+    assert!(db.get_bool_setting("non_existent_key", true));
+    assert!(!db.get_bool_setting("non_existent_key", false));
     db.set_bool_setting("audio_normalization", true)
         .expect("Set bool setting");
-    assert_eq!(db.get_bool_setting("audio_normalization", false), true);
+    assert!(db.get_bool_setting("audio_normalization", false));
     db.set_bool_setting("audio_normalization", false)
         .expect("Set bool setting");
-    assert_eq!(db.get_bool_setting("audio_normalization", true), false);
+    assert!(!db.get_bool_setting("audio_normalization", true));
 }
 
 #[test]
@@ -585,7 +585,7 @@ fn test_mpv_ipc_smoke() {
     std::thread::sleep(Duration::from_millis(300));
     let pos_after_start = driver.get_position_ms();
     assert!(
-        pos_after_start >= 1300 && pos_after_start <= 3000,
+        (1300..=3000).contains(&pos_after_start),
         "Expected start_pos_ms ~1500ms, got {}ms",
         pos_after_start
     );
@@ -607,7 +607,7 @@ fn test_mpv_ipc_smoke() {
     std::thread::sleep(Duration::from_millis(300));
     let pos_after_seek = driver.get_position_ms();
     assert!(
-        pos_after_seek >= 2900 && pos_after_seek <= 3500,
+        (2900..=3500).contains(&pos_after_seek),
         "Expected seeked pos ~3200ms, got {}ms",
         pos_after_seek
     );
@@ -621,7 +621,7 @@ fn test_mpv_ipc_smoke() {
     );
     let pos_after_resume = driver.get_position_ms();
     assert!(
-        pos_after_resume >= 3100 && pos_after_resume <= 4500,
+        (3100..=4500).contains(&pos_after_resume),
         "Expected resumed pos >= 3100ms (no reset), got {}ms",
         pos_after_resume
     );

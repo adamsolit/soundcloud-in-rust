@@ -373,12 +373,12 @@ impl MpvDriver {
         };
 
         let mut mpv_path = std::path::PathBuf::from("mpv");
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(dir) = exe.parent() {
-                let local_mpv = dir.join(if cfg!(windows) { "mpv.exe" } else { "mpv" });
-                if local_mpv.exists() {
-                    mpv_path = local_mpv;
-                }
+        if let Ok(exe) = std::env::current_exe()
+            && let Some(dir) = exe.parent()
+        {
+            let local_mpv = dir.join(if cfg!(windows) { "mpv.exe" } else { "mpv" });
+            if local_mpv.exists() {
+                mpv_path = local_mpv;
             }
         }
 
@@ -525,17 +525,15 @@ impl MpvDriver {
                                     Some("pause") => {
                                         if let Some(paused) =
                                             val.get("data").and_then(|d| d.as_bool())
-                                        {
-                                            if epoch_ms_now()
+                                            && epoch_ms_now()
                                                 >= suppress_pause_arc.load(Ordering::Relaxed)
-                                            {
-                                                pause_arc.store(paused, Ordering::Relaxed);
-                                                if has_file_arc.load(Ordering::Relaxed) {
-                                                    play_arc.store(!paused, Ordering::Relaxed);
-                                                } else {
-                                                    // When idle with no file loaded, never report playing!
-                                                    play_arc.store(false, Ordering::Relaxed);
-                                                }
+                                        {
+                                            pause_arc.store(paused, Ordering::Relaxed);
+                                            if has_file_arc.load(Ordering::Relaxed) {
+                                                play_arc.store(!paused, Ordering::Relaxed);
+                                            } else {
+                                                // When idle with no file loaded, never report playing!
+                                                play_arc.store(false, Ordering::Relaxed);
                                             }
                                         }
                                     }
@@ -544,11 +542,11 @@ impl MpvDriver {
                             }
 
                             let event_name = val.get("event").and_then(|v| v.as_str());
-                            if event_name == Some("playback-restart") {
-                                if seeking_arc.swap(false, Ordering::Relaxed) {
-                                    // Seek completed in demuxer/decoder; allow fresh time-pos after a short settle window
-                                    suppress_pos_arc.store(epoch_ms_now() + 100, Ordering::Relaxed);
-                                }
+                            if event_name == Some("playback-restart")
+                                && seeking_arc.swap(false, Ordering::Relaxed)
+                            {
+                                // Seek completed in demuxer/decoder; allow fresh time-pos after a short settle window
+                                suppress_pos_arc.store(epoch_ms_now() + 100, Ordering::Relaxed);
                             }
 
                             if event_name == Some("start-file") || event_name == Some("file-loaded")
@@ -570,12 +568,11 @@ impl MpvDriver {
                                             "command": ["seek", secs, "absolute+exact"]
                                         })
                                         .to_string();
-                                        if let Ok(mut guard) = reader_cmd_stream.lock() {
-                                            if let Some(ref mut w) = *guard {
-                                                let _ = w.write_all(
-                                                    format!("{}\n", seek_cmd).as_bytes(),
-                                                );
-                                            }
+                                        if let Ok(mut guard) = reader_cmd_stream.lock()
+                                            && let Some(ref mut w) = *guard
+                                        {
+                                            let _ =
+                                                w.write_all(format!("{}\n", seek_cmd).as_bytes());
                                         }
                                     } else {
                                         suppress_pos_arc
@@ -595,10 +592,10 @@ impl MpvDriver {
                                     pause_arc.store(false, Ordering::Relaxed);
                                     pos_arc.store(0, Ordering::Relaxed);
                                     debug!("MPV reached EOF on current stream");
-                                    if let Ok(guard) = cb_arc.lock() {
-                                        if let Some(ref cb) = *guard {
-                                            cb(true);
-                                        }
+                                    if let Ok(guard) = cb_arc.lock()
+                                        && let Some(ref cb) = *guard
+                                    {
+                                        cb(true);
                                     }
                                 } else if reason == "error" {
                                     seeking_arc.store(false, Ordering::Relaxed);
@@ -615,10 +612,10 @@ impl MpvDriver {
                                         file_err,
                                         val
                                     );
-                                    if let Ok(guard) = cb_arc.lock() {
-                                        if let Some(ref cb) = *guard {
-                                            cb(false);
-                                        }
+                                    if let Ok(guard) = cb_arc.lock()
+                                        && let Some(ref cb) = *guard
+                                    {
+                                        cb(false);
                                     }
                                 } else if explicit_stop_arc.swap(false, Ordering::Relaxed) {
                                     seeking_arc.store(false, Ordering::Relaxed);
@@ -670,10 +667,10 @@ impl MpvDriver {
 
     fn send_command(&self, json_cmd: &str) -> Result<()> {
         let mut stream_guard = self.cmd_stream.lock().unwrap();
-        if stream_guard.is_none() {
-            if let Ok((writer, _reader)) = connect_ipc(&self.sock_path) {
-                *stream_guard = Some(writer);
-            }
+        if stream_guard.is_none()
+            && let Ok((writer, _reader)) = connect_ipc(&self.sock_path)
+        {
+            *stream_guard = Some(writer);
         }
 
         let payload = format!("{}\n", json_cmd);
@@ -686,11 +683,11 @@ impl MpvDriver {
 
         // Reconnect and retry once
         *stream_guard = None;
-        if let Ok((mut writer, _reader)) = connect_ipc(&self.sock_path) {
-            if writer.write_all(payload.as_bytes()).is_ok() {
-                *stream_guard = Some(writer);
-                return Ok(());
-            }
+        if let Ok((mut writer, _reader)) = connect_ipc(&self.sock_path)
+            && writer.write_all(payload.as_bytes()).is_ok()
+        {
+            *stream_guard = Some(writer);
+            return Ok(());
         }
 
         bail!("Failed to send command to MPV IPC socket");
@@ -844,11 +841,11 @@ impl MpvDriver {
 
     pub fn terminate(&self) {
         let _ = self.send_command("{\"command\": [\"quit\"]}");
-        if let Ok(mut child_guard) = self.process.lock() {
-            if let Some(ref mut child) = *child_guard {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
+        if let Ok(mut child_guard) = self.process.lock()
+            && let Some(ref mut child) = *child_guard
+        {
+            let _ = child.kill();
+            let _ = child.wait();
         }
         #[cfg(unix)]
         let _ = std::fs::remove_file(&self.sock_path);
@@ -858,10 +855,10 @@ impl MpvDriver {
 impl Drop for MpvDriver {
     fn drop(&mut self) {
         let _ = self.send_command("{\"command\": [\"quit\"]}");
-        if let Ok(mut child_guard) = self.process.lock() {
-            if let Some(ref mut child) = *child_guard {
-                let _ = child.kill();
-            }
+        if let Ok(mut child_guard) = self.process.lock()
+            && let Some(ref mut child) = *child_guard
+        {
+            let _ = child.kill();
         }
         #[cfg(unix)]
         let _ = std::fs::remove_file(&self.sock_path);

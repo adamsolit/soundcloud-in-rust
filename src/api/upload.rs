@@ -252,33 +252,33 @@ pub async fn upload_track(
             let _ = update_req.send().await;
 
             // 5. Upload artwork if present
-            if let Some(ref art_path) = metadata.artwork_path {
-                if Path::new(art_path).exists() {
-                    on_progress(UploadProgress {
-                        percentage: 0.95,
-                        stage: "Uploading track artwork...".to_string(),
-                    });
-                    if let Ok(art_file) = File::open(art_path).await {
-                        let art_name = Path::new(art_path)
-                            .file_name()
-                            .map(|f| f.to_string_lossy().to_string())
-                            .unwrap_or_else(|| "artwork.jpg".to_string());
-                        let art_stream = FramedRead::new(art_file, BytesCodec::new());
-                        let art_part = Part::stream(reqwest::Body::wrap_stream(art_stream))
-                            .file_name(art_name)
-                            .mime_str("image/jpeg")
-                            .unwrap_or_else(|_| Part::bytes(vec![]));
-                        let art_form = Form::new().part("artwork_data", art_part);
-                        let art_url = format!(
-                            "https://api-v2.soundcloud.com/tracks/{}/artwork?client_id={}",
-                            track_id, client_id
-                        );
-                        let mut art_req = http.put(&art_url).multipart(art_form);
-                        if let Some(token) = oauth_token {
-                            art_req = art_req.header("Authorization", format!("OAuth {}", token));
-                        }
-                        let _ = art_req.send().await;
+            if let Some(ref art_path) = metadata.artwork_path
+                && Path::new(art_path).exists()
+            {
+                on_progress(UploadProgress {
+                    percentage: 0.95,
+                    stage: "Uploading track artwork...".to_string(),
+                });
+                if let Ok(art_file) = File::open(art_path).await {
+                    let art_name = Path::new(art_path)
+                        .file_name()
+                        .map(|f| f.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "artwork.jpg".to_string());
+                    let art_stream = FramedRead::new(art_file, BytesCodec::new());
+                    let art_part = Part::stream(reqwest::Body::wrap_stream(art_stream))
+                        .file_name(art_name)
+                        .mime_str("image/jpeg")
+                        .unwrap_or_else(|_| Part::bytes(vec![]));
+                    let art_form = Form::new().part("artwork_data", art_part);
+                    let art_url = format!(
+                        "https://api-v2.soundcloud.com/tracks/{}/artwork?client_id={}",
+                        track_id, client_id
+                    );
+                    let mut art_req = http.put(&art_url).multipart(art_form);
+                    if let Some(token) = oauth_token {
+                        art_req = art_req.header("Authorization", format!("OAuth {}", token));
                     }
+                    let _ = art_req.send().await;
                 }
             }
         }
@@ -341,19 +341,19 @@ pub async fn upload_track(
         form = form.text("track[isrc]", isrc);
     }
 
-    if let Some(art_path) = metadata.artwork_path {
-        if Path::new(&art_path).exists() {
-            let art_file = File::open(&art_path).await?;
-            let art_name = Path::new(&art_path)
-                .file_name()
-                .map(|f| f.to_string_lossy().to_string())
-                .unwrap_or_else(|| "artwork.jpg".to_string());
-            let art_stream = FramedRead::new(art_file, BytesCodec::new());
-            let art_part = Part::stream(reqwest::Body::wrap_stream(art_stream))
-                .file_name(art_name)
-                .mime_str("image/jpeg")?;
-            form = form.part("track[artwork_data]", art_part);
-        }
+    if let Some(art_path) = metadata.artwork_path
+        && Path::new(&art_path).exists()
+    {
+        let art_file = File::open(&art_path).await?;
+        let art_name = Path::new(&art_path)
+            .file_name()
+            .map(|f| f.to_string_lossy().to_string())
+            .unwrap_or_else(|| "artwork.jpg".to_string());
+        let art_stream = FramedRead::new(art_file, BytesCodec::new());
+        let art_part = Part::stream(reqwest::Body::wrap_stream(art_stream))
+            .file_name(art_name)
+            .mime_str("image/jpeg")?;
+        form = form.part("track[artwork_data]", art_part);
     }
 
     let url = format!("https://api.soundcloud.com/tracks?client_id={}", client_id);

@@ -82,10 +82,10 @@ impl AuthStore {
         let clean = client_id.trim();
         let _ = self.mutate_fallback(|f| f.client_id = Some(clean.to_string()));
 
-        if let Ok(entry) = Entry::new(&self.service, KEY_CLIENT_ID) {
-            if let Err(e) = entry.set_password(clean) {
-                warn!("Keyring client_id set failed (file fallback saved): {}", e);
-            }
+        if let Ok(entry) = Entry::new(&self.service, KEY_CLIENT_ID)
+            && let Err(e) = entry.set_password(clean)
+        {
+            warn!("Keyring client_id set failed (file fallback saved): {}", e);
         }
         Ok(())
     }

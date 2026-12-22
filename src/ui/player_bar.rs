@@ -352,7 +352,7 @@ impl PlayerBar {
         let presets: [f64; 5] = [0.75, 1.0, 1.25, 1.5, 2.0];
         for sp in presets {
             let chip = gtk::Button::builder()
-                .label(&format!("{:.2}x", sp).replace(".00", "").replace("0x", "x"))
+                .label(format!("{:.2}x", sp).replace(".00", "").replace("0x", "x"))
                 .css_classes(["filter-chip"])
                 .build();
             let s_slider = speed_slider.clone();
@@ -558,14 +558,12 @@ impl PlayerBar {
 
         let bm_pop_closed = bookmark_popover.clone();
         bookmark_popover.connect_closed(move |pop| {
-            if let Some(root) = pop.root().and_then(|r| r.downcast::<gtk::Window>().ok()) {
-                if let Some(focused) = gtk::prelude::GtkWindowExt::focus(&root) {
-                    if focused.is_ancestor(&bm_pop_closed)
-                        || &focused == bm_pop_closed.upcast_ref::<gtk::Widget>()
-                    {
-                        gtk::prelude::GtkWindowExt::set_focus(&root, None::<&gtk::Widget>);
-                    }
-                }
+            if let Some(root) = pop.root().and_then(|r| r.downcast::<gtk::Window>().ok())
+                && let Some(focused) = gtk::prelude::GtkWindowExt::focus(&root)
+                && (focused.is_ancestor(&bm_pop_closed)
+                    || &focused == bm_pop_closed.upcast_ref::<gtk::Widget>())
+            {
+                gtk::prelude::GtkWindowExt::set_focus(&root, None::<&gtk::Widget>);
             }
         });
 
@@ -755,13 +753,12 @@ impl PlayerBar {
         let more_pop_share = more_popover.clone();
         share_btn.connect_clicked(move |_btn| {
             more_pop_share.popdown();
-            if let Some(ref track) = *track_share_clone.borrow() {
-                if let Some(ref url) = track.permalink_url.as_deref() {
-                    if let Some(display) = gdk4::Display::default() {
-                        display.clipboard().set_text(url);
-                        info!("Copied track link to clipboard: {}", url);
-                    }
-                }
+            if let Some(ref track) = *track_share_clone.borrow()
+                && let Some(ref url) = track.permalink_url.as_deref()
+                && let Some(display) = gdk4::Display::default()
+            {
+                display.clipboard().set_text(url);
+                info!("Copied track link to clipboard: {}", url);
             }
         });
 
@@ -808,10 +805,10 @@ impl PlayerBar {
         btn_more_add_playlist.connect_clicked(move |_| {
             more_pop_pl.popdown();
             let track_opt = track_add_pl_c.borrow().clone();
-            if let Some(track) = track_opt {
-                if let Some(ref cb) = *add_pl_cb_c.borrow() {
-                    cb(track);
-                }
+            if let Some(track) = track_opt
+                && let Some(ref cb) = *add_pl_cb_c.borrow()
+            {
+                cb(track);
             }
         });
 
@@ -1179,7 +1176,7 @@ impl PlayerBar {
             meta.append(&a_lbl);
 
             let d_lbl = gtk::Label::builder()
-                .label(&curr.duration_formatted())
+                .label(curr.duration_formatted())
                 .css_classes(["time-label"])
                 .valign(gtk::Align::Center)
                 .build();
@@ -1249,7 +1246,7 @@ impl PlayerBar {
             meta.append(&a_lbl);
 
             let d_lbl = gtk::Label::builder()
-                .label(&trk.duration_formatted())
+                .label(trk.duration_formatted())
                 .css_classes(["time-label"])
                 .valign(gtk::Align::Center)
                 .build();

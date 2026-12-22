@@ -324,10 +324,10 @@ impl TrackDetailView {
                 .borrow()
                 .as_ref()
                 .and_then(|t| t.user.as_ref().map(|u| u.id));
-            if let Some(uid) = uid_opt {
-                if let Some(ref cb) = *user_sel_cb.borrow() {
-                    cb(uid);
-                }
+            if let Some(uid) = uid_opt
+                && let Some(ref cb) = *user_sel_cb.borrow()
+            {
+                cb(uid);
             }
         });
         artist_label.add_controller(artist_click);
@@ -338,10 +338,10 @@ impl TrackDetailView {
         let play_cb = Rc::clone(&on_play_track);
         btn_play.connect_clicked(move |_| {
             let track_opt = track_play.borrow().clone();
-            if let Some(t) = track_opt {
-                if let Some(ref cb) = *play_cb.borrow() {
-                    cb(t);
-                }
+            if let Some(t) = track_opt
+                && let Some(ref cb) = *play_cb.borrow()
+            {
+                cb(t);
             }
         });
 
@@ -375,10 +375,10 @@ impl TrackDetailView {
         let add_pl_cb = Rc::clone(&on_add_to_playlist);
         btn_add_playlist.connect_clicked(move |_| {
             let track_opt = track_add_pl_c.borrow().clone();
-            if let Some(t) = track_opt {
-                if let Some(ref cb) = *add_pl_cb.borrow() {
-                    cb(t);
-                }
+            if let Some(t) = track_opt
+                && let Some(ref cb) = *add_pl_cb.borrow()
+            {
+                cb(t);
             }
         });
 
@@ -398,14 +398,14 @@ impl TrackDetailView {
 
         btn_post_comment.connect_clicked(move |_| {
             let text = input_c.text().trim().to_string();
-            if !text.is_empty() {
-                if let Some(ref t) = *track_post.borrow() {
-                    let pos = *pos_post.borrow();
-                    if let Some(ref cb) = *post_cb.borrow() {
-                        cb(t.id, text, pos);
-                    }
-                    input_c.set_text("");
+            if !text.is_empty()
+                && let Some(ref t) = *track_post.borrow()
+            {
+                let pos = *pos_post.borrow();
+                if let Some(ref cb) = *post_cb.borrow() {
+                    cb(t.id, text, pos);
                 }
+                input_c.set_text("");
             }
         });
 
@@ -551,11 +551,11 @@ impl TrackDetailView {
         // Update markers on waveform
         let mut markers = Vec::new();
         for c in &comments {
-            if let Some(ts) = c.timestamp {
-                if duration_ms > 0 {
-                    let pct = (ts as f64 / duration_ms as f64).clamp(0.0, 1.0);
-                    markers.push((pct, c.body.clone()));
-                }
+            if let Some(ts) = c.timestamp
+                && duration_ms > 0
+            {
+                let pct = (ts as f64 / duration_ms as f64).clamp(0.0, 1.0);
+                markers.push((pct, c.body.clone()));
             }
         }
         self.waveform.set_comments(markers);
@@ -620,7 +620,7 @@ impl TrackDetailView {
             .build();
 
         let ts_lbl = gtk::Label::builder()
-            .label(&format!("at {}", comment.timestamp_formatted()))
+            .label(format!("at {}", comment.timestamp_formatted()))
             .css_classes(["filter-chip"])
             .halign(gtk::Align::Start)
             .build();
@@ -656,11 +656,11 @@ impl TrackDetailView {
         let seek_cb = Rc::clone(&self.on_seek);
         let track_ref = Rc::clone(&self.current_track);
         click_g.connect_released(move |_g, _n, _x, _y| {
-            if let Some(ref track) = *track_ref.borrow() {
-                if let Some(ref cb) = *jump_cb.borrow() {
-                    cb(track.clone(), ts_ms);
-                    return;
-                }
+            if let Some(ref track) = *track_ref.borrow()
+                && let Some(ref cb) = *jump_cb.borrow()
+            {
+                cb(track.clone(), ts_ms);
+                return;
             }
             if duration_ms > 0 {
                 let pct = (ts_ms as f64 / duration_ms as f64).clamp(0.0, 1.0);
@@ -888,10 +888,11 @@ impl TrackDetailView {
                     edit_s.set_visible(false);
                     disp_s.set_visible(true);
                     clear_window_focus(&entry_s);
-                    if !trimmed.is_empty() && trimmed != orig_s {
-                        if let Some(ref cb) = *edit_cb.borrow() {
-                            cb(bm_id, trimmed);
-                        }
+                    if !trimmed.is_empty()
+                        && trimmed != orig_s
+                        && let Some(ref cb) = *edit_cb.borrow()
+                    {
+                        cb(bm_id, trimmed);
                     }
                 }
             };

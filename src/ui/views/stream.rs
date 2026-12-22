@@ -371,7 +371,7 @@ impl StreamView {
             .build();
 
         let duration_lbl = gtk::Label::builder()
-            .label(&track.duration_formatted())
+            .label(track.duration_formatted())
             .css_classes(["time-label"])
             .halign(gtk::Align::End)
             .valign(gtk::Align::Center)

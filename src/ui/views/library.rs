@@ -432,7 +432,7 @@ impl LibraryView {
         info_box.append(&artist_lbl);
 
         let dur_lbl = gtk::Label::builder()
-            .label(&track.duration_formatted())
+            .label(track.duration_formatted())
             .css_classes(["time-label"])
             .valign(gtk::Align::Center)
             .build();
@@ -680,7 +680,7 @@ impl LibraryView {
             .build();
 
         let summary_lbl = gtk::Label::builder()
-            .label(&format!("Offline Stash: {} tracks • {:.1} MB cached locally (instant zero-latency playback)", items.len(), mb))
+            .label(format!("Offline Stash: {} tracks • {:.1} MB cached locally (instant zero-latency playback)", items.len(), mb))
             .css_classes(["brand-label"])
             .halign(gtk::Align::Start)
             .hexpand(true)
@@ -769,13 +769,13 @@ impl LibraryView {
 
         let mb = size_bytes as f64 / (1024.0 * 1024.0);
         let size_lbl = gtk::Label::builder()
-            .label(&format!("{:.1} MB", mb))
+            .label(format!("{:.1} MB", mb))
             .css_classes(["filter-chip"])
             .valign(gtk::Align::Center)
             .build();
 
         let dur_lbl = gtk::Label::builder()
-            .label(&track.duration_formatted())
+            .label(track.duration_formatted())
             .css_classes(["time-label"])
             .valign(gtk::Align::Center)
             .build();

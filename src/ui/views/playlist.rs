@@ -236,10 +236,10 @@ impl PlaylistView {
         let ref_det_pl = Rc::clone(&current_detail_playlist);
         btn_refresh_detail.connect_clicked(move |_| {
             let pl_id_opt = ref_det_pl.borrow().as_ref().map(|p| p.id);
-            if let Some(pl_id) = pl_id_opt {
-                if let Some(ref cb) = *ref_det_cb.borrow() {
-                    cb(pl_id);
-                }
+            if let Some(pl_id) = pl_id_opt
+                && let Some(ref cb) = *ref_det_cb.borrow()
+            {
+                cb(pl_id);
             }
         });
 
@@ -283,16 +283,16 @@ impl PlaylistView {
                 .as_ref()
                 .filter(|pl| !pl.tracks.is_empty())
                 .map(|pl| pl.tracks.clone());
-            if let Some(tracks) = tracks_opt {
-                if let Some(ref cb) = *play_q_cb.borrow() {
-                    let is_shuffle = btn_shuffle_c.is_active();
-                    let start_idx = if is_shuffle && tracks.len() > 1 {
-                        fastrand::usize(..tracks.len())
-                    } else {
-                        0
-                    };
-                    cb(tracks, start_idx);
-                }
+            if let Some(tracks) = tracks_opt
+                && let Some(ref cb) = *play_q_cb.borrow()
+            {
+                let is_shuffle = btn_shuffle_c.is_active();
+                let start_idx = if is_shuffle && tracks.len() > 1 {
+                    fastrand::usize(..tracks.len())
+                } else {
+                    0
+                };
+                cb(tracks, start_idx);
             }
         });
 
@@ -694,7 +694,7 @@ impl PlaylistView {
 
         // 1. Track Index
         let idx_lbl = gtk::Label::builder()
-            .label(&format!("{:02}", index + 1))
+            .label(format!("{:02}", index + 1))
             .css_classes(["time-label"])
             .width_chars(3)
             .valign(gtk::Align::Center)
@@ -790,7 +790,7 @@ impl PlaylistView {
 
         // 5. Duration
         let dur_lbl = gtk::Label::builder()
-            .label(&track.duration_formatted())
+            .label(track.duration_formatted())
             .css_classes(["time-label"])
             .valign(gtk::Align::Center)
             .build();
@@ -1110,7 +1110,7 @@ fn show_confirm_delete_playlist_dialog<F: Fn() + 'static>(
         .build();
 
     let lbl = gtk::Label::builder()
-        .label(&format!(
+        .label(format!(
             "Delete '{}' from your SoundCloud account? This also removes it on web and mobile.",
             title
         ))
@@ -1184,7 +1184,7 @@ where
         .build();
 
     let hdr = gtk::Label::builder()
-        .label(&format!("Add \"{}\"", track.title))
+        .label(format!("Add \"{}\"", track.title))
         .css_classes(["track-card-title"])
         .xalign(0.0)
         .ellipsize(gtk::pango::EllipsizeMode::End)
@@ -1285,7 +1285,7 @@ where
                     ""
                 };
                 let meta = gtk::Label::builder()
-                    .label(&format!("{}{} tracks", vis, count))
+                    .label(format!("{}{} tracks", vis, count))
                     .css_classes(["time-label"])
                     .build();
 

@@ -111,13 +111,13 @@ impl UploadView {
             let a_lbl = a_lbl_clone.clone();
 
             dialog.open(window.as_ref(), gtk::gio::Cancellable::NONE, move |res| {
-                if let Ok(file) = res {
-                    if let Some(path) = file.path() {
-                        let path_str = path.to_string_lossy().to_string();
-                        let file_name = path.file_name().unwrap_or_default().to_string_lossy();
-                        a_lbl.set_label(&format!("Audio: {}", file_name));
-                        *a_path.borrow_mut() = Some(path_str);
-                    }
+                if let Ok(file) = res
+                    && let Some(path) = file.path()
+                {
+                    let path_str = path.to_string_lossy().to_string();
+                    let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+                    a_lbl.set_label(&format!("Audio: {}", file_name));
+                    *a_path.borrow_mut() = Some(path_str);
                 }
             });
         });
@@ -215,14 +215,14 @@ impl UploadView {
             let img = art_img_clone.clone();
 
             dialog.open(window.as_ref(), gtk::gio::Cancellable::NONE, move |res| {
-                if let Ok(file) = res {
-                    if let Some(path) = file.path() {
-                        let path_str = path.to_string_lossy().to_string();
-                        let file_name = path.file_name().unwrap_or_default().to_string_lossy();
-                        btn.set_label(&format!("Artwork: {}", file_name));
-                        img.set_from_file(Some(&path));
-                        *art_p.borrow_mut() = Some(path_str);
-                    }
+                if let Ok(file) = res
+                    && let Some(path) = file.path()
+                {
+                    let path_str = path.to_string_lossy().to_string();
+                    let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+                    btn.set_label(&format!("Artwork: {}", file_name));
+                    img.set_from_file(Some(&path));
+                    *art_p.borrow_mut() = Some(path_str);
                 }
             });
         });
@@ -386,67 +386,67 @@ impl UploadView {
             let audio = a_path_submit.borrow().clone();
             let title = t_entry.text().trim().to_string();
 
-            if let Some(audio_file) = audio {
-                if !title.is_empty() {
-                    let permalink = {
-                        let p = p_entry.text().trim().to_string();
-                        if p.is_empty() { None } else { Some(p) }
-                    };
-                    let genre = {
-                        let g = g_entry.text().trim().to_string();
-                        if g.is_empty() { None } else { Some(g) }
-                    };
-                    let tags = {
-                        let tg = tg_entry.text().trim().to_string();
-                        if tg.is_empty() { None } else { Some(tg) }
-                    };
-                    let desc = {
-                        let buffer = d_view.buffer();
-                        let start = buffer.start_iter();
-                        let end = buffer.end_iter();
-                        let text = buffer.text(&start, &end, false).trim().to_string();
-                        if text.is_empty() { None } else { Some(text) }
-                    };
-                    let release_date = {
-                        let r = rel_entry.text().trim().to_string();
-                        if r.is_empty() { None } else { Some(r) }
-                    };
-                    let label_name = {
-                        let l = lbl_entry.text().trim().to_string();
-                        if l.is_empty() { None } else { Some(l) }
-                    };
-                    let isrc = {
-                        let i = isrc_e.text().trim().to_string();
-                        if i.is_empty() { None } else { Some(i) }
-                    };
-                    let license = match lic_drop.selected() {
-                        1 => Some("cc-by".to_string()),
-                        2 => Some("cc-by-nc".to_string()),
-                        3 => Some("cc-by-nd".to_string()),
-                        4 => Some("cc-by-sa".to_string()),
-                        5 => Some("cc0".to_string()),
-                        _ => Some("all-rights-reserved".to_string()),
-                    };
+            if let Some(audio_file) = audio
+                && !title.is_empty()
+            {
+                let permalink = {
+                    let p = p_entry.text().trim().to_string();
+                    if p.is_empty() { None } else { Some(p) }
+                };
+                let genre = {
+                    let g = g_entry.text().trim().to_string();
+                    if g.is_empty() { None } else { Some(g) }
+                };
+                let tags = {
+                    let tg = tg_entry.text().trim().to_string();
+                    if tg.is_empty() { None } else { Some(tg) }
+                };
+                let desc = {
+                    let buffer = d_view.buffer();
+                    let start = buffer.start_iter();
+                    let end = buffer.end_iter();
+                    let text = buffer.text(&start, &end, false).trim().to_string();
+                    if text.is_empty() { None } else { Some(text) }
+                };
+                let release_date = {
+                    let r = rel_entry.text().trim().to_string();
+                    if r.is_empty() { None } else { Some(r) }
+                };
+                let label_name = {
+                    let l = lbl_entry.text().trim().to_string();
+                    if l.is_empty() { None } else { Some(l) }
+                };
+                let isrc = {
+                    let i = isrc_e.text().trim().to_string();
+                    if i.is_empty() { None } else { Some(i) }
+                };
+                let license = match lic_drop.selected() {
+                    1 => Some("cc-by".to_string()),
+                    2 => Some("cc-by-nc".to_string()),
+                    3 => Some("cc-by-nd".to_string()),
+                    4 => Some("cc-by-sa".to_string()),
+                    5 => Some("cc0".to_string()),
+                    _ => Some("all-rights-reserved".to_string()),
+                };
 
-                    let meta = TrackUploadMetadata {
-                        title,
-                        permalink,
-                        genre,
-                        tags,
-                        description: desc,
-                        is_public: chk_pub.is_active(),
-                        license,
-                        downloadable: chk_dl.is_active(),
-                        release_date,
-                        label_name,
-                        isrc,
-                        audio_path: audio_file,
-                        artwork_path: art_path_submit.borrow().clone(),
-                    };
+                let meta = TrackUploadMetadata {
+                    title,
+                    permalink,
+                    genre,
+                    tags,
+                    description: desc,
+                    is_public: chk_pub.is_active(),
+                    license,
+                    downloadable: chk_dl.is_active(),
+                    release_date,
+                    label_name,
+                    isrc,
+                    audio_path: audio_file,
+                    artwork_path: art_path_submit.borrow().clone(),
+                };
 
-                    if let Some(ref cb) = *upload_cb.borrow() {
-                        cb(meta);
-                    }
+                if let Some(ref cb) = *upload_cb.borrow() {
+                    cb(meta);
                 }
             }
         });

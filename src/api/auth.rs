@@ -197,15 +197,14 @@ impl SoundCloudSession {
 
         // Probe scripts from the end (app chunks usually hold client_id)
         for url in script_urls.into_iter().rev().take(8) {
-            if let Ok(script_resp) = http.get(&url).send().await {
-                if let Ok(script_body) = script_resp.text().await {
-                    if let Some(cid) = extract_client_id(&script_body) {
-                        info!("Discovered valid active SoundCloud Client-ID: {}", cid);
-                        *self.client_id.write().await = cid.clone();
-                        let _ = self.auth_store.save_client_id(&cid);
-                        return Ok(cid);
-                    }
-                }
+            if let Ok(script_resp) = http.get(&url).send().await
+                && let Ok(script_body) = script_resp.text().await
+                && let Some(cid) = extract_client_id(&script_body)
+            {
+                info!("Discovered valid active SoundCloud Client-ID: {}", cid);
+                *self.client_id.write().await = cid.clone();
+                let _ = self.auth_store.save_client_id(&cid);
+                return Ok(cid);
             }
         }
 

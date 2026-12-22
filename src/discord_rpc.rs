@@ -80,11 +80,11 @@ impl DiscordRpc {
                     continue;
                 }
 
-                if client.is_none() {
-                    if let Some(conn) = connect_and_handshake() {
-                        info!("Connected to Discord Rich Presence IPC (App: SoundCloud)");
-                        client = Some(conn);
-                    }
+                if client.is_none()
+                    && let Some(conn) = connect_and_handshake()
+                {
+                    info!("Connected to Discord Rich Presence IPC (App: SoundCloud)");
+                    client = Some(conn);
                 }
 
                 if let Some(ref mut conn) = client {
@@ -192,12 +192,12 @@ fn try_open_socket() -> Option<IpcStream> {
     for base in dirs {
         for i in 0..10 {
             let p = base.join(format!("discord-ipc-{}", i));
-            if p.exists() {
-                if let Ok(stream) = std::os::unix::net::UnixStream::connect(&p) {
-                    let _ = stream.set_read_timeout(Some(Duration::from_millis(3000)));
-                    let _ = stream.set_write_timeout(Some(Duration::from_millis(3000)));
-                    return Some(stream);
-                }
+            if p.exists()
+                && let Ok(stream) = std::os::unix::net::UnixStream::connect(&p)
+            {
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(3000)));
+                let _ = stream.set_write_timeout(Some(Duration::from_millis(3000)));
+                return Some(stream);
             }
         }
     }
@@ -281,30 +281,30 @@ pub fn build_activity_payload(
         );
     }
 
-    if let Some(art) = track.best_artwork_url().or_else(|| track.thumbnail_url()) {
-        if art.starts_with("https://") {
-            activity.insert(
-                "assets".to_string(),
-                serde_json::json!({
-                    "large_image": art,
-                    "large_text": truncate_field(&track.title, 128),
-                }),
-            );
-        }
+    if let Some(art) = track.best_artwork_url().or_else(|| track.thumbnail_url())
+        && art.starts_with("https://")
+    {
+        activity.insert(
+            "assets".to_string(),
+            serde_json::json!({
+                "large_image": art,
+                "large_text": truncate_field(&track.title, 128),
+            }),
+        );
     }
 
-    if let Some(ref url) = track.permalink_url {
-        if url.starts_with("https://") {
-            activity.insert(
-                "buttons".to_string(),
-                serde_json::json!([
-                    {
-                        "label": "Listen on SoundCloud",
-                        "url": url,
-                    }
-                ]),
-            );
-        }
+    if let Some(ref url) = track.permalink_url
+        && url.starts_with("https://")
+    {
+        activity.insert(
+            "buttons".to_string(),
+            serde_json::json!([
+                {
+                    "label": "Listen on SoundCloud",
+                    "url": url,
+                }
+            ]),
+        );
     }
 
     serde_json::json!({

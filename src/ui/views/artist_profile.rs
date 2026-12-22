@@ -246,10 +246,10 @@ impl ArtistProfileView {
         let play_all_cb = Rc::clone(&on_play_all);
         btn_play_all.connect_clicked(move |_| {
             let trs = tracks_holder.borrow().clone();
-            if !trs.is_empty() {
-                if let Some(ref cb) = *play_all_cb.borrow() {
-                    cb(trs);
-                }
+            if !trs.is_empty()
+                && let Some(ref cb) = *play_all_cb.borrow()
+            {
+                cb(trs);
             }
         });
 
@@ -476,7 +476,7 @@ impl ArtistProfileView {
             .build();
 
         let dur_lbl = gtk::Label::builder()
-            .label(&track.duration_formatted())
+            .label(track.duration_formatted())
             .css_classes(["time-label"])
             .halign(gtk::Align::End)
             .build();

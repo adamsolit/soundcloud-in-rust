@@ -243,11 +243,10 @@ impl Database {
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         let mut playlists = Vec::new();
         for row in rows {
-            if let Ok(json_str) = row {
-                if let Ok(pl) = serde_json::from_str::<crate::models::playlist::Playlist>(&json_str)
-                {
-                    playlists.push(pl);
-                }
+            if let Ok(json_str) = row
+                && let Ok(pl) = serde_json::from_str::<crate::models::playlist::Playlist>(&json_str)
+            {
+                playlists.push(pl);
             }
         }
         Ok(playlists)
@@ -276,12 +275,12 @@ impl Database {
     pub fn get_liked_track_ids(&self) -> std::collections::HashSet<u64> {
         let conn = self.conn.lock().unwrap();
         let mut ids = std::collections::HashSet::new();
-        if let Ok(mut stmt) = conn.prepare("SELECT id FROM cached_tracks WHERE is_liked = 1") {
-            if let Ok(rows) = stmt.query_map([], |row| row.get::<_, i64>(0)) {
-                for id in rows.flatten() {
-                    if id >= 0 {
-                        ids.insert(id as u64);
-                    }
+        if let Ok(mut stmt) = conn.prepare("SELECT id FROM cached_tracks WHERE is_liked = 1")
+            && let Ok(rows) = stmt.query_map([], |row| row.get::<_, i64>(0))
+        {
+            for id in rows.flatten() {
+                if id >= 0 {
+                    ids.insert(id as u64);
                 }
             }
         }
@@ -401,10 +400,10 @@ impl Database {
     }
 
     pub fn get_user_profile(&self) -> Result<Option<crate::models::user::UserProfile>> {
-        if let Some(json) = self.get_setting("current_user_profile")? {
-            if let Ok(profile) = serde_json::from_str(&json) {
-                return Ok(Some(profile));
-            }
+        if let Some(json) = self.get_setting("current_user_profile")?
+            && let Ok(profile) = serde_json::from_str(&json)
+        {
+            return Ok(Some(profile));
         }
         Ok(None)
     }
@@ -419,10 +418,10 @@ impl Database {
     }
 
     pub fn get_playback_state(&self) -> Result<Option<SavedPlaybackState>> {
-        if let Some(json) = self.get_setting("last_playback_state")? {
-            if let Ok(state) = serde_json::from_str(&json) {
-                return Ok(Some(state));
-            }
+        if let Some(json) = self.get_setting("last_playback_state")?
+            && let Ok(state) = serde_json::from_str(&json)
+        {
+            return Ok(Some(state));
         }
         Ok(None)
     }
@@ -448,23 +447,21 @@ impl Database {
             std::collections::HashMap::new();
 
         for row in rows {
-            if let Ok(json_str) = row {
-                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&json_str) {
-                    if let Some(g) = val.get("genre").and_then(|v| v.as_str()) {
-                        let trimmed = g.trim();
-                        if !trimmed.is_empty()
-                            && trimmed.len() > 2
-                            && trimmed.to_lowercase() != "none"
-                        {
-                            *genre_counts.entry(trimmed.to_string()).or_insert(0) += 3;
-                        }
+            if let Ok(json_str) = row
+                && let Ok(val) = serde_json::from_str::<serde_json::Value>(&json_str)
+            {
+                if let Some(g) = val.get("genre").and_then(|v| v.as_str()) {
+                    let trimmed = g.trim();
+                    if !trimmed.is_empty() && trimmed.len() > 2 && trimmed.to_lowercase() != "none"
+                    {
+                        *genre_counts.entry(trimmed.to_string()).or_insert(0) += 3;
                     }
-                    if let Some(tags) = val.get("tag_list").and_then(|v| v.as_str()) {
-                        for tag in tags.split_whitespace() {
-                            let clean = tag.trim_matches('"').trim_matches('\'').trim();
-                            if clean.len() >= 3 && !clean.chars().all(|c| c.is_numeric()) {
-                                *genre_counts.entry(clean.to_string()).or_insert(0) += 1;
-                            }
+                }
+                if let Some(tags) = val.get("tag_list").and_then(|v| v.as_str()) {
+                    for tag in tags.split_whitespace() {
+                        let clean = tag.trim_matches('"').trim_matches('\'').trim();
+                        if clean.len() >= 3 && !clean.chars().all(|c| c.is_numeric()) {
+                            *genre_counts.entry(clean.to_string()).or_insert(0) += 1;
                         }
                     }
                 }

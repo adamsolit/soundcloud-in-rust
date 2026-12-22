@@ -234,31 +234,29 @@ impl Application {
 
             match key {
                 gdk4::Key::space => {
-                    if let Some(focus) = gtk4::prelude::GtkWindowExt::focus(win_ref) {
-                        if focus.is::<gtk4::Button>() {
-                            return glib::Propagation::Proceed;
-                        }
+                    if let Some(focus) = gtk4::prelude::GtkWindowExt::focus(win_ref)
+                        && focus.is::<gtk4::Button>()
+                    {
+                        return glib::Propagation::Proceed;
                     }
                     let st = audio_key.get_state();
                     let needs_stream = !audio_key.is_loaded()
                         || st == crate::audio::PlaybackState::Stopped
                         || state_key.pending_resume_pos.borrow().is_some();
 
-                    if needs_stream {
-                        if let Some(ref track) = *state_key.current_track.borrow() {
-                            let s = Rc::clone(&state_key);
-                            let w = Rc::clone(&win_key);
-                            let t = track.clone();
-                            let resume_pos = state_key
-                                .pending_resume_pos
-                                .borrow_mut()
-                                .take()
-                                .unwrap_or(0);
-                            glib::spawn_future_local(async move {
-                                let _ = play_track_internal_with_seek(&s, &w, t, resume_pos).await;
-                            });
-                            return glib::Propagation::Stop;
-                        }
+                    if needs_stream && let Some(ref track) = *state_key.current_track.borrow() {
+                        let s = Rc::clone(&state_key);
+                        let w = Rc::clone(&win_key);
+                        let t = track.clone();
+                        let resume_pos = state_key
+                            .pending_resume_pos
+                            .borrow_mut()
+                            .take()
+                            .unwrap_or(0);
+                        glib::spawn_future_local(async move {
+                            let _ = play_track_internal_with_seek(&s, &w, t, resume_pos).await;
+                        });
+                        return glib::Propagation::Stop;
                     }
 
                     audio_key.toggle_play_pause();
@@ -268,10 +266,8 @@ impl Application {
 
                     let pos = audio_key.get_position_ms();
                     let cur_track = state_key.current_track.borrow().clone();
-                    if !playing {
-                        if let Some(ref track) = cur_track {
-                            let _ = state_key.db.save_playback_state(track, pos);
-                        }
+                    if !playing && let Some(ref track) = cur_track {
+                        let _ = state_key.db.save_playback_state(track, pos);
                     }
                     state_key.discord.update(cur_track, playing, pos);
 
@@ -426,22 +422,20 @@ impl Application {
                             || st == crate::audio::PlaybackState::Stopped
                             || state_clone.pending_resume_pos.borrow().is_some();
 
-                        if needs_stream {
-                            if let Some(ref track) = *state_clone.current_track.borrow() {
-                                let s = Rc::clone(&state_clone);
-                                let w = Rc::clone(&app_win);
-                                let t = track.clone();
-                                let resume_pos = state_clone
-                                    .pending_resume_pos
-                                    .borrow_mut()
-                                    .take()
-                                    .unwrap_or(0);
-                                glib::spawn_future_local(async move {
-                                    let _ =
-                                        play_track_internal_with_seek(&s, &w, t, resume_pos).await;
-                                });
-                                continue;
-                            }
+                        if needs_stream && let Some(ref track) = *state_clone.current_track.borrow()
+                        {
+                            let s = Rc::clone(&state_clone);
+                            let w = Rc::clone(&app_win);
+                            let t = track.clone();
+                            let resume_pos = state_clone
+                                .pending_resume_pos
+                                .borrow_mut()
+                                .take()
+                                .unwrap_or(0);
+                            glib::spawn_future_local(async move {
+                                let _ = play_track_internal_with_seek(&s, &w, t, resume_pos).await;
+                            });
+                            continue;
                         }
 
                         if st != crate::audio::PlaybackState::Playing {
@@ -469,22 +463,20 @@ impl Application {
                             || st == crate::audio::PlaybackState::Stopped
                             || state_clone.pending_resume_pos.borrow().is_some();
 
-                        if needs_stream {
-                            if let Some(ref track) = *state_clone.current_track.borrow() {
-                                let s = Rc::clone(&state_clone);
-                                let w = Rc::clone(&app_win);
-                                let t = track.clone();
-                                let resume_pos = state_clone
-                                    .pending_resume_pos
-                                    .borrow_mut()
-                                    .take()
-                                    .unwrap_or(0);
-                                glib::spawn_future_local(async move {
-                                    let _ =
-                                        play_track_internal_with_seek(&s, &w, t, resume_pos).await;
-                                });
-                                continue;
-                            }
+                        if needs_stream && let Some(ref track) = *state_clone.current_track.borrow()
+                        {
+                            let s = Rc::clone(&state_clone);
+                            let w = Rc::clone(&app_win);
+                            let t = track.clone();
+                            let resume_pos = state_clone
+                                .pending_resume_pos
+                                .borrow_mut()
+                                .take()
+                                .unwrap_or(0);
+                            glib::spawn_future_local(async move {
+                                let _ = play_track_internal_with_seek(&s, &w, t, resume_pos).await;
+                            });
+                            continue;
                         }
 
                         audio_clone.toggle_play_pause();
@@ -494,10 +486,8 @@ impl Application {
                         app_win.mini_player().update_playback_state(playing);
                         let pos = audio_clone.get_position_ms();
                         let cur_track = state_clone.current_track.borrow().clone();
-                        if !playing {
-                            if let Some(ref track) = cur_track {
-                                let _ = state_clone.db.save_playback_state(track, pos);
-                            }
+                        if !playing && let Some(ref track) = cur_track {
+                            let _ = state_clone.db.save_playback_state(track, pos);
                         }
                         state_clone.discord.update(cur_track, playing, pos);
                         let mpris_holder = Rc::clone(&state_clone.mpris);
@@ -735,10 +725,11 @@ impl Application {
                 // Auto-save playback state every ~5 seconds (60 ticks * 80ms = 4.8s)
                 let mut tick = sync_tick.borrow_mut();
                 *tick += 1;
-                if *tick % 60 == 0 && pos > 0 {
-                    if let Some(ref track) = *state_sync.current_track.borrow() {
-                        let _ = state_sync.db.save_playback_state(track, pos);
-                    }
+                if (*tick).is_multiple_of(60)
+                    && pos > 0
+                    && let Some(ref track) = *state_sync.current_track.borrow()
+                {
+                    let _ = state_sync.db.save_playback_state(track, pos);
                 }
             }
 
@@ -871,17 +862,15 @@ impl Application {
                 || st == crate::audio::PlaybackState::Stopped
                 || state_pp.pending_resume_pos.borrow().is_some();
 
-            if needs_stream {
-                if let Some(ref track) = *state_pp.current_track.borrow() {
-                    let s = Rc::clone(&state_pp);
-                    let w = Rc::clone(&win_pp);
-                    let t = track.clone();
-                    let resume_pos = state_pp.pending_resume_pos.borrow_mut().take().unwrap_or(0);
-                    glib::spawn_future_local(async move {
-                        let _ = play_track_internal_with_seek(&s, &w, t, resume_pos).await;
-                    });
-                    return;
-                }
+            if needs_stream && let Some(ref track) = *state_pp.current_track.borrow() {
+                let s = Rc::clone(&state_pp);
+                let w = Rc::clone(&win_pp);
+                let t = track.clone();
+                let resume_pos = state_pp.pending_resume_pos.borrow_mut().take().unwrap_or(0);
+                glib::spawn_future_local(async move {
+                    let _ = play_track_internal_with_seek(&s, &w, t, resume_pos).await;
+                });
+                return;
             }
 
             audio_pp.toggle_play_pause();
@@ -891,10 +880,8 @@ impl Application {
 
             let pos = audio_pp.get_position_ms();
             let cur_track = state_pp.current_track.borrow().clone();
-            if !playing {
-                if let Some(ref track) = cur_track {
-                    let _ = state_pp.db.save_playback_state(track, pos);
-                }
+            if !playing && let Some(ref track) = cur_track {
+                let _ = state_pp.db.save_playback_state(track, pos);
             }
             state_pp.discord.update(cur_track, playing, pos);
 
@@ -917,24 +904,24 @@ impl Application {
         let state_seek = Rc::clone(&state_c);
         let win_seek = Rc::clone(&win_c);
         player_bar.connect_seek(move |pct| {
-            if !audio_seek.is_loaded() || state_seek.pending_resume_pos.borrow().is_some() {
-                if let Some(ref track) = *state_seek.current_track.borrow() {
-                    let target_ms = (pct * track.duration as f64) as u64;
-                    win_seek
-                        .player_bar()
-                        .update_position(target_ms, track.duration);
-                    win_seek
-                        .mini_player()
-                        .update_position(target_ms, track.duration);
-                    let s = Rc::clone(&state_seek);
-                    let w = Rc::clone(&win_seek);
-                    let t = track.clone();
-                    state_seek.pending_resume_pos.borrow_mut().take();
-                    glib::spawn_future_local(async move {
-                        let _ = play_track_internal_with_seek(&s, &w, t, target_ms).await;
-                    });
-                    return;
-                }
+            if (!audio_seek.is_loaded() || state_seek.pending_resume_pos.borrow().is_some())
+                && let Some(ref track) = *state_seek.current_track.borrow()
+            {
+                let target_ms = (pct * track.duration as f64) as u64;
+                win_seek
+                    .player_bar()
+                    .update_position(target_ms, track.duration);
+                win_seek
+                    .mini_player()
+                    .update_position(target_ms, track.duration);
+                let s = Rc::clone(&state_seek);
+                let w = Rc::clone(&win_seek);
+                let t = track.clone();
+                state_seek.pending_resume_pos.borrow_mut().take();
+                glib::spawn_future_local(async move {
+                    let _ = play_track_internal_with_seek(&s, &w, t, target_ms).await;
+                });
+                return;
             }
 
             let dur = audio_seek.get_duration_ms();
@@ -1208,21 +1195,19 @@ impl Application {
                 || st == crate::audio::PlaybackState::Stopped
                 || state_mini_pp.pending_resume_pos.borrow().is_some();
 
-            if needs_stream {
-                if let Some(ref track) = *state_mini_pp.current_track.borrow() {
-                    let s = Rc::clone(&state_mini_pp);
-                    let w = Rc::clone(&win_mini_pp);
-                    let t = track.clone();
-                    let resume_pos = state_mini_pp
-                        .pending_resume_pos
-                        .borrow_mut()
-                        .take()
-                        .unwrap_or(0);
-                    glib::spawn_future_local(async move {
-                        let _ = play_track_internal_with_seek(&s, &w, t, resume_pos).await;
-                    });
-                    return;
-                }
+            if needs_stream && let Some(ref track) = *state_mini_pp.current_track.borrow() {
+                let s = Rc::clone(&state_mini_pp);
+                let w = Rc::clone(&win_mini_pp);
+                let t = track.clone();
+                let resume_pos = state_mini_pp
+                    .pending_resume_pos
+                    .borrow_mut()
+                    .take()
+                    .unwrap_or(0);
+                glib::spawn_future_local(async move {
+                    let _ = play_track_internal_with_seek(&s, &w, t, resume_pos).await;
+                });
+                return;
             }
 
             audio_mini_pp.toggle_play_pause();
@@ -1232,10 +1217,8 @@ impl Application {
 
             let pos = audio_mini_pp.get_position_ms();
             let cur_track = state_mini_pp.current_track.borrow().clone();
-            if !playing {
-                if let Some(ref track) = cur_track {
-                    let _ = state_mini_pp.db.save_playback_state(track, pos);
-                }
+            if !playing && let Some(ref track) = cur_track {
+                let _ = state_mini_pp.db.save_playback_state(track, pos);
             }
             state_mini_pp.discord.update(cur_track, playing, pos);
 
@@ -1292,25 +1275,25 @@ impl Application {
         let state_mini_seek = Rc::clone(&state_c);
         let win_mini_seek = Rc::clone(&win_c);
         mini.connect_seek(move |pct| {
-            if !audio_mini_seek.is_loaded() || state_mini_seek.pending_resume_pos.borrow().is_some()
+            if (!audio_mini_seek.is_loaded()
+                || state_mini_seek.pending_resume_pos.borrow().is_some())
+                && let Some(ref track) = *state_mini_seek.current_track.borrow()
             {
-                if let Some(ref track) = *state_mini_seek.current_track.borrow() {
-                    let target_ms = (pct * track.duration as f64) as u64;
-                    win_mini_seek
-                        .player_bar()
-                        .update_position(target_ms, track.duration);
-                    win_mini_seek
-                        .mini_player()
-                        .update_position(target_ms, track.duration);
-                    let s = Rc::clone(&state_mini_seek);
-                    let w = Rc::clone(&win_mini_seek);
-                    let t = track.clone();
-                    state_mini_seek.pending_resume_pos.borrow_mut().take();
-                    glib::spawn_future_local(async move {
-                        let _ = play_track_internal_with_seek(&s, &w, t, target_ms).await;
-                    });
-                    return;
-                }
+                let target_ms = (pct * track.duration as f64) as u64;
+                win_mini_seek
+                    .player_bar()
+                    .update_position(target_ms, track.duration);
+                win_mini_seek
+                    .mini_player()
+                    .update_position(target_ms, track.duration);
+                let s = Rc::clone(&state_mini_seek);
+                let w = Rc::clone(&win_mini_seek);
+                let t = track.clone();
+                state_mini_seek.pending_resume_pos.borrow_mut().take();
+                glib::spawn_future_local(async move {
+                    let _ = play_track_internal_with_seek(&s, &w, t, target_ms).await;
+                });
+                return;
             }
 
             let dur = audio_mini_seek.get_duration_ms();
@@ -1510,10 +1493,10 @@ impl Application {
                         Ok(mut results) => {
                             let liked_ids = s.db.get_liked_track_ids();
                             for item in &mut results.collection {
-                                if let crate::models::search::SearchResultItem::Track(t) = item {
-                                    if liked_ids.contains(&t.id) {
-                                        t.user_favorite = Some(true);
-                                    }
+                                if let crate::models::search::SearchResultItem::Track(t) = item
+                                    && liked_ids.contains(&t.id)
+                                {
+                                    t.user_favorite = Some(true);
                                 }
                             }
                             if w.search_view.current_query() == query
@@ -1835,11 +1818,11 @@ impl Application {
                 if let Ok(stashed) = s_lib_rem_st.db.get_stashed_tracks() {
                     w_lib_rem_st.library_view.set_stashed_tracks(stashed);
                 }
-                if let Some(ref cur) = *s_lib_rem_st.current_track.borrow() {
-                    if cur.id == track_id {
-                        w_lib_rem_st.player_bar().set_stashed(false);
-                        w_lib_rem_st.track_detail_view.set_stashed(false);
-                    }
+                if let Some(ref cur) = *s_lib_rem_st.current_track.borrow()
+                    && cur.id == track_id
+                {
+                    w_lib_rem_st.player_bar().set_stashed(false);
+                    w_lib_rem_st.track_detail_view.set_stashed(false);
                 }
             });
 
@@ -2496,17 +2479,15 @@ impl Application {
             .connect_discord_rpc(move |enabled| {
                 let _ = state_rpc.db.set_bool_setting("discord_rpc", enabled);
                 state_rpc.discord.set_enabled(enabled);
-                if enabled {
-                    if let Some(track) = state_rpc.current_track.borrow().clone() {
-                        let is_playing =
-                            state_rpc.audio.get_state() == crate::audio::PlaybackState::Playing;
-                        let pos = if state_rpc.audio.is_loaded() {
-                            state_rpc.audio.get_position_ms()
-                        } else {
-                            state_rpc.pending_resume_pos.borrow().unwrap_or(0)
-                        };
-                        state_rpc.discord.update(Some(track), is_playing, pos);
-                    }
+                if enabled && let Some(track) = state_rpc.current_track.borrow().clone() {
+                    let is_playing =
+                        state_rpc.audio.get_state() == crate::audio::PlaybackState::Playing;
+                    let pos = if state_rpc.audio.is_loaded() {
+                        state_rpc.audio.get_position_ms()
+                    } else {
+                        state_rpc.pending_resume_pos.borrow().unwrap_or(0)
+                    };
+                    state_rpc.discord.update(Some(track), is_playing, pos);
                 }
             });
 
@@ -2620,12 +2601,10 @@ impl Application {
                         .client
                         .send_conversation_message(other_user_id, &text)
                         .await
-                    {
-                        if let Ok(msgs) =
+                        && let Ok(msgs) =
                             s.client.get_conversation_messages(other_user_id, 40).await
-                        {
-                            w.messages_view.set_messages(msgs);
-                        }
+                    {
+                        w.messages_view.set_messages(msgs);
                     }
                     w.messages_view.set_loading(false);
                 });
@@ -2643,10 +2622,10 @@ impl Application {
                     w.settings_view
                         .set_status("Updating profile info on SoundCloud...", false);
 
-                    if let Some(ref av_p) = avatar_path {
-                        if let Err(e) = s.client.upload_avatar(av_p).await {
-                            warn!("Could not upload avatar: {}", e);
-                        }
+                    if let Some(ref av_p) = avatar_path
+                        && let Err(e) = s.client.upload_avatar(av_p).await
+                    {
+                        warn!("Could not upload avatar: {}", e);
                     }
 
                     match s
@@ -2686,7 +2665,7 @@ impl Application {
             .ok()
             .flatten()
             .and_then(|s| s.parse::<i32>().ok())
-            .filter(|&w| w >= 640 && w <= 7680);
+            .filter(|&w| (640..=7680).contains(&w));
         let saved_h = self
             .state
             .db
@@ -2694,7 +2673,7 @@ impl Application {
             .ok()
             .flatten()
             .and_then(|s| s.parse::<i32>().ok())
-            .filter(|&h| h >= 480 && h <= 4320);
+            .filter(|&h| (480..=4320).contains(&h));
         if let (Some(w), Some(h)) = (saved_w, saved_h) {
             self.window.window().set_default_size(w, h);
             self.window.normal_size.set((w, h));
@@ -2704,10 +2683,10 @@ impl Application {
         }
 
         // Restore sidebar collapse state if previously saved
-        if let Ok(Some(col_str)) = self.state.db.get_setting("sidebar_collapsed") {
-            if col_str == "true" || col_str == "1" {
-                self.window.sidebar().set_collapsed(true);
-            }
+        if let Ok(Some(col_str)) = self.state.db.get_setting("sidebar_collapsed")
+            && (col_str == "true" || col_str == "1")
+        {
+            self.window.sidebar().set_collapsed(true);
         }
 
         // Restore saved volume, shuffle, and repeat preferences
@@ -2896,10 +2875,10 @@ impl Application {
         if let Ok(liked) = s_lib.db.get_liked_tracks() {
             w_lib.library_view.set_tracks(liked);
         }
-        if let Ok(cached_pls) = s_lib.db.get_cached_playlists() {
-            if !cached_pls.is_empty() {
-                w_lib.library_view.set_playlists(cached_pls);
-            }
+        if let Ok(cached_pls) = s_lib.db.get_cached_playlists()
+            && !cached_pls.is_empty()
+        {
+            w_lib.library_view.set_playlists(cached_pls);
         }
 
         // Periodic background two-way sync every 3 minutes so changes on mobile/web appear automatically
@@ -3243,14 +3222,13 @@ async fn refresh_playlists_live(state: &Rc<AppState>, window: &Rc<MainWindow>) {
             }
             window.library_view.set_playlists(playlists);
             info!("Synced {} playlists from SoundCloud", count);
-            if window.library_view.playlist_view.is_detail_visible() {
-                if let Some(pl_id) = window
+            if window.library_view.playlist_view.is_detail_visible()
+                && let Some(pl_id) = window
                     .library_view
                     .playlist_view
                     .current_detail_playlist_id()
-                {
-                    open_playlist_detail_live(state, window, pl_id).await;
-                }
+            {
+                open_playlist_detail_live(state, window, pl_id).await;
             }
         }
         Err(e) => {
@@ -3523,16 +3501,15 @@ async fn play_track_internal_with_seek(
     );
 
     // If track is a stub or missing transcodings, fetch full track first
-    if track
+    if (track
         .media
         .as_ref()
         .map(|m| m.transcodings.is_empty())
         .unwrap_or(true)
-        || track.title == "SoundCloud Track"
+        || track.title == "SoundCloud Track")
+        && let Ok(full) = state.client.get_track(track.id).await
     {
-        if let Ok(full) = state.client.get_track(track.id).await {
-            track = full;
-        }
+        track = full;
     }
 
     if state
@@ -3792,16 +3769,15 @@ fn show_track_detail_internal(state: &Rc<AppState>, window: &Rc<MainWindow>, mut
     let s_c = Rc::clone(state);
     let win_c = Rc::clone(window);
     glib::spawn_future_local(async move {
-        if track
+        if (track
             .media
             .as_ref()
             .map(|m| m.transcodings.is_empty())
             .unwrap_or(true)
-            || track.title == "SoundCloud Track"
+            || track.title == "SoundCloud Track")
+            && let Ok(full) = s_c.client.get_track(track.id).await
         {
-            if let Ok(full) = s_c.client.get_track(track.id).await {
-                track = full;
-            }
+            track = full;
         }
         let track_id = track.id;
         let dur = track.duration;
@@ -3913,10 +3889,10 @@ fn handle_track_like_internal(
         let w_lib = Rc::clone(window);
         let db_lib = db.clone();
         glib::idle_add_local_once(move || {
-            if w_lib.library_view.current_tab() == crate::ui::views::LibraryTab::Likes {
-                if let Ok(tracks) = db_lib.get_liked_tracks() {
-                    w_lib.library_view.set_tracks(tracks);
-                }
+            if w_lib.library_view.current_tab() == crate::ui::views::LibraryTab::Likes
+                && let Ok(tracks) = db_lib.get_liked_tracks()
+            {
+                w_lib.library_view.set_tracks(tracks);
             }
         });
     }
@@ -3998,10 +3974,10 @@ fn active_bookmark_target(state: &AppState, window: &MainWindow) -> Option<(Trac
     if let Some(ref current) = *state.current_track.borrow() {
         return Some((current.clone(), effective_position_ms(state)));
     }
-    if window.track_detail_view.widget().is_visible() {
-        if let Some(detail_track) = window.track_detail_view.current_track() {
-            return Some((detail_track, window.track_detail_view.current_position_ms()));
-        }
+    if window.track_detail_view.widget().is_visible()
+        && let Some(detail_track) = window.track_detail_view.current_track()
+    {
+        return Some((detail_track, window.track_detail_view.current_position_ms()));
     }
     None
 }
@@ -4047,12 +4023,12 @@ fn handle_toggle_stash_internal(state: &Rc<AppState>, window: &Rc<MainWindow>, t
                     );
 
                     let mut mpv_path = std::path::PathBuf::from("mpv");
-                    if let Ok(exe) = std::env::current_exe() {
-                        if let Some(dir) = exe.parent() {
-                            let local = dir.join(if cfg!(windows) { "mpv.exe" } else { "mpv" });
-                            if local.exists() {
-                                mpv_path = local;
-                            }
+                    if let Ok(exe) = std::env::current_exe()
+                        && let Some(dir) = exe.parent()
+                    {
+                        let local = dir.join(if cfg!(windows) { "mpv.exe" } else { "mpv" });
+                        if local.exists() {
+                            mpv_path = local;
                         }
                     }
 
@@ -4108,41 +4084,37 @@ fn handle_toggle_stash_internal(state: &Rc<AppState>, window: &Rc<MainWindow>, t
                                 "mpv stream dump failed for track {}, falling back to direct stream fetch",
                                 track.id
                             );
-                            if !stream_url.contains(".m3u8") {
-                                if let Ok(resp) = reqwest::get(&stream_url).await {
-                                    if let Ok(bytes) = resp.bytes().await {
-                                        if std::fs::write(&dest_file, &bytes).is_ok() {
-                                            let file_size = bytes.len() as u64;
-                                            let _ = s.db.save_stashed_track(
-                                                &track,
-                                                dest_file.to_str().unwrap_or(""),
-                                                file_size,
-                                            );
-                                            let is_current = s
-                                                .current_track
-                                                .borrow()
-                                                .as_ref()
-                                                .map(|t| t.id == track.id)
-                                                .unwrap_or(false);
-                                            if is_current {
-                                                w.player_bar().set_stashed(true);
-                                            }
-                                            if w.track_detail_view.current_track_id()
-                                                == Some(track.id)
-                                            {
-                                                w.track_detail_view.set_stashed(true);
-                                            }
-                                            if let Ok(stashed) = s.db.get_stashed_tracks() {
-                                                w.library_view.set_stashed_tracks(stashed);
-                                            }
-                                            info!(
-                                                "Direct stash succeeded for track {} ({:.1} MB)",
-                                                track.id,
-                                                file_size as f64 / 1_048_576.0
-                                            );
-                                        }
-                                    }
+                            if !stream_url.contains(".m3u8")
+                                && let Ok(resp) = reqwest::get(&stream_url).await
+                                && let Ok(bytes) = resp.bytes().await
+                                && std::fs::write(&dest_file, &bytes).is_ok()
+                            {
+                                let file_size = bytes.len() as u64;
+                                let _ = s.db.save_stashed_track(
+                                    &track,
+                                    dest_file.to_str().unwrap_or(""),
+                                    file_size,
+                                );
+                                let is_current = s
+                                    .current_track
+                                    .borrow()
+                                    .as_ref()
+                                    .map(|t| t.id == track.id)
+                                    .unwrap_or(false);
+                                if is_current {
+                                    w.player_bar().set_stashed(true);
                                 }
+                                if w.track_detail_view.current_track_id() == Some(track.id) {
+                                    w.track_detail_view.set_stashed(true);
+                                }
+                                if let Ok(stashed) = s.db.get_stashed_tracks() {
+                                    w.library_view.set_stashed_tracks(stashed);
+                                }
+                                info!(
+                                    "Direct stash succeeded for track {} ({:.1} MB)",
+                                    track.id,
+                                    file_size as f64 / 1_048_576.0
+                                );
                             }
                         }
                     }

@@ -206,12 +206,12 @@ impl MessagesView {
         let do_send = move || {
             let other_id = *other_u_send.borrow();
             let text = m_entry.text().trim().to_string();
-            if let Some(target_id) = other_id {
-                if !text.is_empty() {
-                    m_entry.set_text("");
-                    if let Some(ref cb) = *send_cb.borrow() {
-                        cb(target_id, text);
-                    }
+            if let Some(target_id) = other_id
+                && !text.is_empty()
+            {
+                m_entry.set_text("");
+                if let Some(ref cb) = *send_cb.borrow() {
+                    cb(target_id, text);
                 }
             }
         };
@@ -303,7 +303,7 @@ impl MessagesView {
                 .build();
 
             let name_lbl = gtk::Label::builder()
-                .label(&conv.display_title(my_id))
+                .label(conv.display_title(my_id))
                 .css_classes(["track-card-title"])
                 .halign(gtk::Align::Start)
                 .ellipsize(gtk::pango::EllipsizeMode::End)

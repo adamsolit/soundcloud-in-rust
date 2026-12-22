@@ -43,11 +43,12 @@ pub async fn resolve_stream_url(
         let base_url = &transcoding.url;
         let separator = if base_url.contains('?') { '&' } else { '?' };
         let mut request_url = format!("{}{}client_id={}", base_url, separator, client_id);
-        if let Some(ref ta) = track.track_authorization {
-            if !ta.is_empty() && !request_url.contains("track_authorization=") {
-                request_url.push_str("&track_authorization=");
-                request_url.push_str(&urlencoding::encode(ta));
-            }
+        if let Some(ref ta) = track.track_authorization
+            && !ta.is_empty()
+            && !request_url.contains("track_authorization=")
+        {
+            request_url.push_str("&track_authorization=");
+            request_url.push_str(&urlencoding::encode(ta));
         }
 
         debug!(
@@ -76,14 +77,14 @@ pub async fn resolve_stream_url(
 
         match resp_res {
             Ok(resp) if resp.status().is_success() => {
-                if let Ok(payload) = resp.json::<StreamResolutionResponse>().await {
-                    if !payload.url.is_empty() {
-                        info!(
-                            "Successfully resolved playable stream URL for track {} (protocol: {}, mime: {})",
-                            track.id, transcoding.format.protocol, transcoding.format.mime_type
-                        );
-                        return Ok(payload.url);
-                    }
+                if let Ok(payload) = resp.json::<StreamResolutionResponse>().await
+                    && !payload.url.is_empty()
+                {
+                    info!(
+                        "Successfully resolved playable stream URL for track {} (protocol: {}, mime: {})",
+                        track.id, transcoding.format.protocol, transcoding.format.mime_type
+                    );
+                    return Ok(payload.url);
                 }
             }
             Ok(resp) => {

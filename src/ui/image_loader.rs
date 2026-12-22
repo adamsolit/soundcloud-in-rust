@@ -108,19 +108,18 @@ pub fn load_into_avatar(avatar: &adw::Avatar, url: Option<&str>) {
     let url_to_fetch = url_key.clone();
 
     glib::spawn_future_local(async move {
-        if let Ok(resp) = HTTP_CLIENT.get(&url_to_fetch).send().await {
-            if resp.status().is_success() {
-                if let Ok(bytes) = resp.bytes().await {
-                    let _ = tokio::fs::write(&file_path, &bytes).await;
-                    let glib_bytes = glib::Bytes::from_owned(bytes);
-                    if let Ok(texture) = gdk::Texture::from_bytes(&glib_bytes) {
-                        MEM_CACHE.with(|cache| {
-                            cache.borrow_mut().insert(url_to_fetch, texture.clone());
-                        });
-                        if let Some(av) = avatar_weak.upgrade() {
-                            av.set_custom_image(Some(&texture));
-                        }
-                    }
+        if let Ok(resp) = HTTP_CLIENT.get(&url_to_fetch).send().await
+            && resp.status().is_success()
+            && let Ok(bytes) = resp.bytes().await
+        {
+            let _ = tokio::fs::write(&file_path, &bytes).await;
+            let glib_bytes = glib::Bytes::from_owned(bytes);
+            if let Ok(texture) = gdk::Texture::from_bytes(&glib_bytes) {
+                MEM_CACHE.with(|cache| {
+                    cache.borrow_mut().insert(url_to_fetch, texture.clone());
+                });
+                if let Some(av) = avatar_weak.upgrade() {
+                    av.set_custom_image(Some(&texture));
                 }
             }
         }

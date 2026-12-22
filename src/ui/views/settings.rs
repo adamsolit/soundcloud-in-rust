@@ -367,12 +367,12 @@ impl SettingsView {
             let img = av_img_clone.clone();
 
             dialog.open(win.as_ref(), gtk::gio::Cancellable::NONE, move |res| {
-                if let Ok(file) = res {
-                    if let Some(path) = file.path() {
-                        let path_str = path.to_string_lossy().to_string();
-                        img.set_from_file(Some(&path));
-                        *av_p.borrow_mut() = Some(path_str);
-                    }
+                if let Ok(file) = res
+                    && let Some(path) = file.path()
+                {
+                    let path_str = path.to_string_lossy().to_string();
+                    img.set_from_file(Some(&path));
+                    *av_p.borrow_mut() = Some(path_str);
                 }
             });
         });
@@ -686,10 +686,10 @@ impl SettingsView {
         let oauth_c = oauth_entry.clone();
         btn_connect.connect_clicked(move |_| {
             let tok = oauth_c.text().trim().to_string();
-            if !tok.is_empty() {
-                if let Some(ref cb) = *conn_cb.borrow() {
-                    cb(tok);
-                }
+            if !tok.is_empty()
+                && let Some(ref cb) = *conn_cb.borrow()
+            {
+                cb(tok);
             }
         });
 
@@ -730,10 +730,10 @@ impl SettingsView {
         let cid_c = client_id_entry.clone();
         btn_save_cid.connect_clicked(move |_| {
             let cid = cid_c.text().trim().to_string();
-            if !cid.is_empty() {
-                if let Some(ref cb) = *save_cid_cb.borrow() {
-                    cb(cid);
-                }
+            if !cid.is_empty()
+                && let Some(ref cb) = *save_cid_cb.borrow()
+            {
+                cb(cid);
             }
         });
 
@@ -816,10 +816,10 @@ impl SettingsView {
         let norm_cb = Rc::clone(&on_toggle_normalization);
         let upd_norm = Rc::clone(&updating_switches);
         switch_normalization.connect_state_set(move |_, state| {
-            if !upd_norm.get() {
-                if let Some(ref cb) = *norm_cb.borrow() {
-                    cb(state);
-                }
+            if !upd_norm.get()
+                && let Some(ref cb) = *norm_cb.borrow()
+            {
+                cb(state);
             }
             glib::Propagation::Proceed
         });
@@ -827,10 +827,10 @@ impl SettingsView {
         let notif_pref_cb = Rc::clone(&on_toggle_notifications);
         let upd_notif = Rc::clone(&updating_switches);
         switch_notifications.connect_state_set(move |_, state| {
-            if !upd_notif.get() {
-                if let Some(ref cb) = *notif_pref_cb.borrow() {
-                    cb(state);
-                }
+            if !upd_notif.get()
+                && let Some(ref cb) = *notif_pref_cb.borrow()
+            {
+                cb(state);
             }
             glib::Propagation::Proceed
         });
@@ -838,10 +838,10 @@ impl SettingsView {
         let rpc_pref_cb = Rc::clone(&on_toggle_discord_rpc);
         let upd_rpc = Rc::clone(&updating_switches);
         switch_discord_rpc.connect_state_set(move |_, state| {
-            if !upd_rpc.get() {
-                if let Some(ref cb) = *rpc_pref_cb.borrow() {
-                    cb(state);
-                }
+            if !upd_rpc.get()
+                && let Some(ref cb) = *rpc_pref_cb.borrow()
+            {
+                cb(state);
             }
             glib::Propagation::Proceed
         });
@@ -849,10 +849,10 @@ impl SettingsView {
         let link_pref_cb = Rc::clone(&on_toggle_intercept_links);
         let upd_link = Rc::clone(&updating_switches);
         switch_intercept_links.connect_state_set(move |_, state| {
-            if !upd_link.get() {
-                if let Some(ref cb) = *link_pref_cb.borrow() {
-                    cb(state);
-                }
+            if !upd_link.get()
+                && let Some(ref cb) = *link_pref_cb.borrow()
+            {
+                cb(state);
             }
             glib::Propagation::Proceed
         });

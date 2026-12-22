@@ -112,16 +112,16 @@ pub fn attach_track_context_menu(
     }
 
     // 4. Go to Artist Profile
-    if let Some(on_artist) = actions.on_artist_profile.clone() {
-        if let Some(user_id) = track.user_id() {
-            let btn = make_item("avatar-default-symbolic", "Go to Artist Profile");
-            let pop = popover.clone();
-            btn.connect_clicked(move |_| {
-                pop.popdown();
-                on_artist(user_id);
-            });
-            menu_box.append(&btn);
-        }
+    if let Some(on_artist) = actions.on_artist_profile.clone()
+        && let Some(user_id) = track.user_id()
+    {
+        let btn = make_item("avatar-default-symbolic", "Go to Artist Profile");
+        let pop = popover.clone();
+        btn.connect_clicked(move |_| {
+            pop.popdown();
+            on_artist(user_id);
+        });
+        menu_box.append(&btn);
     }
 
     // 5. Like / Unlike Track
@@ -221,18 +221,18 @@ pub fn attach_track_context_menu(
             } else {
                 "folder-download-symbolic"
             };
-            if let Some(child) = btn.child() {
-                if let Some(box_child) = child.downcast_ref::<gtk::Box>() {
-                    if let Some(first) = box_child.first_child() {
-                        if let Some(img) = first.downcast_ref::<gtk::Image>() {
-                            img.set_icon_name(Some(icon_name));
-                        }
-                    }
-                    if let Some(last) = box_child.last_child() {
-                        if let Some(lbl) = last.downcast_ref::<gtk::Label>() {
-                            lbl.set_label(lbl_text);
-                        }
-                    }
+            if let Some(child) = btn.child()
+                && let Some(box_child) = child.downcast_ref::<gtk::Box>()
+            {
+                if let Some(first) = box_child.first_child()
+                    && let Some(img) = first.downcast_ref::<gtk::Image>()
+                {
+                    img.set_icon_name(Some(icon_name));
+                }
+                if let Some(last) = box_child.last_child()
+                    && let Some(lbl) = last.downcast_ref::<gtk::Label>()
+                {
+                    lbl.set_label(lbl_text);
                 }
             }
         }
