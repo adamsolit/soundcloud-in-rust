@@ -16,8 +16,7 @@ pub struct CookieScanReport {
     pub app_bound_v20_browsers: Vec<String>,
 }
 
-/// Scans all supported Linux, Windows, Flatpak, Snap, & mounted dual-boot browser profiles
-/// for non-expired SoundCloud `oauth_token` cookies, returning tokens + actionable diagnostics.
+/// Scans the browser profiles of this system (native, Flatpak, Snap) for non-expired SoundCloud `oauth_token` cookies, returning tokens + actionable diagnostics.
 pub fn scan_for_soundcloud_cookies_report() -> CookieScanReport {
     let mut candidate_dbs = Vec::new();
     let mut seen_paths = HashSet::new();
@@ -116,30 +115,6 @@ pub fn scan_for_soundcloud_cookies_report() -> CookieScanReport {
             }
             collect_sqlite_files(&p, 0, &mut seen_paths, &mut candidate_dbs);
         }
-
-        // Dual-boot Windows plaintext Gecko profiles if mounted on Linux
-        for mount_root in &["/mnt/windows/Users", "/mnt/c/Users", "/media/windows/Users"] {
-            let users_dir = Path::new(mount_root);
-            if users_dir.is_dir()
-                && let Ok(entries) = std::fs::read_dir(users_dir)
-            {
-                for entry in entries.flatten() {
-                    let roaming = entry.path().join("AppData").join("Roaming");
-                    if roaming.is_dir() {
-                        for rel in &[
-                            ["zen", "Profiles"],
-                            ["Mozilla", "Firefox"],
-                            ["librewolf", "Profiles"],
-                            ["Floorp", "Profiles"],
-                            ["Waterfox", "Profiles"],
-                        ] {
-                            let p = roaming.join(rel[0]).join(rel[1]);
-                            collect_sqlite_files(&p, 0, &mut seen_paths, &mut candidate_dbs);
-                        }
-                    }
-                }
-            }
-        }
     }
 
     // 2. Native Windows AppData & LocalAppData profiles
@@ -219,6 +194,58 @@ pub fn scan_for_soundcloud_cookies_report() -> CookieScanReport {
         }
     }
 
+    scan_databases(candidate_dbs)
+}
+
+#[cfg(not(target_os = "windows"))]
+const MOUNTED_WINDOWS_USERS: &[&str] =
+    &["/mnt/windows/Users", "/mnt/c/Users", "/media/windows/Users"];
+
+/// Whether a Windows installation is mounted. Only checks that the folder exists.
+#[cfg(not(target_os = "windows"))]
+pub fn has_mounted_windows_profiles() -> bool {
+    MOUNTED_WINDOWS_USERS.iter().any(|p| Path::new(p).is_dir())
+}
+
+/// Windows builds already scan their own profiles.
+#[cfg(target_os = "windows")]
+pub fn has_mounted_windows_profiles() -> bool {
+    false
+}
+
+/// Scans Firefox-family profiles on a mounted Windows drive (dual boot). Those belong to another
+/// system, so this only ever runs when the user explicitly asks for it.
+#[cfg(not(target_os = "windows"))]
+pub fn scan_mounted_windows_cookies_report() -> CookieScanReport {
+    let mut candidate_dbs = Vec::new();
+    let mut seen_paths = HashSet::new();
+    for users_dir in MOUNTED_WINDOWS_USERS {
+        let Ok(entries) = std::fs::read_dir(users_dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let roaming = entry.path().join("AppData").join("Roaming");
+            for rel in &[
+                ["zen", "Profiles"],
+                ["Mozilla", "Firefox"],
+                ["librewolf", "Profiles"],
+                ["Floorp", "Profiles"],
+                ["Waterfox", "Profiles"],
+            ] {
+                let profiles = roaming.join(rel[0]).join(rel[1]);
+                collect_sqlite_files(&profiles, 0, &mut seen_paths, &mut candidate_dbs);
+            }
+        }
+    }
+    scan_databases(candidate_dbs)
+}
+
+#[cfg(target_os = "windows")]
+pub fn scan_mounted_windows_cookies_report() -> CookieScanReport {
+    CookieScanReport::default()
+}
+
+fn scan_databases(mut candidate_dbs: Vec<PathBuf>) -> CookieScanReport {
     // Prioritize most recently updated cookie DBs (accounting for -wal sidecar mtime)
     candidate_dbs.sort_by_key(|p| std::cmp::Reverse(effective_mtime(p)));
 
@@ -255,26 +282,13 @@ pub fn scan_for_soundcloud_cookies_report() -> CookieScanReport {
         }
         for token in outcome.tokens {
             if !report.tokens.contains(&token) {
-                info!(
-                    "Found candidate non-expired SoundCloud session token in {:?}",
-                    db_path
-                );
+                info!("Found a non-expired SoundCloud session in {:?}", db_path);
                 report.tokens.push(token);
             }
         }
     }
 
     report
-}
-
-/// Scans all supported browser profiles for non-expired SoundCloud `oauth_token` cookies.
-pub fn scan_for_soundcloud_cookies() -> Vec<String> {
-    scan_for_soundcloud_cookies_report().tokens
-}
-
-/// Scans standard browser profiles for the first valid non-expired SoundCloud `oauth_token` cookie.
-pub fn scan_for_soundcloud_cookie() -> Option<String> {
-    scan_for_soundcloud_cookies().into_iter().next()
 }
 
 fn effective_mtime(path: &Path) -> SystemTime {

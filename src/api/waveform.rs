@@ -9,40 +9,24 @@ struct WaveformResponse {
     height: Option<i32>,
 }
 
-pub async fn fetch_waveform_samples(
-    http: &Client,
-    waveform_url: Option<&str>,
-    track_id: u64,
-) -> Vec<f32> {
-    if let Some(url) = waveform_url {
-        let json_url = if url.ends_with(".png") {
-            url.replace(".png", ".json")
-        } else {
-            url.to_string()
-        };
+/// Point count of the placeholder shown until (or instead of) the real waveform.
+pub const SYNTHETIC_POINTS: usize = 140;
 
-        if let Ok(resp) = http.get(&json_url).send().await
-            && let Ok(waveform_data) = resp.json::<WaveformResponse>().await
-            && !waveform_data.samples.is_empty()
-        {
-            let max_sample = waveform_data
-                .height
-                .unwrap_or_else(|| *waveform_data.samples.iter().max().unwrap_or(&100))
-                as f32;
-            let divisor = if max_sample > 0.0 { max_sample } else { 100.0 };
-
-            let normalized: Vec<f32> = waveform_data
-                .samples
-                .iter()
-                .map(|&s| (s as f32 / divisor).clamp(0.02, 1.0))
-                .collect();
-            debug!("Parsed {} real waveform points from CDN", normalized.len());
-            return normalized;
-        }
-    }
-
-    // Procedural deterministic waveform fallback matching acoustic dynamic profile
-    generate_synthetic_waveform(track_id, 140)
+/// Fetches a track's real waveform. Returns `None` on any failure so callers never store a
+/// placeholder as if it were real data.
+pub async fn fetch_waveform_samples(http: &Client, waveform_url: &str) -> Option<Vec<f32>> {
+    let json_url = waveform_url.replace(".png", ".json");
+    let resp = http.get(&json_url).send().await.ok()?;
+    let data: WaveformResponse = resp.error_for_status().ok()?.json().await.ok()?;
+    let peak = *data.samples.iter().max()?;
+    let max = data.height.filter(|h| *h > 0).unwrap_or(peak).max(1) as f32;
+    debug!("Parsed {} real waveform points", data.samples.len());
+    Some(
+        data.samples
+            .iter()
+            .map(|&s| (s as f32 / max).clamp(0.02, 1.0))
+            .collect(),
+    )
 }
 
 pub fn generate_synthetic_waveform(track_id: u64, points: usize) -> Vec<f32> {

@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use reqwest::Client;
 use tracing::{debug, info, warn};
 
@@ -16,7 +16,14 @@ pub async fn resolve_stream_url(
     };
 
     // Rank candidates: progressive mp3 > hls aac/mp4 > hls ogg > other
-    let mut candidates: Vec<&Transcoding> = transcodings.iter().collect();
+    // (DRM-encrypted HLS variants can't be decoded by mpv, so they are never candidates)
+    let mut candidates: Vec<&Transcoding> = transcodings
+        .iter()
+        .filter(|t| !t.format.protocol.contains("encrypted"))
+        .collect();
+    if candidates.is_empty() {
+        bail!("This track is copy-protected and only plays on soundcloud.com");
+    }
     candidates.sort_by_key(|t| {
         let is_prog_mp3 = t.format.protocol == "progressive" && t.format.mime_type.contains("mpeg");
         let is_hls_mp4 = t.format.protocol == "hls"
@@ -38,6 +45,7 @@ pub async fn resolve_stream_url(
     });
 
     let mut last_status: Option<u16> = None;
+    let mut last_network_err = None;
 
     for transcoding in candidates {
         let base_url = &transcoding.url;
@@ -52,8 +60,8 @@ pub async fn resolve_stream_url(
         }
 
         debug!(
-            "Attempting transcoding stream: protocol={}, mime={}, url={}",
-            transcoding.format.protocol, transcoding.format.mime_type, request_url
+            "Attempting transcoding stream: protocol={}, mime={}",
+            transcoding.format.protocol, transcoding.format.mime_type
         );
 
         let mut req = http.get(&request_url);
@@ -96,14 +104,15 @@ pub async fn resolve_stream_url(
                 );
             }
             Err(e) => {
-                warn!(
-                    "Network error requesting transcoding: {}, trying next...",
-                    e
-                );
+                warn!("Network error requesting transcoding, trying next...");
+                last_network_err = Some(e);
             }
         }
     }
 
+    if let Some(e) = last_network_err {
+        return Err(e).context("Could not reach SoundCloud");
+    }
     if let Some(code) = last_status {
         bail!(
             "Failed to resolve any valid stream URL for track {} (last HTTP {})",

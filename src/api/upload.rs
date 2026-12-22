@@ -183,16 +183,19 @@ pub async fn upload_track(
             .await
             .context("Triggering track transcoding")?;
         let transcode_status = transcode_resp.status();
-        let track_id = if transcode_status.is_success() {
-            let t_body: TranscodingResponse =
-                transcode_resp.json().await.unwrap_or(TranscodingResponse {
-                    id: None,
-                    urn: None,
-                });
-            t_body.id.unwrap_or(0)
-        } else {
-            0
-        };
+        if !transcode_status.is_success() {
+            bail!(
+                "The audio was uploaded, but SoundCloud could not start processing it (HTTP {})",
+                transcode_status
+            );
+        }
+        let t_body: TranscodingResponse = transcode_resp
+            .json()
+            .await
+            .context("Unexpected response while starting track processing")?;
+        let track_id = t_body
+            .id
+            .context("SoundCloud did not confirm the uploaded track")?;
 
         // 4. Update full track metadata
         on_progress(UploadProgress {

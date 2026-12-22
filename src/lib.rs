@@ -9,5 +9,6 @@ pub mod keyring;
 pub mod models;
 pub mod mpris;
 pub mod paths;
+pub mod playback;
 pub mod ui;
 pub mod url_handler;

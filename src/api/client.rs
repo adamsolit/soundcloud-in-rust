@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, bail};
 use reqwest::Client;
+use std::time::Duration;
 use tracing::{debug, info, warn};
 
 use crate::api::auth::SoundCloudSession;
@@ -12,10 +13,37 @@ use crate::models::{
 };
 
 const API_V2_BASE: &str = "https://api-v2.soundcloud.com";
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Longest silence tolerated while waiting for a response or its next chunk.
+const READ_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// A synced remote list. When `complete` is false (page limit, or a later page failed) the items
+/// are only a prefix, so callers must merge them and never treat absent entries as removed.
+#[derive(Debug, Clone)]
+pub struct Synced<T> {
+    pub items: Vec<T>,
+    pub complete: bool,
+}
+
+/// Whether an error means "no connection" rather than "SoundCloud said no".
+pub fn is_network_error(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| {
+        cause
+            .downcast_ref::<reqwest::Error>()
+            .is_some_and(|e| e.is_connect() || e.is_timeout() || e.is_body())
+    })
+}
+
+/// Whether SoundCloud rejected the saved session.
+pub fn is_unauthorized(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| cause.to_string().contains("401"))
+}
 
 #[derive(Clone)]
 pub struct SoundCloudClient {
     http: Client,
+    /// Uploads: no read timeout, because the server stays silent while a large body is sent.
+    upload_http: Client,
     pub session: SoundCloudSession,
 }
 
@@ -27,14 +55,21 @@ impl Default for SoundCloudClient {
 
 impl SoundCloudClient {
     pub fn new() -> Self {
-        let http = Client::builder()
-            .user_agent("Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0")
-            .tcp_nodelay(true)
-            .build()
-            .unwrap_or_default();
+        let builder = || {
+            Client::builder()
+                .user_agent(
+                    "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0",
+                )
+                .tcp_nodelay(true)
+                .connect_timeout(CONNECT_TIMEOUT)
+        };
 
         Self {
-            http,
+            http: builder()
+                .read_timeout(READ_TIMEOUT)
+                .build()
+                .unwrap_or_default(),
+            upload_http: builder().build().unwrap_or_default(),
             session: SoundCloudSession::new(),
         }
     }
@@ -86,7 +121,7 @@ impl SoundCloudClient {
         let client_id = self.ensure_valid_client_id().await?;
         let oauth_token = self.session.get_oauth_token().await;
         let url = build_url(&client_id);
-        debug!("Public API GET: {}", url);
+        debug!("Public API GET: {}", path_and_query);
 
         let mut resp = send_req(url.clone(), oauth_token.as_deref())
             .await
@@ -231,6 +266,7 @@ impl SoundCloudClient {
             SearchFilter::Tracks => {
                 #[derive(serde::Deserialize)]
                 struct TrackSearchResp {
+                    #[serde(default, deserialize_with = "crate::models::lenient_vec")]
                     collection: Vec<Track>,
                 }
                 let body: TrackSearchResp =
@@ -249,6 +285,7 @@ impl SoundCloudClient {
             SearchFilter::Playlists => {
                 #[derive(serde::Deserialize)]
                 struct PlaylistSearchResp {
+                    #[serde(default, deserialize_with = "crate::models::lenient_vec")]
                     collection: Vec<Playlist>,
                 }
                 let body: PlaylistSearchResp =
@@ -267,6 +304,7 @@ impl SoundCloudClient {
             SearchFilter::Users => {
                 #[derive(serde::Deserialize)]
                 struct UserSearchResp {
+                    #[serde(default, deserialize_with = "crate::models::lenient_vec")]
                     collection: Vec<UserProfile>,
                 }
                 let body: UserSearchResp = resp.json().await.context("Parsing user search JSON")?;
@@ -441,8 +479,18 @@ impl SoundCloudClient {
     }
 
     /// Fetches waveform point samples
-    pub async fn get_waveform_samples(&self, track: &Track) -> Vec<f32> {
-        fetch_waveform_samples(&self.http, track.waveform_url.as_deref(), track.id).await
+    pub async fn get_waveform_samples(&self, track: &Track) -> Option<Vec<f32>> {
+        fetch_waveform_samples(&self.http, track.waveform_url.as_deref()?).await
+    }
+
+    /// Resolves a track's stream and saves it as `<dest_stem>.<ext>`
+    pub async fn download_track(
+        &self,
+        track: &Track,
+        dest_stem: &std::path::Path,
+    ) -> Result<crate::api::download::DownloadedFile> {
+        let stream_url = self.get_stream_url(track).await?;
+        crate::api::download::download_stream(&self.http, &stream_url, dest_stem).await
     }
 
     /// Fetches comments for a track
@@ -463,6 +511,7 @@ impl SoundCloudClient {
 
         #[derive(serde::Deserialize)]
         struct CommentResp {
+            #[serde(default, deserialize_with = "crate::models::lenient_vec")]
             collection: Vec<Comment>,
         }
 
@@ -795,7 +844,7 @@ impl SoundCloudClient {
         let client_id = self.ensure_valid_client_id().await?;
         let oauth_token = self.session.get_oauth_token().await;
         upload_track(
-            &self.http,
+            &self.upload_http,
             &client_id,
             oauth_token.as_deref(),
             metadata,
@@ -863,7 +912,7 @@ impl SoundCloudClient {
     }
 
     /// Fetches the authenticated user's liked tracks with full pagination up to `limit`
-    pub async fn get_my_liked_tracks(&self, limit: usize) -> Result<Vec<Track>> {
+    pub async fn get_my_liked_tracks(&self, limit: usize) -> Result<Synced<Track>> {
         let client_id = self.ensure_valid_client_id().await?;
         let oauth_token = self
             .session
@@ -886,6 +935,7 @@ impl SoundCloudClient {
 
         #[derive(serde::Deserialize)]
         struct LikesResp {
+            #[serde(default, deserialize_with = "crate::models::lenient_vec")]
             collection: Vec<LikeItem>,
             next_href: Option<String>,
         }
@@ -900,8 +950,10 @@ impl SoundCloudClient {
         let mut seen_ids = std::collections::HashSet::new();
         let mut pages = 0usize;
 
+        let mut complete = true;
         while let Some(mut url) = next_url.take() {
             if tracks.len() >= limit || pages >= 8 {
+                complete = false;
                 break;
             }
             pages += 1;
@@ -910,23 +962,15 @@ impl SoundCloudClient {
                 url.push_str(&format!("{}client_id={}", sep, client_id));
             }
 
-            let resp = self
-                .http
-                .get(&url)
-                .header("Authorization", format!("OAuth {}", oauth_token))
-                .send()
-                .await
-                .context("Fetching user liked tracks")?;
-
-            if !resp.status().is_success() {
-                if tracks.is_empty() {
-                    bail!("Failed to fetch liked tracks: HTTP {}", resp.status());
+            let body: LikesResp = match self.get_authed_json(&url, &oauth_token).await {
+                Ok(body) => body,
+                Err(e) if tracks.is_empty() => return Err(e).context("Fetching liked tracks"),
+                Err(e) => {
+                    warn!("Liked tracks pagination stopped early: {:#}", e);
+                    complete = false;
+                    break;
                 }
-                warn!("Liked tracks pagination stopped at HTTP {}", resp.status());
-                break;
-            }
-
-            let body: LikesResp = resp.json().await.context("Parsing liked tracks JSON")?;
+            };
             if body.collection.is_empty() {
                 break;
             }
@@ -934,16 +978,40 @@ impl SoundCloudClient {
                 if let Some(mut track) = item.track
                     && seen_ids.insert(track.id)
                 {
-                    track.user_favorite = Some(true);
-                    tracks.push(track);
                     if tracks.len() >= limit {
+                        complete = false;
                         break;
                     }
+                    track.user_favorite = Some(true);
+                    tracks.push(track);
                 }
             }
             next_url = body.next_href;
         }
-        Ok(tracks)
+        Ok(Synced {
+            items: tracks,
+            complete,
+        })
+    }
+
+    /// Authenticated GET returning parsed JSON; any non-success status is an error.
+    async fn get_authed_json<T: serde::de::DeserializeOwned>(
+        &self,
+        url: &str,
+        oauth_token: &str,
+    ) -> Result<T> {
+        let resp = self
+            .http
+            .get(url)
+            .header("Authorization", format!("OAuth {}", oauth_token))
+            .header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5")
+            .send()
+            .await
+            .context("Could not reach SoundCloud")?;
+        if !resp.status().is_success() {
+            bail!("SoundCloud returned HTTP {}", resp.status());
+        }
+        resp.json().await.context("Unexpected SoundCloud response")
     }
 
     /// Fetches the authenticated user's real personalized activity stream (`GET /stream`)
@@ -980,6 +1048,7 @@ impl SoundCloudClient {
 
         #[derive(serde::Deserialize)]
         struct StreamResp {
+            #[serde(default, deserialize_with = "crate::models::lenient_vec")]
             collection: Vec<StreamItem>,
         }
 
@@ -1008,7 +1077,7 @@ impl SoundCloudClient {
     }
 
     /// Fetches both created and liked/saved playlists for the authenticated user (with pagination)
-    pub async fn get_my_playlists(&self, limit: usize) -> Result<Vec<Playlist>> {
+    pub async fn get_my_playlists(&self, limit: usize) -> Result<Synced<Playlist>> {
         let client_id = self.ensure_valid_client_id().await?;
         let oauth_token = self
             .session
@@ -1024,137 +1093,81 @@ impl SoundCloudClient {
             }
         };
 
-        let mut all_playlists = Vec::new();
+        #[derive(serde::Deserialize)]
+        struct Page {
+            #[serde(default)]
+            collection: Vec<serde_json::Value>,
+            next_href: Option<String>,
+        }
+
+        let mut playlists: Vec<Playlist> = Vec::new();
         let mut seen_ids = std::collections::HashSet::new();
+        let mut complete = true;
+        let mut last_err = None;
         let page_size = limit.min(50);
 
-        // 1. Fetch created playlists (/users/{id}/playlists) with pagination
-        #[derive(serde::Deserialize)]
-        struct CreatedResp {
-            collection: Vec<Playlist>,
-            next_href: Option<String>,
-        }
-
-        let mut next_created = Some(format!(
-            "{}/users/{}/playlists?client_id={}&limit={}",
-            API_V2_BASE, user_id, client_id, page_size
-        ));
-        let mut pages = 0usize;
-        while let Some(mut url) = next_created.take() {
-            if all_playlists.len() >= limit || pages >= 5 {
-                break;
-            }
-            pages += 1;
-            if !url.contains("client_id=") {
-                let sep = if url.contains('?') { '&' } else { '?' };
-                url.push_str(&format!("{}client_id={}", sep, client_id));
-            }
-            match self
-                .http
-                .get(&url)
-                .header("Authorization", format!("OAuth {}", oauth_token))
-                .header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5")
-                .send()
-                .await
-            {
-                Ok(resp) if resp.status().is_success() => match resp.json::<CreatedResp>().await {
-                    Ok(body) => {
-                        if body.collection.is_empty() {
-                            break;
-                        }
-                        for pl in body.collection {
-                            if seen_ids.insert(pl.id) {
-                                all_playlists.push(pl);
-                            }
-                        }
-                        next_created = body.next_href;
-                    }
+        // Created playlists first, then liked/saved ones (whose items wrap the playlist)
+        for endpoint in ["playlists", "playlist_likes"] {
+            let mut next_url = Some(format!(
+                "{}/users/{}/{}?client_id={}&limit={}",
+                API_V2_BASE, user_id, endpoint, client_id, page_size
+            ));
+            let mut pages = 0usize;
+            while let Some(mut url) = next_url.take() {
+                if playlists.len() >= limit || pages >= 5 {
+                    complete = false;
+                    break;
+                }
+                pages += 1;
+                if !url.contains("client_id=") {
+                    let sep = if url.contains('?') { '&' } else { '?' };
+                    url.push_str(&format!("{}client_id={}", sep, client_id));
+                }
+                let page: Page = match self.get_authed_json(&url, &oauth_token).await {
+                    Ok(page) => page,
                     Err(e) => {
-                        warn!("Failed to parse created playlists JSON: {}", e);
+                        warn!("Fetching {} failed: {:#}", endpoint, e);
+                        complete = false;
+                        last_err = Some(e);
                         break;
                     }
-                },
-                Ok(resp) => {
-                    warn!("Created playlists endpoint returned HTTP {}", resp.status());
+                };
+                if page.collection.is_empty() {
                     break;
                 }
-                Err(e) => {
-                    warn!("Failed to fetch created playlists: {}", e);
-                    break;
-                }
-            }
-        }
-
-        // 2. Fetch liked/saved playlists (/users/{id}/playlist_likes) with pagination
-        #[derive(serde::Deserialize)]
-        struct LikedPlaylistItem {
-            playlist: Option<Playlist>,
-        }
-        #[derive(serde::Deserialize)]
-        struct LikedPlaylistsResp {
-            collection: Vec<LikedPlaylistItem>,
-            next_href: Option<String>,
-        }
-
-        let mut next_liked = Some(format!(
-            "{}/users/{}/playlist_likes?client_id={}&limit={}",
-            API_V2_BASE, user_id, client_id, page_size
-        ));
-        pages = 0;
-        while let Some(mut url) = next_liked.take() {
-            if all_playlists.len() >= limit || pages >= 5 {
-                break;
-            }
-            pages += 1;
-            if !url.contains("client_id=") {
-                let sep = if url.contains('?') { '&' } else { '?' };
-                url.push_str(&format!("{}client_id={}", sep, client_id));
-            }
-            match self
-                .http
-                .get(&url)
-                .header("Authorization", format!("OAuth {}", oauth_token))
-                .header("Accept-Language", "ar,en-US;q=0.8,en;q=0.5")
-                .send()
-                .await
-            {
-                Ok(resp) if resp.status().is_success() => {
-                    match resp.json::<LikedPlaylistsResp>().await {
-                        Ok(body) => {
-                            if body.collection.is_empty() {
-                                break;
-                            }
-                            for item in body.collection {
-                                if let Some(pl) = item.playlist
-                                    && seen_ids.insert(pl.id)
-                                {
-                                    all_playlists.push(pl);
-                                }
-                            }
-                            next_liked = body.next_href;
-                        }
-                        Err(e) => {
-                            warn!("Failed to parse liked playlists JSON: {}", e);
-                            break;
-                        }
+                for mut item in page.collection {
+                    if endpoint == "playlist_likes" {
+                        item = item
+                            .get_mut("playlist")
+                            .map(serde_json::Value::take)
+                            .unwrap_or_default();
+                    }
+                    if let Ok(pl) = serde_json::from_value::<Playlist>(item)
+                        && seen_ids.insert(pl.id)
+                    {
+                        playlists.push(pl);
                     }
                 }
-                Ok(resp) => {
-                    warn!("Liked playlists endpoint returned HTTP {}", resp.status());
-                    break;
-                }
-                Err(e) => {
-                    warn!("Failed to fetch liked playlists: {}", e);
-                    break;
-                }
+                next_url = page.next_href;
             }
+        }
+
+        // "Nothing could be fetched" must never look like "the user has no playlists"
+        if playlists.is_empty()
+            && let Some(e) = last_err
+        {
+            return Err(e).context("Fetching playlists");
         }
 
         info!(
-            "Fetched {} total playlists (created + saved)",
-            all_playlists.len()
+            "Fetched {} playlists (complete: {})",
+            playlists.len(),
+            complete
         );
-        Ok(all_playlists)
+        Ok(Synced {
+            items: playlists,
+            complete,
+        })
     }
 
     /// Fetches recent user activities / notifications
@@ -1400,7 +1413,7 @@ impl SoundCloudClient {
         let form = reqwest::multipart::Form::new().part("image_data", part);
 
         let resp = self
-            .http
+            .upload_http
             .post(&url)
             .header("Authorization", format!("OAuth {}", oauth_token))
             .header(
@@ -1452,6 +1465,7 @@ impl SoundCloudClient {
         }
         #[derive(serde::Deserialize)]
         struct UserTracksResp {
+            #[serde(default, deserialize_with = "crate::models::lenient_vec")]
             collection: Vec<Track>,
         }
         let body: UserTracksResp = resp.json().await.context("Parsing user tracks JSON")?;
@@ -1470,6 +1484,7 @@ impl SoundCloudClient {
         {
             #[derive(serde::Deserialize)]
             struct UserTracksResp {
+                #[serde(default, deserialize_with = "crate::models::lenient_vec")]
                 collection: Vec<Track>,
             }
             if let Ok(body) = resp.json::<UserTracksResp>().await
@@ -1526,7 +1541,7 @@ impl SoundCloudClient {
             .send()
             .await?;
         if !resp.status().is_success() {
-            debug!("Follow endpoint returned status {}", resp.status());
+            bail!("SoundCloud returned HTTP {}", resp.status());
         }
         Ok(())
     }
