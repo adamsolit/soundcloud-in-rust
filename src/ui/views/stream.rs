@@ -1,5 +1,5 @@
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -240,8 +240,8 @@ impl StreamView {
                 }
                 chip_clone.add_css_class("active");
                 *current_g.borrow_mut() = key_str.clone();
-                let show_guest = !auth_clone.get()
-                    && (key_str == "my_stream" || key_str == "mixed_for_you");
+                let show_guest =
+                    !auth_clone.get() && (key_str == "my_stream" || key_str == "mixed_for_you");
                 banner_clone.set_visible(show_guest);
 
                 if let Some(ref cb) = *genre_cb.borrow() {
@@ -379,9 +379,17 @@ impl StreamView {
 
         let is_liked = track.user_favorite.unwrap_or(false);
         let like_btn = gtk::Button::builder()
-            .icon_name(if is_liked { "starred-symbolic" } else { "non-starred-symbolic" })
+            .icon_name(if is_liked {
+                "starred-symbolic"
+            } else {
+                "non-starred-symbolic"
+            })
             .css_classes(["btn-card-like"])
-            .tooltip_text(if is_liked { "Unlike track" } else { "Like track" })
+            .tooltip_text(if is_liked {
+                "Unlike track"
+            } else {
+                "Like track"
+            })
             .valign(gtk::Align::Center)
             .build();
         if is_liked {
@@ -448,7 +456,10 @@ impl StreamView {
         let plays_text = format!("{} plays", format_count(track.playback_count.unwrap_or(0)));
         let likes_text = format!("{} likes", format_count(track.likes_count.unwrap_or(0)));
         let reposts_text = format!("{} reposts", format_count(track.reposts_count.unwrap_or(0)));
-        let comments_text = format!("{} comments", format_count(track.comment_count.unwrap_or(0)));
+        let comments_text = format!(
+            "{} comments",
+            format_count(track.comment_count.unwrap_or(0))
+        );
 
         for text in [plays_text, likes_text, reposts_text, comments_text] {
             let stat_lbl = gtk::Label::builder()

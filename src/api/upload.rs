@@ -1,6 +1,6 @@
-use anyhow::{bail, Context, Result};
-use reqwest::multipart::{Form, Part};
+use anyhow::{Context, Result, bail};
 use reqwest::Client;
+use reqwest::multipart::{Form, Part};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
@@ -62,7 +62,10 @@ pub async fn upload_track(
 
     let audio_file_path = Path::new(&metadata.audio_path);
     if !audio_file_path.exists() {
-        bail!("Selected audio file does not exist: {}", metadata.audio_path);
+        bail!(
+            "Selected audio file does not exist: {}",
+            metadata.audio_path
+        );
     }
 
     let file_meta = tokio::fs::metadata(audio_file_path)
@@ -81,10 +84,16 @@ pub async fn upload_track(
         stage: "Requesting upload policy from SoundCloud...".to_string(),
     });
 
-    let policy_url = format!("https://api-v2.soundcloud.com/uploads/track-upload-policy?client_id={}", client_id);
+    let policy_url = format!(
+        "https://api-v2.soundcloud.com/uploads/track-upload-policy?client_id={}",
+        client_id
+    );
     let mut policy_req = http
         .post(&policy_url)
-        .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0")
+        .header(
+            "User-Agent",
+            "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0",
+        )
         .header("Accept", "application/json, text/javascript, */*; q=0.01")
         .header("Origin", "https://soundcloud.com")
         .header("Referer", "https://soundcloud.com/upload")
@@ -97,15 +106,23 @@ pub async fn upload_track(
         policy_req = policy_req.header("Authorization", format!("OAuth {}", token));
     }
 
-    let policy_resp = policy_req.send().await.context("Connecting to SoundCloud upload policy endpoint")?;
+    let policy_resp = policy_req
+        .send()
+        .await
+        .context("Connecting to SoundCloud upload policy endpoint")?;
     let policy_status = policy_resp.status();
 
     if policy_status == reqwest::StatusCode::FORBIDDEN {
         let err_text = policy_resp.text().await.unwrap_or_default();
         if err_text.contains("quota") || err_text.contains("overQuota") || err_text.is_empty() {
-            bail!("SoundCloud upload rejected: Your account has exhausted its upload quota limit (0 minutes remaining on free plan). Free uploads must be freed on soundcloud.com or upgraded to Next Pro.");
+            bail!(
+                "SoundCloud upload rejected: Your account has exhausted its upload quota limit (0 minutes remaining on free plan). Free uploads must be freed on soundcloud.com or upgraded to Next Pro."
+            );
         } else {
-            bail!("SoundCloud upload policy forbidden (HTTP 403): {}", err_text);
+            bail!(
+                "SoundCloud upload policy forbidden (HTTP 403): {}",
+                err_text
+            );
         }
     }
 
@@ -132,9 +149,15 @@ pub async fn upload_track(
                 s3_req = s3_req.header(&k, &v);
             }
         }
-        let s3_resp = s3_req.send().await.context("Uploading audio file to cloud storage")?;
+        let s3_resp = s3_req
+            .send()
+            .await
+            .context("Uploading audio file to cloud storage")?;
         if !s3_resp.status().is_success() {
-            bail!("Cloud storage upload failed with status {}", s3_resp.status());
+            bail!(
+                "Cloud storage upload failed with status {}",
+                s3_resp.status()
+            );
         }
 
         // 3. Trigger transcoding on SoundCloud
@@ -147,17 +170,25 @@ pub async fn upload_track(
             "https://api-v2.soundcloud.com/uploads/{}/track-transcoding?client_id={}",
             policy.uid, client_id
         );
-        let mut transcode_req = http
-            .post(&transcode_url)
-            .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0");
+        let mut transcode_req = http.post(&transcode_url).header(
+            "User-Agent",
+            "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0",
+        );
         if let Some(token) = oauth_token {
             transcode_req = transcode_req.header("Authorization", format!("OAuth {}", token));
         }
 
-        let transcode_resp = transcode_req.send().await.context("Triggering track transcoding")?;
+        let transcode_resp = transcode_req
+            .send()
+            .await
+            .context("Triggering track transcoding")?;
         let transcode_status = transcode_resp.status();
         let track_id = if transcode_status.is_success() {
-            let t_body: TranscodingResponse = transcode_resp.json().await.unwrap_or(TranscodingResponse { id: None, urn: None });
+            let t_body: TranscodingResponse =
+                transcode_resp.json().await.unwrap_or(TranscodingResponse {
+                    id: None,
+                    urn: None,
+                });
             t_body.id.unwrap_or(0)
         } else {
             0
@@ -170,8 +201,15 @@ pub async fn upload_track(
         });
 
         if track_id > 0 {
-            let update_url = format!("https://api-v2.soundcloud.com/tracks/{}?client_id={}", track_id, client_id);
-            let sharing_val = if metadata.is_public { "public" } else { "private" };
+            let update_url = format!(
+                "https://api-v2.soundcloud.com/tracks/{}?client_id={}",
+                track_id, client_id
+            );
+            let sharing_val = if metadata.is_public {
+                "public"
+            } else {
+                "private"
+            };
             let mut track_map = serde_json::json!({
                 "title": metadata.title,
                 "sharing": sharing_val,
@@ -203,7 +241,10 @@ pub async fn upload_track(
 
             let mut update_req = http
                 .put(&update_url)
-                .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0")
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0",
+                )
                 .json(&serde_json::json!({ "track": track_map }));
             if let Some(token) = oauth_token {
                 update_req = update_req.header("Authorization", format!("OAuth {}", token));
@@ -228,7 +269,10 @@ pub async fn upload_track(
                             .mime_str("image/jpeg")
                             .unwrap_or_else(|_| Part::bytes(vec![]));
                         let art_form = Form::new().part("artwork_data", art_part);
-                        let art_url = format!("https://api-v2.soundcloud.com/tracks/{}/artwork?client_id={}", track_id, client_id);
+                        let art_url = format!(
+                            "https://api-v2.soundcloud.com/tracks/{}/artwork?client_id={}",
+                            track_id, client_id
+                        );
                         let mut art_req = http.put(&art_url).multipart(art_form);
                         if let Some(token) = oauth_token {
                             art_req = art_req.header("Authorization", format!("OAuth {}", token));
@@ -260,7 +304,11 @@ pub async fn upload_track(
         .file_name(audio_filename)
         .mime_str("audio/mpeg")?;
 
-    let sharing_str = if metadata.is_public { "public" } else { "private" };
+    let sharing_str = if metadata.is_public {
+        "public"
+    } else {
+        "private"
+    };
 
     let mut form = Form::new()
         .text("track[title]", metadata.title)

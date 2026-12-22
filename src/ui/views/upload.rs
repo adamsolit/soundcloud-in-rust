@@ -1,5 +1,5 @@
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -363,7 +363,8 @@ impl UploadView {
         scrolled.set_child(Some(&form_box));
         container.append(&scrolled);
 
-        let on_upload: Rc<RefCell<Option<Box<dyn Fn(TrackUploadMetadata)>>>> = Rc::new(RefCell::new(None));
+        let on_upload: Rc<RefCell<Option<Box<dyn Fn(TrackUploadMetadata)>>>> =
+            Rc::new(RefCell::new(None));
 
         // Connect upload click
         let upload_cb = Rc::clone(&on_upload);
@@ -483,7 +484,11 @@ impl UploadView {
         self.progress_bar.set_visible(true);
         self.progress_label.set_visible(true);
         self.progress_bar.set_fraction(progress.percentage);
-        self.progress_label.set_label(&format!("{} ({:.0}%)", progress.stage, progress.percentage * 100.0));
+        self.progress_label.set_label(&format!(
+            "{} ({:.0}%)",
+            progress.stage,
+            progress.percentage * 100.0
+        ));
 
         if progress.percentage >= 1.0 {
             self.upload_btn.set_sensitive(true);
@@ -495,7 +500,8 @@ impl UploadView {
     pub fn set_error(&self, err_msg: &str) {
         self.progress_bar.set_visible(false);
         self.progress_label.set_visible(true);
-        self.progress_label.set_label(&format!("Upload error: {}", err_msg));
+        self.progress_label
+            .set_label(&format!("Upload error: {}", err_msg));
         self.upload_btn.set_sensitive(true);
     }
 

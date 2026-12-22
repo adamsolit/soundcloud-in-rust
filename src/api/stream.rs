@@ -1,4 +1,4 @@
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use reqwest::Client;
 use tracing::{debug, info, warn};
 
@@ -19,7 +19,8 @@ pub async fn resolve_stream_url(
     let mut candidates: Vec<&Transcoding> = transcodings.iter().collect();
     candidates.sort_by_key(|t| {
         let is_prog_mp3 = t.format.protocol == "progressive" && t.format.mime_type.contains("mpeg");
-        let is_hls_mp4 = t.format.protocol == "hls" && (t.format.mime_type.contains("mp4") || t.format.mime_type.contains("aac"));
+        let is_hls_mp4 = t.format.protocol == "hls"
+            && (t.format.mime_type.contains("mp4") || t.format.mime_type.contains("aac"));
         let is_hls_ogg = t.format.protocol == "hls" && t.format.mime_type.contains("ogg");
         let is_mpegurl = t.format.mime_type.contains("mpegurl");
 
@@ -94,13 +95,23 @@ pub async fn resolve_stream_url(
                 );
             }
             Err(e) => {
-                warn!("Network error requesting transcoding: {}, trying next...", e);
+                warn!(
+                    "Network error requesting transcoding: {}, trying next...",
+                    e
+                );
             }
         }
     }
 
     if let Some(code) = last_status {
-        bail!("Failed to resolve any valid stream URL for track {} (last HTTP {})", track.id, code)
+        bail!(
+            "Failed to resolve any valid stream URL for track {} (last HTTP {})",
+            track.id,
+            code
+        )
     }
-    bail!("Failed to resolve any valid stream URL for track {}", track.id)
+    bail!(
+        "Failed to resolve any valid stream URL for track {}",
+        track.id
+    )
 }

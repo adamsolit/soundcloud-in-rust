@@ -1,7 +1,7 @@
 use gdk4 as gdk;
-use gtk4 as gtk;
 use gtk::gio;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use libadwaita as adw;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -86,7 +86,11 @@ pub fn load_into_avatar(avatar: &adw::Avatar, url: Option<&str>) {
         return;
     }
 
-    let ext = if url_key.contains(".png") { "png" } else { "jpg" };
+    let ext = if url_key.contains(".png") {
+        "png"
+    } else {
+        "jpg"
+    };
     let file_path = get_cache_dir().join(format!("{}.{}", hash_url(&url_key), ext));
 
     if file_path.exists() {
@@ -141,7 +145,11 @@ pub fn load_into_picture(picture: &gtk::Picture, url: Option<&str>) {
     }
 
     // 2. Check disk cache
-    let ext = if url_key.contains(".png") { "png" } else { "jpg" };
+    let ext = if url_key.contains(".png") {
+        "png"
+    } else {
+        "jpg"
+    };
     let file_path = get_cache_dir().join(format!("{}.{}", hash_url(&url_key), ext));
 
     if file_path.exists() {
@@ -181,7 +189,11 @@ pub fn load_into_picture(picture: &gtk::Picture, url: Option<&str>) {
                 }
             }
             Ok(resp) => {
-                debug!("Failed to download image HTTP {}: {}", resp.status(), url_to_fetch);
+                debug!(
+                    "Failed to download image HTTP {}: {}",
+                    resp.status(),
+                    url_to_fetch
+                );
             }
             Err(e) => {
                 debug!("Network error downloading artwork {}: {}", url_to_fetch, e);
@@ -208,7 +220,11 @@ pub fn load_into_image(image: &gtk::Image, url: Option<&str>, fallback_icon: &'s
     }
 
     // 2. Check disk cache
-    let ext = if url_key.contains(".png") { "png" } else { "jpg" };
+    let ext = if url_key.contains(".png") {
+        "png"
+    } else {
+        "jpg"
+    };
     let file_path = get_cache_dir().join(format!("{}.{}", hash_url(&url_key), ext));
 
     if file_path.exists() {
@@ -251,7 +267,11 @@ pub fn load_into_image(image: &gtk::Image, url: Option<&str>, fallback_icon: &'s
                 }
             }
             Ok(resp) => {
-                debug!("Failed to download image HTTP {}: {}", resp.status(), url_to_fetch);
+                debug!(
+                    "Failed to download image HTTP {}: {}",
+                    resp.status(),
+                    url_to_fetch
+                );
             }
             Err(e) => {
                 debug!("Network error downloading artwork {}: {}", url_to_fetch, e);

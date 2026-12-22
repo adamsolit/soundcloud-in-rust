@@ -67,7 +67,7 @@ pub struct Transcoding {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TranscodingFormat {
-    pub protocol: String, // "hls" or "progressive"
+    pub protocol: String,  // "hls" or "progressive"
     pub mime_type: String, // "audio/mpeg" or "audio/ogg; codecs=\"opus\""
 }
 
@@ -139,9 +139,11 @@ impl Track {
             .iter()
             .find(|t| t.format.protocol == "progressive" && t.format.mime_type.contains("mpeg"))
             .or_else(|| {
-                trans
-                    .iter()
-                    .find(|t| t.format.protocol == "hls" && (t.format.mime_type.contains("mp4") || t.format.mime_type.contains("aac")))
+                trans.iter().find(|t| {
+                    t.format.protocol == "hls"
+                        && (t.format.mime_type.contains("mp4")
+                            || t.format.mime_type.contains("aac"))
+                })
             })
             .or_else(|| {
                 trans

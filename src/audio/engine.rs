@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
 use std::sync::{Arc, Mutex};
+use tracing::info;
 #[cfg(feature = "gstreamer")]
 use tracing::{error, warn};
-use tracing::info;
 
 use crate::audio::mpv::MpvDriver;
 use crate::audio::queue::PlaybackQueue;
@@ -137,7 +137,9 @@ impl AudioEngine {
                                 *state_arc.lock().unwrap() = PlaybackState::Stopped;
                             }
                             MessageView::DurationChanged(..) => {
-                                if let Some(dur) = pipeline_clone.query_duration::<gstreamer::ClockTime>() {
+                                if let Some(dur) =
+                                    pipeline_clone.query_duration::<gstreamer::ClockTime>()
+                                {
                                     *duration_arc.lock().unwrap() = dur.mseconds();
                                 }
                             }
@@ -153,7 +155,10 @@ impl AudioEngine {
     }
 
     pub fn play_stream(&self, uri: &str, track: Track, start_pos_ms: u64) -> Result<()> {
-        info!("Loading audio stream URI: {} (start: {}ms)", uri, start_pos_ms);
+        info!(
+            "Loading audio stream URI: {} (start: {}ms)",
+            uri, start_pos_ms
+        );
 
         // Update queue current track
         {
@@ -178,7 +183,10 @@ impl AudioEngine {
 
         if let Some(ref mpv) = mpv_opt {
             if let Err(first_err) = mpv.load_file(uri, track.duration, start_pos_ms) {
-                tracing::warn!("MPV load_file failed ({:#}), respawning MPV driver...", first_err);
+                tracing::warn!(
+                    "MPV load_file failed ({:#}), respawning MPV driver...",
+                    first_err
+                );
                 mpv.terminate();
                 if let Some(fresh) = Self::spawn_mpv_driver(&self.state, &self.callback) {
                     fresh.set_volume(self.get_volume());
@@ -312,7 +320,10 @@ impl AudioEngine {
                 use gstreamer::prelude::*;
                 let time = gstreamer::ClockTime::from_mseconds(position_ms);
                 pipeline
-                    .seek_simple(gstreamer::SeekFlags::FLUSH | gstreamer::SeekFlags::KEY_UNIT, time)
+                    .seek_simple(
+                        gstreamer::SeekFlags::FLUSH | gstreamer::SeekFlags::KEY_UNIT,
+                        time,
+                    )
                     .context("GStreamer seek_simple failed")?;
             }
         }
@@ -320,7 +331,10 @@ impl AudioEngine {
     }
 
     pub fn set_volume(&self, volume: f64) {
-        self.volume.store((volume * 1000.0) as u64, std::sync::atomic::Ordering::Relaxed);
+        self.volume.store(
+            (volume * 1000.0) as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         if let Some(ref mpv) = self.get_mpv() {
             mpv.set_volume(volume);
         } else {
@@ -338,7 +352,10 @@ impl AudioEngine {
     }
 
     pub fn set_speed(&self, speed: f64) {
-        self.speed.store((speed * 1000.0) as u64, std::sync::atomic::Ordering::Relaxed);
+        self.speed.store(
+            (speed * 1000.0) as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         if let Some(ref mpv) = self.get_mpv() {
             mpv.set_speed(speed);
         }

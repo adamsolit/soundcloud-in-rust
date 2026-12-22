@@ -54,7 +54,9 @@ pub fn is_jwt_expired(token: &str) -> bool {
     }
     let mut parts = t.split('.');
     let (_hdr, payload_b64, _sig) = match (parts.next(), parts.next(), parts.next(), parts.next()) {
-        (Some(h), Some(p), Some(s), None) if !h.is_empty() && !p.is_empty() && !s.is_empty() => (h, p, s),
+        (Some(h), Some(p), Some(s), None) if !h.is_empty() && !p.is_empty() && !s.is_empty() => {
+            (h, p, s)
+        }
         _ => return false,
     };
     let decoded = match decode_base64url(payload_b64) {
@@ -128,7 +130,11 @@ impl SoundCloudSession {
         self.set_credentials(None, Some(token.to_string())).await
     }
 
-    pub async fn set_credentials(&self, client_id: Option<String>, oauth_token: Option<String>) -> Result<()> {
+    pub async fn set_credentials(
+        &self,
+        client_id: Option<String>,
+        oauth_token: Option<String>,
+    ) -> Result<()> {
         if let Some(ref cid) = client_id {
             let clean_cid = cid.trim();
             if !clean_cid.is_empty() {
@@ -165,13 +171,16 @@ impl SoundCloudSession {
         info!("Attempting dynamic SoundCloud Client-ID auto-discovery...");
         let resp = http
             .get("https://soundcloud.com")
-            .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0")
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0",
+            )
             .send()
             .await
             .context("Connecting to soundcloud.com for discovery")?;
 
         let html = resp.text().await?;
-        
+
         // Find script tags: src="https://a-v2.sndcdn.com/assets/..."
         let mut script_urls = Vec::new();
         for line in html.split('\n') {

@@ -1,10 +1,10 @@
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use tracing::info;
 
-use crate::models::track::{format_milliseconds, Track};
+use crate::models::track::{Track, format_milliseconds};
 use crate::ui::waveform_widget::WaveformWidget;
 
 pub struct PlayerBar {
@@ -266,10 +266,7 @@ impl PlayerBar {
                 .margin_top(4)
                 .margin_bottom(4)
                 .build();
-            let img = gtk::Image::builder()
-                .icon_name(icon)
-                .pixel_size(16)
-                .build();
+            let img = gtk::Image::builder().icon_name(icon).pixel_size(16).build();
             let lbl = gtk::Label::builder()
                 .label(label)
                 .halign(gtk::Align::Start)
@@ -285,15 +282,18 @@ impl PlayerBar {
         };
 
         // Item 1: Add to Playlist
-        let (btn_more_add_playlist, _, _) = make_more_item("list-add-symbolic", "Add to Playlist...");
+        let (btn_more_add_playlist, _, _) =
+            make_more_item("list-add-symbolic", "Add to Playlist...");
         more_box.append(&btn_more_add_playlist);
 
         // Item 2: Bookmark
-        let (btn_more_bookmark, _, _) = make_more_item("bookmark-new-symbolic", "Add Bookmark at Position (B)");
+        let (btn_more_bookmark, _, _) =
+            make_more_item("bookmark-new-symbolic", "Add Bookmark at Position (B)");
         more_box.append(&btn_more_bookmark);
 
         // Item 2: Download / Stash
-        let (btn_more_stash, more_stash_icon, more_stash_label) = make_more_item("folder-download-symbolic", "Download Track Offline");
+        let (btn_more_stash, more_stash_icon, more_stash_label) =
+            make_more_item("folder-download-symbolic", "Download Track Offline");
         more_box.append(&btn_more_stash);
 
         // Item 3: Share link
@@ -398,7 +398,8 @@ impl PlayerBar {
         sleep_hdr.append(&sleep_status_lbl);
         more_box.append(&sleep_hdr);
 
-        let on_sleep_timer: Rc<RefCell<Option<Box<dyn Fn(Option<u32>, bool)>>>> = Rc::new(RefCell::new(None));
+        let on_sleep_timer: Rc<RefCell<Option<Box<dyn Fn(Option<u32>, bool)>>>> =
+            Rc::new(RefCell::new(None));
 
         let sleep_grid_row1 = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
@@ -526,7 +527,8 @@ impl PlayerBar {
         });
 
         let bm_current_pos_ms = Rc::new(Cell::new(0u64));
-        let on_save_bookmark: Rc<RefCell<Option<Box<dyn Fn(u64, String)>>>> = Rc::new(RefCell::new(None));
+        let on_save_bookmark: Rc<RefCell<Option<Box<dyn Fn(u64, String)>>>> =
+            Rc::new(RefCell::new(None));
 
         let do_save = {
             let pop = bookmark_popover.clone();
@@ -535,7 +537,11 @@ impl PlayerBar {
             let save_cb = Rc::clone(&on_save_bookmark);
             move || {
                 let text = entry.text().trim().to_string();
-                let note = if text.is_empty() { "Bookmark".to_string() } else { text };
+                let note = if text.is_empty() {
+                    "Bookmark".to_string()
+                } else {
+                    text
+                };
                 let pos = pos_c.get();
                 pop.popdown();
                 if let Some(ref cb) = *save_cb.borrow() {
@@ -554,7 +560,9 @@ impl PlayerBar {
         bookmark_popover.connect_closed(move |pop| {
             if let Some(root) = pop.root().and_then(|r| r.downcast::<gtk::Window>().ok()) {
                 if let Some(focused) = gtk::prelude::GtkWindowExt::focus(&root) {
-                    if focused.is_ancestor(&bm_pop_closed) || &focused == bm_pop_closed.upcast_ref::<gtk::Widget>() {
+                    if focused.is_ancestor(&bm_pop_closed)
+                        || &focused == bm_pop_closed.upcast_ref::<gtk::Widget>()
+                    {
                         gtk::prelude::GtkWindowExt::set_focus(&root, None::<&gtk::Widget>);
                     }
                 }
@@ -766,7 +774,8 @@ impl PlayerBar {
         let on_speed_change: Rc<RefCell<Option<Box<dyn Fn(f64)>>>> = Rc::new(RefCell::new(None));
         let on_add_bookmark: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
         let on_stash_toggle: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
-        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
+        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> =
+            Rc::new(RefCell::new(None));
 
         let clear_cb_c = Rc::clone(&on_queue_clear);
         q_clear_btn.connect_clicked(move |_| {
@@ -919,7 +928,8 @@ impl PlayerBar {
     }
 
     pub fn update_position(&self, position_ms: u64, duration_ms: u64) {
-        self.time_current.set_label(&format_milliseconds(position_ms));
+        self.time_current
+            .set_label(&format_milliseconds(position_ms));
         if duration_ms > 0 {
             let pct = (position_ms as f64 / duration_ms as f64).clamp(0.0, 1.0);
             self.waveform.set_progress(pct);
@@ -941,7 +951,10 @@ impl PlayerBar {
 
     pub fn prompt_add_bookmark(&self, position_ms: u64, duration_ms: u64) {
         self.bm_current_pos_ms.set(position_ms);
-        self.bm_prompt_title.set_label(&format!("Add Bookmark at {}", format_milliseconds(position_ms)));
+        self.bm_prompt_title.set_label(&format!(
+            "Add Bookmark at {}",
+            format_milliseconds(position_ms)
+        ));
         self.bm_prompt_entry.set_text("");
 
         let pct = if duration_ms > 0 {
@@ -958,7 +971,10 @@ impl PlayerBar {
         let target_x = self
             .waveform
             .widget()
-            .compute_point(&self.wave_row, &gtk::graphene::Point::new(local_x as f32, 0.0))
+            .compute_point(
+                &self.wave_row,
+                &gtk::graphene::Point::new(local_x as f32, 0.0),
+            )
             .map(|pt| pt.x() as i32)
             .unwrap_or(local_x as i32);
 
@@ -993,17 +1009,20 @@ impl PlayerBar {
         match mode {
             crate::audio::types::RepeatMode::Off => {
                 self.btn_repeat.remove_css_class("active");
-                self.btn_repeat.set_icon_name("media-playlist-repeat-symbolic");
+                self.btn_repeat
+                    .set_icon_name("media-playlist-repeat-symbolic");
                 self.btn_repeat.set_tooltip_text(Some("Repeat: Off"));
             }
             crate::audio::types::RepeatMode::All => {
                 self.btn_repeat.add_css_class("active");
-                self.btn_repeat.set_icon_name("media-playlist-repeat-symbolic");
+                self.btn_repeat
+                    .set_icon_name("media-playlist-repeat-symbolic");
                 self.btn_repeat.set_tooltip_text(Some("Repeat: All"));
             }
             crate::audio::types::RepeatMode::One => {
                 self.btn_repeat.add_css_class("active");
-                self.btn_repeat.set_icon_name("media-playlist-repeat-song-symbolic");
+                self.btn_repeat
+                    .set_icon_name("media-playlist-repeat-song-symbolic");
                 self.btn_repeat.set_tooltip_text(Some("Repeat: One"));
             }
         }
@@ -1105,7 +1124,8 @@ impl PlayerBar {
     }
 
     pub fn update_queue(&self, current: Option<&Track>, queue: &[Track]) {
-        self.q_title_lbl.set_label(&format!("Up Next ({})", queue.len()));
+        self.q_title_lbl
+            .set_label(&format!("Up Next ({})", queue.len()));
 
         while let Some(child) = self.q_items_flow.first_child() {
             self.q_items_flow.remove(&child);
@@ -1132,9 +1152,17 @@ impl PlayerBar {
                 .icon_name("audio-x-generic-symbolic")
                 .css_classes(["track-card-artwork"])
                 .build();
-            crate::ui::image_loader::load_into_image(&art, curr.thumbnail_url().as_deref(), "audio-x-generic-symbolic");
+            crate::ui::image_loader::load_into_image(
+                &art,
+                curr.thumbnail_url().as_deref(),
+                "audio-x-generic-symbolic",
+            );
 
-            let meta = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).build();
+            let meta = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(2)
+                .hexpand(true)
+                .build();
             let t_lbl = gtk::Label::builder()
                 .label(&curr.title)
                 .css_classes(["track-card-title"])
@@ -1142,11 +1170,19 @@ impl PlayerBar {
                 .ellipsize(gtk::pango::EllipsizeMode::End)
                 .tooltip_text(&curr.title)
                 .build();
-            let a_lbl = gtk::Label::builder().label(curr.artist_name()).css_classes(["track-card-artist"]).xalign(0.0).build();
+            let a_lbl = gtk::Label::builder()
+                .label(curr.artist_name())
+                .css_classes(["track-card-artist"])
+                .xalign(0.0)
+                .build();
             meta.append(&t_lbl);
             meta.append(&a_lbl);
 
-            let d_lbl = gtk::Label::builder().label(&curr.duration_formatted()).css_classes(["time-label"]).valign(gtk::Align::Center).build();
+            let d_lbl = gtk::Label::builder()
+                .label(&curr.duration_formatted())
+                .css_classes(["time-label"])
+                .valign(gtk::Align::Center)
+                .build();
 
             row.append(&art);
             row.append(&meta);
@@ -1186,9 +1222,17 @@ impl PlayerBar {
                 .icon_name("audio-x-generic-symbolic")
                 .css_classes(["track-card-artwork"])
                 .build();
-            crate::ui::image_loader::load_into_image(&art, trk.thumbnail_url().as_deref(), "audio-x-generic-symbolic");
+            crate::ui::image_loader::load_into_image(
+                &art,
+                trk.thumbnail_url().as_deref(),
+                "audio-x-generic-symbolic",
+            );
 
-            let meta = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).build();
+            let meta = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(2)
+                .hexpand(true)
+                .build();
             let t_lbl = gtk::Label::builder()
                 .label(&trk.title)
                 .css_classes(["track-card-title"])
@@ -1196,11 +1240,19 @@ impl PlayerBar {
                 .ellipsize(gtk::pango::EllipsizeMode::End)
                 .tooltip_text(&trk.title)
                 .build();
-            let a_lbl = gtk::Label::builder().label(trk.artist_name()).css_classes(["track-card-artist"]).xalign(0.0).build();
+            let a_lbl = gtk::Label::builder()
+                .label(trk.artist_name())
+                .css_classes(["track-card-artist"])
+                .xalign(0.0)
+                .build();
             meta.append(&t_lbl);
             meta.append(&a_lbl);
 
-            let d_lbl = gtk::Label::builder().label(&trk.duration_formatted()).css_classes(["time-label"]).valign(gtk::Align::Center).build();
+            let d_lbl = gtk::Label::builder()
+                .label(&trk.duration_formatted())
+                .css_classes(["time-label"])
+                .valign(gtk::Align::Center)
+                .build();
 
             let remove_btn = gtk::Button::builder()
                 .icon_name("window-close-symbolic")
@@ -1254,11 +1306,13 @@ impl PlayerBar {
     pub fn set_stashed(&self, stashed: bool) {
         *self.is_stashed.borrow_mut() = stashed;
         if stashed {
-            self.more_stash_icon.set_icon_name(Some("emblem-ok-symbolic"));
+            self.more_stash_icon
+                .set_icon_name(Some("emblem-ok-symbolic"));
             self.more_stash_label.set_label("Remove from Offline Stash");
             self.btn_more_stash.add_css_class("btn-heart-liked");
         } else {
-            self.more_stash_icon.set_icon_name(Some("folder-download-symbolic"));
+            self.more_stash_icon
+                .set_icon_name(Some("folder-download-symbolic"));
             self.more_stash_label.set_label("Download Track Offline");
             self.btn_more_stash.remove_css_class("btn-heart-liked");
         }
@@ -1280,7 +1334,8 @@ impl PlayerBar {
         } else if let Some(rem) = remaining_sec_opt {
             let m = rem / 60;
             let s = rem % 60;
-            self.sleep_status_lbl.set_label(&format!("{:02}:{:02}", m, s));
+            self.sleep_status_lbl
+                .set_label(&format!("{:02}:{:02}", m, s));
         } else {
             self.sleep_status_lbl.set_label("Off");
         }
@@ -1366,6 +1421,9 @@ mod tests {
         pb.like_btn.emit_clicked();
         pb.like_btn.emit_clicked();
         assert_eq!(*states.borrow(), vec![true, false]);
-        assert_eq!(shared_current.borrow().as_ref().unwrap().user_favorite, Some(false));
+        assert_eq!(
+            shared_current.borrow().as_ref().unwrap().user_favorite,
+            Some(false)
+        );
     }
 }

@@ -2,12 +2,11 @@ use anyhow::Result;
 #[cfg(target_os = "linux")]
 use mpris_server::zbus::{self, fdo};
 #[cfg(target_os = "linux")]
-use mpris_server::{
-    Metadata, PlaybackRate, PlayerInterface, Property,
-    RootInterface, Server, Time, TrackId, Volume,
-};
-#[cfg(target_os = "linux")]
 pub use mpris_server::{LoopStatus, PlaybackStatus};
+#[cfg(target_os = "linux")]
+use mpris_server::{
+    Metadata, PlaybackRate, PlayerInterface, Property, RootInterface, Server, Time, TrackId, Volume,
+};
 
 #[cfg(not(target_os = "linux"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,8 +43,8 @@ pub enum MprisCommand {
     Next,
     Previous,
     Stop,
-    Seek(i64),          // Relative seek offset in ms
-    SetPosition(u64),   // Absolute target position in ms
+    Seek(i64),        // Relative seek offset in ms
+    SetPosition(u64), // Absolute target position in ms
     SetVolume(f64),
     SetShuffle(bool),
     SetLoopStatus(LoopStatus),
@@ -102,7 +101,9 @@ fn build_metadata(track: Option<&Track>) -> Metadata {
             .artist(vec![t.artist_name().to_string()])
             .length(Time::from_micros((t.duration * 1000) as i64));
 
-        if let Ok(obj_path) = zbus::ObjectPath::try_from(format!("/org/mpris/MediaPlayer2/track/{}", t.id)) {
+        if let Ok(obj_path) =
+            zbus::ObjectPath::try_from(format!("/org/mpris/MediaPlayer2/track/{}", t.id))
+        {
             b = b.trackid(TrackId::from(obj_path));
         }
 
@@ -209,7 +210,9 @@ impl PlayerInterface for MprisHandler {
     }
 
     async fn seek(&self, offset: Time) -> fdo::Result<()> {
-        let _ = self.cmd_tx.send(MprisCommand::Seek(offset.as_micros() as i64 / 1000));
+        let _ = self
+            .cmd_tx
+            .send(MprisCommand::Seek(offset.as_micros() as i64 / 1000));
         Ok(())
     }
 
@@ -328,7 +331,10 @@ impl MprisService {
             }
             Err(e) => {
                 error!("Could not register MPRIS D-Bus service: {}", e);
-                Ok(Self { handler, server: None })
+                Ok(Self {
+                    handler,
+                    server: None,
+                })
             }
         }
     }
@@ -337,28 +343,36 @@ impl MprisService {
         self.handler.set_track(track.cloned());
         if let Some(ref server) = self.server {
             let metadata = build_metadata(track);
-            let _ = server.properties_changed([Property::Metadata(metadata)]).await;
+            let _ = server
+                .properties_changed([Property::Metadata(metadata)])
+                .await;
         }
     }
 
     pub async fn update_status(&self, status: PlaybackStatus) {
         self.handler.set_playback_status(status);
         if let Some(ref server) = self.server {
-            let _ = server.properties_changed([Property::PlaybackStatus(status)]).await;
+            let _ = server
+                .properties_changed([Property::PlaybackStatus(status)])
+                .await;
         }
     }
 
     pub async fn update_shuffle(&self, shuffle: bool) {
         self.handler.shuffle.store(shuffle, Ordering::Relaxed);
         if let Some(ref server) = self.server {
-            let _ = server.properties_changed([Property::Shuffle(shuffle)]).await;
+            let _ = server
+                .properties_changed([Property::Shuffle(shuffle)])
+                .await;
         }
     }
 
     pub async fn update_loop_status(&self, loop_status: LoopStatus) {
         *self.handler.loop_status.lock().unwrap() = loop_status;
         if let Some(ref server) = self.server {
-            let _ = server.properties_changed([Property::LoopStatus(loop_status)]).await;
+            let _ = server
+                .properties_changed([Property::LoopStatus(loop_status)])
+                .await;
         }
     }
 
@@ -366,7 +380,9 @@ impl MprisService {
         self.handler.set_position_micros(pos_us);
         if let Some(ref server) = self.server {
             let time = Time::from_micros(pos_us as i64);
-            let _ = server.emit(mpris_server::Signal::Seeked { position: time }).await;
+            let _ = server
+                .emit(mpris_server::Signal::Seeked { position: time })
+                .await;
         }
     }
 }
@@ -374,7 +390,10 @@ impl MprisService {
 #[cfg(target_os = "windows")]
 mod win_smtc {
     use super::*;
-    use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig};
+    use souvlaki::{
+        MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition,
+        PlatformConfig,
+    };
     use std::ffi::c_void;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
@@ -435,7 +454,12 @@ mod win_smtc {
             lp_param: *mut c_void,
         ) -> Hwnd;
         fn DefWindowProcW(h_wnd: Hwnd, msg: u32, w_param: usize, l_param: isize) -> isize;
-        fn GetMessageW(lp_msg: *mut Msg, h_wnd: Hwnd, w_msg_filter_min: u32, w_msg_filter_max: u32) -> i32;
+        fn GetMessageW(
+            lp_msg: *mut Msg,
+            h_wnd: Hwnd,
+            w_msg_filter_min: u32,
+            w_msg_filter_max: u32,
+        ) -> i32;
         fn TranslateMessage(lp_msg: *const Msg) -> i32;
         fn DispatchMessageW(lp_msg: *const Msg) -> isize;
     }
@@ -545,7 +569,8 @@ mod win_smtc {
                 };
 
                 if hwnd.is_null() {
-                    let _ = ready_tx.send(Err(anyhow::anyhow!("Failed to create SMTC message window")));
+                    let _ =
+                        ready_tx.send(Err(anyhow::anyhow!("Failed to create SMTC message window")));
                     return;
                 }
 
@@ -558,7 +583,10 @@ mod win_smtc {
                 let mut controls = match MediaControls::new(config) {
                     Ok(c) => c,
                     Err(e) => {
-                        let _ = ready_tx.send(Err(anyhow::anyhow!("Failed to initialize Windows SMTC: {:?}", e)));
+                        let _ = ready_tx.send(Err(anyhow::anyhow!(
+                            "Failed to initialize Windows SMTC: {:?}",
+                            e
+                        )));
                         return;
                     }
                 };
@@ -596,7 +624,10 @@ mod win_smtc {
                         let _ = cmd_tx.send(c);
                     }
                 }) {
-                    let _ = ready_tx.send(Err(anyhow::anyhow!("Failed to attach Windows SMTC handler: {:?}", e)));
+                    let _ = ready_tx.send(Err(anyhow::anyhow!(
+                        "Failed to attach Windows SMTC handler: {:?}",
+                        e
+                    )));
                     return;
                 }
 
@@ -611,7 +642,8 @@ mod win_smtc {
                                 match op {
                                     SmtcOp::Metadata(track_opt) => {
                                         if let Some(t) = track_opt {
-                                            let cover = t.best_artwork_url().or_else(|| t.thumbnail_url());
+                                            let cover =
+                                                t.best_artwork_url().or_else(|| t.thumbnail_url());
                                             let dur = if t.duration > 0 {
                                                 Some(Duration::from_millis(t.duration))
                                             } else {
@@ -625,7 +657,10 @@ mod win_smtc {
                                                 cover_url: cover.as_deref(),
                                             });
                                             if let Err(e) = res {
-                                                warn!("Windows SMTC set_metadata with cover failed ({:?}), retrying without cover", e);
+                                                warn!(
+                                                    "Windows SMTC set_metadata with cover failed ({:?}), retrying without cover",
+                                                    e
+                                                );
                                                 let _ = controls.set_metadata(MediaMetadata {
                                                     title: Some(&t.title),
                                                     artist: Some(t.artist_name()),
@@ -638,11 +673,17 @@ mod win_smtc {
                                             let _ = controls.set_metadata(MediaMetadata::default());
                                         }
                                     }
-                                    SmtcOp::Status(status, pos_us) | SmtcOp::Seeked(status, pos_us) => {
-                                        let pos = Some(MediaPosition(Duration::from_micros(pos_us)));
+                                    SmtcOp::Status(status, pos_us)
+                                    | SmtcOp::Seeked(status, pos_us) => {
+                                        let pos =
+                                            Some(MediaPosition(Duration::from_micros(pos_us)));
                                         let pb = match status {
-                                            PlaybackStatus::Playing => MediaPlayback::Playing { progress: pos },
-                                            PlaybackStatus::Paused => MediaPlayback::Paused { progress: pos },
+                                            PlaybackStatus::Playing => {
+                                                MediaPlayback::Playing { progress: pos }
+                                            }
+                                            PlaybackStatus::Paused => {
+                                                MediaPlayback::Paused { progress: pos }
+                                            }
                                             PlaybackStatus::Stopped => MediaPlayback::Stopped,
                                         };
                                         let _ = controls.set_playback(pb);
@@ -669,7 +710,11 @@ mod win_smtc {
                 }
             };
 
-            Ok(Self { handler, op_tx, hwnd })
+            Ok(Self {
+                handler,
+                op_tx,
+                hwnd,
+            })
         }
 
         fn send_op(&self, op: SmtcOp) {
@@ -726,7 +771,9 @@ pub struct MprisService {
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 impl MprisService {
     pub async fn start(_cmd_tx: UnboundedSender<MprisCommand>) -> Result<Self> {
-        Ok(Self { handler: MprisHandler })
+        Ok(Self {
+            handler: MprisHandler,
+        })
     }
 
     pub async fn update_metadata(&self, _track: Option<&Track>) {}

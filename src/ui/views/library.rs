@@ -1,5 +1,5 @@
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -155,17 +155,22 @@ impl LibraryView {
         let current_tab = Rc::new(RefCell::new(LibraryTab::Likes));
         let is_authenticated = Rc::new(std::cell::Cell::new(false));
         let on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>> = Rc::new(RefCell::new(None));
-        let on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>> = Rc::new(RefCell::new(None));
-        let on_tab_change: Rc<RefCell<Option<Box<dyn Fn(LibraryTab)>>>> = Rc::new(RefCell::new(None));
+        let on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>> =
+            Rc::new(RefCell::new(None));
+        let on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>> =
+            Rc::new(RefCell::new(None));
+        let on_tab_change: Rc<RefCell<Option<Box<dyn Fn(LibraryTab)>>>> =
+            Rc::new(RefCell::new(None));
         let on_refresh: Rc<RefCell<Option<Box<dyn Fn(LibraryTab)>>>> = Rc::new(RefCell::new(None));
         let on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
+        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> =
+            Rc::new(RefCell::new(None));
         let on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
         let on_artist_click: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
         let on_remove_stash: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
         let on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>> = Rc::new(RefCell::new(None));
+        let is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>> =
+            Rc::new(RefCell::new(None));
         let current_tracks = Rc::new(RefCell::new(Vec::new()));
 
         let refresh_tab_c = Rc::clone(&current_tab);
@@ -330,7 +335,9 @@ impl LibraryView {
                     }
                 }
                 LibraryTab::History => "No playback history recorded yet.",
-                LibraryTab::Stash => "No offline stashed tracks yet. Click the download icon on any track to stash it for offline playback.",
+                LibraryTab::Stash => {
+                    "No offline stashed tracks yet. Click the download icon on any track to stash it for offline playback."
+                }
                 LibraryTab::Playlists => "",
             };
 
@@ -437,9 +444,17 @@ impl LibraryView {
         };
 
         let like_btn = gtk::Button::builder()
-            .icon_name(if is_liked { "starred-symbolic" } else { "non-starred-symbolic" })
+            .icon_name(if is_liked {
+                "starred-symbolic"
+            } else {
+                "non-starred-symbolic"
+            })
             .css_classes(["btn-card-like"])
-            .tooltip_text(if is_liked { "Unlike track" } else { "Like track" })
+            .tooltip_text(if is_liked {
+                "Unlike track"
+            } else {
+                "Like track"
+            })
             .valign(gtk::Align::Center)
             .build();
         if is_liked {

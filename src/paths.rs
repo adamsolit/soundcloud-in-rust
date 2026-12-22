@@ -43,8 +43,7 @@ pub fn config_dir() -> PathBuf {
 /// - Windows: %LOCALAPPDATA%\cloudpulse\cache
 /// - Linux: $XDG_CACHE_HOME/cloudpulse or ~/.cache/cloudpulse
 pub fn cache_dir() -> PathBuf {
-    let base = dirs::cache_dir()
-        .unwrap_or_else(|| data_dir());
+    let base = dirs::cache_dir().unwrap_or_else(|| data_dir());
 
     let dir = base.join("cloudpulse");
     let _ = std::fs::create_dir_all(&dir);

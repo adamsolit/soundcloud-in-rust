@@ -1,5 +1,5 @@
-use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
-use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
+use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
+use aes_gcm::{Aes256Gcm, KeyInit, Nonce, aead::Aead};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -65,15 +65,40 @@ pub fn scan_for_soundcloud_cookies_report() -> CookieScanReport {
             &[".config", "yandex-browser"],
             // Flatpak browsers
             &[".var", "app", "org.mozilla.firefox", ".mozilla", "firefox"],
-            &[".var", "app", "org.mozilla.firefox", ".config", "mozilla", "firefox"],
+            &[
+                ".var",
+                "app",
+                "org.mozilla.firefox",
+                ".config",
+                "mozilla",
+                "firefox",
+            ],
             &[".var", "app", "app.zen_browser.zen", ".zen"],
             &[".var", "app", "app.zen_browser.zen", ".config", "zen"],
             &[".var", "app", "io.gitlab.librewolf-community", ".librewolf"],
             &[".var", "app", "one.ablaze.floorp", ".floorp"],
-            &[".var", "app", "com.google.Chrome", "config", "google-chrome"],
+            &[
+                ".var",
+                "app",
+                "com.google.Chrome",
+                "config",
+                "google-chrome",
+            ],
             &[".var", "app", "org.chromium.Chromium", "config", "chromium"],
-            &[".var", "app", "com.brave.Browser", "config", "BraveSoftware"],
-            &[".var", "app", "com.microsoft.Edge", "config", "microsoft-edge"],
+            &[
+                ".var",
+                "app",
+                "com.brave.Browser",
+                "config",
+                "BraveSoftware",
+            ],
+            &[
+                ".var",
+                "app",
+                "com.microsoft.Edge",
+                "config",
+                "microsoft-edge",
+            ],
             &[".var", "app", "com.vivaldi.Vivaldi", "config", "vivaldi"],
             &[".var", "app", "com.opera.Opera", "config", "opera"],
             // Snap browsers
@@ -197,7 +222,10 @@ pub fn scan_for_soundcloud_cookies_report() -> CookieScanReport {
     // Prioritize most recently updated cookie DBs (accounting for -wal sidecar mtime)
     candidate_dbs.sort_by(|a, b| effective_mtime(b).cmp(&effective_mtime(a)));
 
-    debug!("Scanning {} cookie databases for SoundCloud session...", candidate_dbs.len());
+    debug!(
+        "Scanning {} cookie databases for SoundCloud session...",
+        candidate_dbs.len()
+    );
 
     #[cfg(not(target_os = "windows"))]
     let linux_secrets = collect_linux_chromium_secrets();
@@ -227,7 +255,10 @@ pub fn scan_for_soundcloud_cookies_report() -> CookieScanReport {
         }
         for token in outcome.tokens {
             if !report.tokens.contains(&token) {
-                info!("Found candidate non-expired SoundCloud session token in {:?}", db_path);
+                info!(
+                    "Found candidate non-expired SoundCloud session token in {:?}",
+                    db_path
+                );
                 report.tokens.push(token);
             }
         }
@@ -362,7 +393,10 @@ fn collect_sqlite_files(
         }
         let fname = entry.file_name();
         let fname_str = fname.to_string_lossy();
-        if SKIP_DIRS.iter().any(|skip| fname_str.eq_ignore_ascii_case(skip)) {
+        if SKIP_DIRS
+            .iter()
+            .any(|skip| fname_str.eq_ignore_ascii_case(skip))
+        {
             continue;
         }
         collect_sqlite_files(&path, depth + 1, seen, results);
@@ -483,7 +517,10 @@ fn extract_tokens_from_cookies_db(
              AND name = 'oauth_token'
              ORDER BY creation_utc DESC;";
 
-        if let Ok(mut stmt) = conn.prepare(query_sql).or_else(|_| conn.prepare(fallback_sql)) {
+        if let Ok(mut stmt) = conn
+            .prepare(query_sql)
+            .or_else(|_| conn.prepare(fallback_sql))
+        {
             let rows_collected: Vec<(String, Vec<u8>, String)> = stmt
                 .query_map([], |row| {
                     let val: String = row.get(0).unwrap_or_default();
@@ -495,7 +532,10 @@ fn extract_tokens_from_cookies_db(
                 .unwrap_or_default();
 
             #[cfg(target_os = "windows")]
-            let win_master_key = if rows_collected.iter().any(|(v, e, _)| v.trim().is_empty() && !e.is_empty()) {
+            let win_master_key = if rows_collected
+                .iter()
+                .any(|(v, e, _)| v.trim().is_empty() && !e.is_empty())
+            {
                 load_windows_chromium_master_key(path)
             } else {
                 None
@@ -515,14 +555,19 @@ fn extract_tokens_from_cookies_db(
                     }
 
                     #[cfg(not(target_os = "windows"))]
-                    if let Some(dec) = decrypt_linux_chromium_cookie(&enc, &host_key, meta_version, linux_secrets) {
+                    if let Some(dec) =
+                        decrypt_linux_chromium_cookie(&enc, &host_key, meta_version, linux_secrets)
+                    {
                         push_if_valid(&dec, &mut outcome.tokens);
                     }
 
                     #[cfg(target_os = "windows")]
-                    if let Some(dec) =
-                        decrypt_windows_chromium_cookie(&enc, &host_key, meta_version, win_master_key.as_deref())
-                    {
+                    if let Some(dec) = decrypt_windows_chromium_cookie(
+                        &enc,
+                        &host_key,
+                        meta_version,
+                        win_master_key.as_deref(),
+                    ) {
                         push_if_valid(&dec, &mut outcome.tokens);
                     }
                 }
@@ -554,7 +599,11 @@ fn looks_like_soundcloud_token(s: &str) -> bool {
 
 /// Strips Chromium 130+ (`meta.version >= 24`) 32-byte `SHA-256(host_key)` prefix if present
 /// and validates the decoded UTF-8 cookie value.
-pub fn extract_chromium_plaintext(plaintext: &[u8], host_key: &str, meta_version: i64) -> Option<String> {
+pub fn extract_chromium_plaintext(
+    plaintext: &[u8],
+    host_key: &str,
+    meta_version: i64,
+) -> Option<String> {
     // 1. Exact SHA-256 domain hash check (Chromium 130+ / cookie DB schema v24+)
     if plaintext.len() > 32 {
         let stripped_dot = host_key.trim_start_matches('.');
@@ -654,7 +703,12 @@ fn collect_linux_chromium_secrets() -> Vec<String> {
 
     // 1. Secret Service (GNOME Keyring / KeePassXC / libsecret): fetch ALL Chromium-family Safe Storage keys in one shot
     if let Ok(out) = std::process::Command::new("secret-tool")
-        .args(["search", "--all", "xdg:schema", "chrome_libsecret_os_crypt_password_v2"])
+        .args([
+            "search",
+            "--all",
+            "xdg:schema",
+            "chrome_libsecret_os_crypt_password_v2",
+        ])
         .output()
     {
         let combined = format!(
@@ -725,7 +779,10 @@ fn collect_linux_chromium_secrets() -> Vec<String> {
         }
     }
 
-    debug!("Collected {} Linux Chromium safe-storage key(s)", secrets.len());
+    debug!(
+        "Collected {} Linux Chromium safe-storage key(s)",
+        secrets.len()
+    );
     secrets
 }
 
@@ -738,22 +795,30 @@ fn decrypt_linux_chromium_cookie(
 ) -> Option<String> {
     if raw.starts_with(b"v10") {
         // v10 on Linux always uses hardcoded "peanuts" first
-        if let Some(tok) = decrypt_linux_chromium_cookie_with_password(raw, "peanuts", host_key, meta_version) {
+        if let Some(tok) =
+            decrypt_linux_chromium_cookie_with_password(raw, "peanuts", host_key, meta_version)
+        {
             return Some(tok);
         }
         for secret in keyring_secrets {
-            if let Some(tok) = decrypt_linux_chromium_cookie_with_password(raw, secret, host_key, meta_version) {
+            if let Some(tok) =
+                decrypt_linux_chromium_cookie_with_password(raw, secret, host_key, meta_version)
+            {
                 return Some(tok);
             }
         }
     } else {
         // v11 on Linux uses Secret Service / KWallet safe-storage keys first, falling back to "peanuts"
         for secret in keyring_secrets {
-            if let Some(tok) = decrypt_linux_chromium_cookie_with_password(raw, secret, host_key, meta_version) {
+            if let Some(tok) =
+                decrypt_linux_chromium_cookie_with_password(raw, secret, host_key, meta_version)
+            {
                 return Some(tok);
             }
         }
-        if let Some(tok) = decrypt_linux_chromium_cookie_with_password(raw, "peanuts", host_key, meta_version) {
+        if let Some(tok) =
+            decrypt_linux_chromium_cookie_with_password(raw, "peanuts", host_key, meta_version)
+        {
             return Some(tok);
         }
     }
@@ -848,14 +913,12 @@ fn load_windows_chromium_master_key(cookies_db_path: &Path) -> Option<Vec<u8>> {
     let text = std::fs::read_to_string(&local_state_path).ok()?;
     let json: serde_json::Value = serde_json::from_str(&text).ok()?;
     let enc_key_b64 = json.get("os_crypt")?.get("encrypted_key")?.as_str()?;
-    let decoded = base64::engine::general_purpose::STANDARD.decode(enc_key_b64).ok()?;
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(enc_key_b64)
+        .ok()?;
     let dpapi_blob = decoded.strip_prefix(b"DPAPI")?;
     let key = dpapi_unprotect(dpapi_blob)?;
-    if key.len() == 32 {
-        Some(key)
-    } else {
-        None
-    }
+    if key.len() == 32 { Some(key) } else { None }
 }
 
 #[cfg(target_os = "windows")]
@@ -893,7 +956,12 @@ fn sha1(data: &[u8]) -> [u8; 20] {
     for chunk in msg.chunks_exact(64) {
         let mut w = [0u32; 80];
         for i in 0..16 {
-            w[i] = u32::from_be_bytes([chunk[i * 4], chunk[i * 4 + 1], chunk[i * 4 + 2], chunk[i * 4 + 3]]);
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
         }
         for i in 16..80 {
             w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
@@ -912,7 +980,12 @@ fn sha1(data: &[u8]) -> [u8; 20] {
                 40..=59 => ((b & c) | (b & d) | (c & d), 0x8f1bbcdcu32),
                 _ => (b ^ c ^ d, 0xca62c1d6u32),
             };
-            let temp = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(w[i]);
+            let temp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(w[i]);
             e = d;
             d = c;
             c = b.rotate_left(30);
@@ -987,7 +1060,13 @@ mod tests {
             report.locked_browsers,
             report.app_bound_v20_browsers
         );
-        assert!(report.dbs_scanned > 0, "Expected at least one local browser DB");
-        assert!(!report.tokens.is_empty(), "Expected at least one decrypted SoundCloud token");
+        assert!(
+            report.dbs_scanned > 0,
+            "Expected at least one local browser DB"
+        );
+        assert!(
+            !report.tokens.is_empty(),
+            "Expected at least one decrypted SoundCloud token"
+        );
     }
 }

@@ -120,7 +120,11 @@ impl PlaybackQueue {
             if let Some(ref curr) = self.current {
                 let pool_len = self.original_pool.len();
                 if pool_len > 0 {
-                    let curr_idx = self.original_pool.iter().position(|t| t.id == curr.id).unwrap_or(0);
+                    let curr_idx = self
+                        .original_pool
+                        .iter()
+                        .position(|t| t.id == curr.id)
+                        .unwrap_or(0);
                     let mut remaining = self.items.clone();
                     remaining.sort_by_key(|t| {
                         if let Some(idx) = self.original_pool.iter().position(|p| p.id == t.id) {

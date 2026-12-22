@@ -1,5 +1,5 @@
-use serde::{Deserialize, Serialize};
 use crate::models::user::UserProfile;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConversationMessage {
@@ -29,7 +29,10 @@ pub struct Conversation {
 
 impl Conversation {
     pub fn other_user(&self, current_user_id: u64) -> Option<&UserProfile> {
-        self.users.iter().find(|u| u.id != current_user_id).or_else(|| self.users.first())
+        self.users
+            .iter()
+            .find(|u| u.id != current_user_id)
+            .or_else(|| self.users.first())
     }
 
     pub fn display_title(&self, current_user_id: u64) -> String {

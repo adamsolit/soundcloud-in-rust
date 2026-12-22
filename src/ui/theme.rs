@@ -58,10 +58,16 @@ mod tests {
 
     #[test]
     fn test_theme_defaults() {
-        assert_eq!(AppTheme::from_str("anthropic"), AppTheme::AnthropicClassical);
+        assert_eq!(
+            AppTheme::from_str("anthropic"),
+            AppTheme::AnthropicClassical
+        );
         assert_eq!(AppTheme::from_str("obsidian"), AppTheme::AnthropicClassical);
         assert_eq!(AppTheme::from_str("unknown"), AppTheme::AnthropicClassical);
         assert_eq!(AppTheme::AnthropicClassical.as_str(), "anthropic");
-        assert_eq!(AppTheme::AnthropicClassical.display_name(), "Carbon Monochrome");
+        assert_eq!(
+            AppTheme::AnthropicClassical.display_name(),
+            "Carbon Monochrome"
+        );
     }
 }

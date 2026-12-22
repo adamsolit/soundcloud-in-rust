@@ -1,5 +1,5 @@
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -203,20 +203,27 @@ impl PlaylistView {
         let is_authenticated = Rc::new(std::cell::Cell::new(false));
         let current_user_id: Rc<std::cell::Cell<Option<u64>>> = Rc::new(std::cell::Cell::new(None));
         let on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>> = Rc::new(RefCell::new(None));
-        let on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>> = Rc::new(RefCell::new(None));
-        let on_unlike_playlist: Rc<RefCell<Option<Box<dyn Fn(u64, bool)>>>> = Rc::new(RefCell::new(None));
+        let on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>> =
+            Rc::new(RefCell::new(None));
+        let on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>> =
+            Rc::new(RefCell::new(None));
+        let on_unlike_playlist: Rc<RefCell<Option<Box<dyn Fn(u64, bool)>>>> =
+            Rc::new(RefCell::new(None));
         let on_select_playlist: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
-        let on_create_playlist: Rc<RefCell<Option<Box<dyn Fn(CreatePlaylistPayload)>>>> = Rc::new(RefCell::new(None));
+        let on_create_playlist: Rc<RefCell<Option<Box<dyn Fn(CreatePlaylistPayload)>>>> =
+            Rc::new(RefCell::new(None));
         let on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_remove_track: Rc<RefCell<Option<Box<dyn Fn(u64, u64)>>>> = Rc::new(RefCell::new(None));
+        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> =
+            Rc::new(RefCell::new(None));
+        let on_remove_track: Rc<RefCell<Option<Box<dyn Fn(u64, u64)>>>> =
+            Rc::new(RefCell::new(None));
         let on_refresh_list: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
         let on_refresh_detail: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
         let on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
         let on_artist_click: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
         let on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>> = Rc::new(RefCell::new(None));
+        let is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>> =
+            Rc::new(RefCell::new(None));
 
         let ref_list_cb = Rc::clone(&on_refresh_list);
         btn_refresh_list.connect_clicked(move |_| {
@@ -531,7 +538,8 @@ impl PlaylistView {
         click_area.add_controller(click_gesture);
 
         // 2. Delete (if owned) or Unlike (if saved) button & Open button indicator
-        let is_owned = playlist.owner_id().is_some() && playlist.owner_id() == self.current_user_id.get();
+        let is_owned =
+            playlist.owner_id().is_some() && playlist.owner_id() == self.current_user_id.get();
         let unlike_btn = if is_owned {
             gtk::Button::builder()
                 .icon_name("user-trash-symbolic")
@@ -599,27 +607,37 @@ impl PlaylistView {
 
     /// Sets and opens the playlist detail view with all tracks
     pub fn open_playlist_detail(&self, playlist: Playlist) {
-        let is_owned = playlist.owner_id().is_some() && playlist.owner_id() == self.current_user_id.get();
+        let is_owned =
+            playlist.owner_id().is_some() && playlist.owner_id() == self.current_user_id.get();
         let playlist_id = playlist.id;
         *self.current_detail_playlist.borrow_mut() = Some(playlist.clone());
 
         self.detail_title.set_label(&playlist.title);
-        self.detail_author.set_label(&format!("By {}", playlist.author_name()));
+        self.detail_author
+            .set_label(&format!("By {}", playlist.author_name()));
 
         let count = playlist.track_count.unwrap_or(playlist.tracks.len() as u64);
-        let visibility = if playlist.is_public == Some(false) { "Private Playlist" } else { "Playlist" };
-        self.detail_meta.set_label(&format!("{} • {} tracks", visibility, count));
+        let visibility = if playlist.is_public == Some(false) {
+            "Private Playlist"
+        } else {
+            "Playlist"
+        };
+        self.detail_meta
+            .set_label(&format!("{} • {} tracks", visibility, count));
 
         if is_owned {
             self.btn_unlike_playlist.set_label("Delete Playlist");
-            self.btn_unlike_playlist.set_icon_name("user-trash-symbolic");
+            self.btn_unlike_playlist
+                .set_icon_name("user-trash-symbolic");
             self.btn_unlike_playlist.remove_css_class("active");
-            self.btn_unlike_playlist.set_tooltip_text(Some("Permanently delete this playlist from SoundCloud"));
+            self.btn_unlike_playlist
+                .set_tooltip_text(Some("Permanently delete this playlist from SoundCloud"));
         } else {
             self.btn_unlike_playlist.set_label("Unlike");
             self.btn_unlike_playlist.set_icon_name("starred-symbolic");
             self.btn_unlike_playlist.add_css_class("active");
-            self.btn_unlike_playlist.set_tooltip_text(Some("Unlike and remove this playlist from your library"));
+            self.btn_unlike_playlist
+                .set_tooltip_text(Some("Unlike and remove this playlist from your library"));
         }
 
         let cover_url = playlist.cover_url();
@@ -645,7 +663,13 @@ impl PlaylistView {
         } else {
             let all_tracks = playlist.tracks.clone();
             for (idx, track) in playlist.tracks.iter().enumerate() {
-                let row = self.create_detail_track_row(track.clone(), idx, all_tracks.clone(), playlist_id, is_owned);
+                let row = self.create_detail_track_row(
+                    track.clone(),
+                    idx,
+                    all_tracks.clone(),
+                    playlist_id,
+                    is_owned,
+                );
                 self.detail_tracks_flow.append(&row);
             }
         }
@@ -722,8 +746,16 @@ impl PlaylistView {
 
         // 4. Like button
         let is_liked = track.user_favorite.unwrap_or(false);
-        let like_icon = if is_liked { "starred-symbolic" } else { "non-starred-symbolic" };
-        let like_tooltip = if is_liked { "Unlike track" } else { "Like track" };
+        let like_icon = if is_liked {
+            "starred-symbolic"
+        } else {
+            "non-starred-symbolic"
+        };
+        let like_tooltip = if is_liked {
+            "Unlike track"
+        } else {
+            "Like track"
+        };
 
         let like_btn = gtk::Button::builder()
             .icon_name(like_icon)
@@ -1027,7 +1059,11 @@ fn show_create_playlist_dialog(
             let payload = CreatePlaylistPayload {
                 title: t,
                 description: if desc.is_empty() { None } else { Some(desc) },
-                sharing: if is_priv { "private".to_string() } else { "public".to_string() },
+                sharing: if is_priv {
+                    "private".to_string()
+                } else {
+                    "public".to_string()
+                },
                 tracks: Vec::new(),
             };
             if let Some(ref cb) = *on_create.borrow() {
@@ -1243,7 +1279,11 @@ where
                     .build();
 
                 let count = pl.track_count.unwrap_or(pl.tracks.len() as u64);
-                let vis = if pl.is_public == Some(false) { "Private • " } else { "" };
+                let vis = if pl.is_public == Some(false) {
+                    "Private • "
+                } else {
+                    ""
+                };
                 let meta = gtk::Label::builder()
                     .label(&format!("{}{} tracks", vis, count))
                     .css_classes(["time-label"])

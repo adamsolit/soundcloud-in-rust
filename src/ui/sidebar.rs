@@ -1,7 +1,7 @@
-use gtk4 as gtk;
 use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -59,7 +59,8 @@ impl Sidebar {
         brand_box.set_hexpand_set(true);
 
         let svg_bytes = glib::Bytes::from_static(include_bytes!("../../assets/soundcloud.svg"));
-        let png_bytes = glib::Bytes::from_static(include_bytes!("../../assets/soundcloud_logo.png"));
+        let png_bytes =
+            glib::Bytes::from_static(include_bytes!("../../assets/soundcloud_logo.png"));
         let texture = gdk::Texture::from_bytes(&svg_bytes)
             .or_else(|_| gdk::Texture::from_bytes(&png_bytes))
             .ok();
@@ -98,7 +99,11 @@ impl Sidebar {
         container.append(&brand_box);
 
         let nav_items = [
-            (NavTarget::Discover, "media-playback-start-symbolic", "Discover"),
+            (
+                NavTarget::Discover,
+                "media-playback-start-symbolic",
+                "Discover",
+            ),
             (NavTarget::Search, "system-search-symbolic", "Search"),
             (NavTarget::Library, "starred-symbolic", "Library"),
             (NavTarget::Upload, "document-send-symbolic", "Upload"),
@@ -109,7 +114,8 @@ impl Sidebar {
         let mut labels = Vec::new();
         let mut btn_boxes = Vec::new();
         let on_navigate: Rc<RefCell<Option<Box<dyn Fn(NavTarget)>>>> = Rc::new(RefCell::new(None));
-        let on_collapse_changed: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> = Rc::new(RefCell::new(None));
+        let on_collapse_changed: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> =
+            Rc::new(RefCell::new(None));
 
         for (target, icon_name, label_text) in nav_items {
             let btn_box = gtk::Box::builder()
@@ -168,10 +174,7 @@ impl Sidebar {
         }
 
         // Bottom spacer to push content up cleanly
-        let spacer = gtk::Box::builder()
-            .vexpand(true)
-            .hexpand(false)
-            .build();
+        let spacer = gtk::Box::builder().vexpand(true).hexpand(false).build();
         spacer.set_hexpand_set(true);
         container.append(&spacer);
 

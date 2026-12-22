@@ -1,10 +1,10 @@
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::models::comment::Comment;
-use crate::models::track::{format_milliseconds, Track};
+use crate::models::track::{Track, format_milliseconds};
 use crate::ui::waveform_widget::WaveformWidget;
 
 pub struct TrackDetailView {
@@ -298,14 +298,20 @@ impl TrackDetailView {
         let is_liked = Rc::new(std::cell::Cell::new(false));
         let current_position_ms = Rc::new(RefCell::new(0));
         let on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>> = Rc::new(RefCell::new(None));
-        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
+        let on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>> =
+            Rc::new(RefCell::new(None));
+        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> =
+            Rc::new(RefCell::new(None));
         let on_seek: Rc<RefCell<Option<Box<dyn Fn(f64)>>>> = Rc::new(RefCell::new(None));
-        let on_jump_timestamp: Rc<RefCell<Option<Box<dyn Fn(Track, u64)>>>> = Rc::new(RefCell::new(None));
-        let on_post_comment: Rc<RefCell<Option<Box<dyn Fn(u64, String, u64)>>>> = Rc::new(RefCell::new(None));
+        let on_jump_timestamp: Rc<RefCell<Option<Box<dyn Fn(Track, u64)>>>> =
+            Rc::new(RefCell::new(None));
+        let on_post_comment: Rc<RefCell<Option<Box<dyn Fn(u64, String, u64)>>>> =
+            Rc::new(RefCell::new(None));
         let on_select_user: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
-        let on_add_bookmark: Rc<RefCell<Option<Box<dyn Fn(u64, u64, String)>>>> = Rc::new(RefCell::new(None));
-        let on_edit_bookmark: Rc<RefCell<Option<Box<dyn Fn(i64, String)>>>> = Rc::new(RefCell::new(None));
+        let on_add_bookmark: Rc<RefCell<Option<Box<dyn Fn(u64, u64, String)>>>> =
+            Rc::new(RefCell::new(None));
+        let on_edit_bookmark: Rc<RefCell<Option<Box<dyn Fn(i64, String)>>>> =
+            Rc::new(RefCell::new(None));
         let on_delete_bookmark: Rc<RefCell<Option<Box<dyn Fn(i64)>>>> = Rc::new(RefCell::new(None));
         let on_stash_toggle: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
 
@@ -314,7 +320,10 @@ impl TrackDetailView {
         let track_user_c = Rc::clone(&current_track);
         let artist_click = gtk::GestureClick::new();
         artist_click.connect_pressed(move |_g, _n, _x, _y| {
-            let uid_opt = track_user_c.borrow().as_ref().and_then(|t| t.user.as_ref().map(|u| u.id));
+            let uid_opt = track_user_c
+                .borrow()
+                .as_ref()
+                .and_then(|t| t.user.as_ref().map(|u| u.id));
             if let Some(uid) = uid_opt {
                 if let Some(ref cb) = *user_sel_cb.borrow() {
                     cb(uid);
@@ -586,11 +595,7 @@ impl TrackDetailView {
             .build();
 
         let avatar_url = comment.user.as_ref().and_then(|u| u.avatar_url.as_deref());
-        crate::ui::image_loader::load_into_image(
-            &avatar,
-            avatar_url,
-            "avatar-default-symbolic",
-        );
+        crate::ui::image_loader::load_into_image(&avatar, avatar_url, "avatar-default-symbolic");
 
         let content_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -691,7 +696,8 @@ impl TrackDetailView {
         if stashed {
             self.btn_stash.set_icon_name("emblem-ok-symbolic");
             self.btn_stash.add_css_class("btn-heart-liked");
-            self.btn_stash.set_tooltip_text(Some("Stashed Offline (Click to remove)"));
+            self.btn_stash
+                .set_tooltip_text(Some("Stashed Offline (Click to remove)"));
         } else {
             self.btn_stash.set_icon_name("folder-download-symbolic");
             self.btn_stash.remove_css_class("btn-heart-liked");

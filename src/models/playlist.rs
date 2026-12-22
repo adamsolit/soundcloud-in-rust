@@ -1,6 +1,6 @@
-use serde::{Deserialize, Serialize};
 use super::track::Track;
 use super::user::UserProfile;
+use serde::{Deserialize, Serialize};
 
 fn default_playlist_title() -> String {
     "SoundCloud Playlist".to_string()

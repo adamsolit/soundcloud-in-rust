@@ -48,7 +48,9 @@ fn main() {
         let log_dir = cloudpulse::paths::data_dir();
         let _ = std::fs::create_dir_all(&log_dir);
         let log_path = log_dir.join("cloudpulse.log");
-        let log_file = std::fs::File::create(&log_path).ok().map(std::sync::Mutex::new);
+        let log_file = std::fs::File::create(&log_path)
+            .ok()
+            .map(std::sync::Mutex::new);
         let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
             .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,cloudpulse=debug"));
 
@@ -114,7 +116,11 @@ fn main() {
                 }
 
                 // GDK Pixbuf loaders cache
-                let loader_cache = dir.join("lib").join("gdk-pixbuf-2.0").join("2.10.0").join("loaders.cache");
+                let loader_cache = dir
+                    .join("lib")
+                    .join("gdk-pixbuf-2.0")
+                    .join("2.10.0")
+                    .join("loaders.cache");
                 if loader_cache.exists() && std::env::var_os("GDK_PIXBUF_MODULE_FILE").is_none() {
                     unsafe {
                         std::env::set_var("GDK_PIXBUF_MODULE_FILE", &loader_cache);
@@ -122,7 +128,11 @@ fn main() {
                 }
 
                 // TLS CA certificate bundle for bundled curl/ffmpeg/mpv HTTPS streams
-                let ca_bundle = dir.join("etc").join("ssl").join("certs").join("ca-bundle.crt");
+                let ca_bundle = dir
+                    .join("etc")
+                    .join("ssl")
+                    .join("certs")
+                    .join("ca-bundle.crt");
                 if ca_bundle.exists() {
                     if std::env::var_os("SSL_CERT_FILE").is_none() {
                         unsafe {
@@ -264,7 +274,8 @@ fn main() {
 fn load_bundled_fonts(fonts_dir: &std::path::Path) {
     use std::os::windows::ffi::OsStrExt;
     unsafe extern "system" {
-        fn AddFontResourceExW(lpszFilename: *const u16, fl: u32, pdv: *mut std::ffi::c_void) -> i32;
+        fn AddFontResourceExW(lpszFilename: *const u16, fl: u32, pdv: *mut std::ffi::c_void)
+        -> i32;
     }
     const FR_PRIVATE: u32 = 0x10;
 
@@ -272,12 +283,22 @@ fn load_bundled_fonts(fonts_dir: &std::path::Path) {
         for entry in entries.flatten() {
             let path = entry.path();
             let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
-            if ext.eq_ignore_ascii_case("ttf") || ext.eq_ignore_ascii_case("otf") || ext.eq_ignore_ascii_case("ttc") {
-                let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+            if ext.eq_ignore_ascii_case("ttf")
+                || ext.eq_ignore_ascii_case("otf")
+                || ext.eq_ignore_ascii_case("ttc")
+            {
+                let wide: Vec<u16> = path
+                    .as_os_str()
+                    .encode_wide()
+                    .chain(std::iter::once(0))
+                    .collect();
                 unsafe {
                     let ret = AddFontResourceExW(wide.as_ptr(), FR_PRIVATE, std::ptr::null_mut());
                     if ret > 0 {
-                        info!("Loaded bundled font: {:?}", path.file_name().unwrap_or_default());
+                        info!(
+                            "Loaded bundled font: {:?}",
+                            path.file_name().unwrap_or_default()
+                        );
                     }
                 }
             }
@@ -393,7 +414,8 @@ fn register_windows_url_protocol(exe: &std::path::Path) {
     let set_reg_sz = |subkey: &str, name: Option<&str>, value: &str| {
         let sk_w: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
         let val_w: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
-        let name_w: Option<Vec<u16>> = name.map(|n| n.encode_utf16().chain(std::iter::once(0)).collect());
+        let name_w: Option<Vec<u16>> =
+            name.map(|n| n.encode_utf16().chain(std::iter::once(0)).collect());
         let mut hkey: Hkey = 0;
         let rc = unsafe {
             RegCreateKeyExW(
@@ -409,17 +431,31 @@ fn register_windows_url_protocol(exe: &std::path::Path) {
             )
         };
         if rc == 0 {
-            let name_ptr = name_w.as_ref().map(|v| v.as_ptr()).unwrap_or(std::ptr::null());
+            let name_ptr = name_w
+                .as_ref()
+                .map(|v| v.as_ptr())
+                .unwrap_or(std::ptr::null());
             let bytes = (val_w.len() * 2) as u32;
             unsafe {
-                RegSetValueExW(hkey, name_ptr, 0, REG_SZ, val_w.as_ptr() as *const u8, bytes);
+                RegSetValueExW(
+                    hkey,
+                    name_ptr,
+                    0,
+                    REG_SZ,
+                    val_w.as_ptr() as *const u8,
+                    bytes,
+                );
                 RegCloseKey(hkey);
             }
         }
     };
 
     let exe_str = exe.to_string_lossy();
-    set_reg_sz(r"Software\Classes\soundcloud", None, "URL:SoundCloud Protocol");
+    set_reg_sz(
+        r"Software\Classes\soundcloud",
+        None,
+        "URL:SoundCloud Protocol",
+    );
     set_reg_sz(r"Software\Classes\soundcloud", Some("URL Protocol"), "");
     set_reg_sz(
         r"Software\Classes\soundcloud\DefaultIcon",
@@ -435,7 +471,9 @@ fn register_windows_url_protocol(exe: &std::path::Path) {
 
 #[cfg(target_os = "linux")]
 fn ensure_desktop_integration() {
-    let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else { return; };
+    let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else {
+        return;
+    };
     let app_dir = home.join(".local/share/applications");
     let icon_dir = home.join(".local/share/icons/hicolor/scalable/apps");
     let desktop_id_file = app_dir.join(format!("{}.desktop", APP_ID));
@@ -458,8 +496,8 @@ fn ensure_desktop_integration() {
     }
 
     let _ = std::fs::create_dir_all(&app_dir);
-    let current_exe = std::env::current_exe()
-        .unwrap_or_else(|_| std::path::PathBuf::from("soundcloud"));
+    let current_exe =
+        std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("soundcloud"));
     let exe_str = current_exe.to_string_lossy();
 
     let desktop_content = format!(
@@ -484,7 +522,11 @@ fn ensure_desktop_integration() {
         .arg(&app_dir)
         .status();
     let _ = std::process::Command::new("xdg-mime")
-        .args(["default", &format!("{}.desktop", APP_ID), "x-scheme-handler/soundcloud"])
+        .args([
+            "default",
+            &format!("{}.desktop", APP_ID),
+            "x-scheme-handler/soundcloud",
+        ])
         .status();
 }
 

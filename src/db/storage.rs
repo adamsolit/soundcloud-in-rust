@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use std::fs;
 use std::sync::{Arc, Mutex};
 use tracing::{debug, info};
@@ -170,7 +170,10 @@ impl Database {
     pub fn sync_liked_tracks(&self, tracks: &[Track]) -> Result<()> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
-        tx.execute("UPDATE cached_tracks SET is_liked = 0 WHERE is_liked = 1", [])?;
+        tx.execute(
+            "UPDATE cached_tracks SET is_liked = 0 WHERE is_liked = 1",
+            [],
+        )?;
 
         // Assign monotonic descending timestamps so `ORDER BY cached_at DESC` preserves SoundCloud order
         let base_secs = chrono::Utc::now().timestamp();
@@ -235,12 +238,14 @@ impl Database {
 
     pub fn get_cached_playlists(&self) -> Result<Vec<crate::models::playlist::Playlist>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare("SELECT tracks_json FROM offline_playlists ORDER BY synced_at DESC")?;
+        let mut stmt =
+            conn.prepare("SELECT tracks_json FROM offline_playlists ORDER BY synced_at DESC")?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         let mut playlists = Vec::new();
         for row in rows {
             if let Ok(json_str) = row {
-                if let Ok(pl) = serde_json::from_str::<crate::models::playlist::Playlist>(&json_str) {
+                if let Ok(pl) = serde_json::from_str::<crate::models::playlist::Playlist>(&json_str)
+                {
                     playlists.push(pl);
                 }
             }
@@ -326,7 +331,8 @@ impl Database {
 
     pub fn get_cached_waveform(&self, track_id: u64) -> Result<Option<Vec<f32>>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare("SELECT samples_blob FROM waveform_cache WHERE track_id = ?1")?;
+        let mut stmt =
+            conn.prepare("SELECT samples_blob FROM waveform_cache WHERE track_id = ?1")?;
         let mut rows = stmt.query([track_id as i64])?;
         if let Some(row) = rows.next()? {
             let json_str: String = row.get(0)?;
@@ -378,7 +384,11 @@ impl Database {
     }
 
     pub fn get_bool_setting(&self, key: &str, default: bool) -> bool {
-        self.get_setting(key).ok().flatten().map(|s| s == "true" || s == "1").unwrap_or(default)
+        self.get_setting(key)
+            .ok()
+            .flatten()
+            .map(|s| s == "true" || s == "1")
+            .unwrap_or(default)
     }
 
     pub fn set_bool_setting(&self, key: &str, val: bool) -> Result<()> {
@@ -434,14 +444,18 @@ impl Database {
             Ok(json_str)
         })?;
 
-        let mut genre_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        let mut genre_counts: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
 
         for row in rows {
             if let Ok(json_str) = row {
                 if let Ok(val) = serde_json::from_str::<serde_json::Value>(&json_str) {
                     if let Some(g) = val.get("genre").and_then(|v| v.as_str()) {
                         let trimmed = g.trim();
-                        if !trimmed.is_empty() && trimmed.len() > 2 && trimmed.to_lowercase() != "none" {
+                        if !trimmed.is_empty()
+                            && trimmed.len() > 2
+                            && trimmed.to_lowercase() != "none"
+                        {
                             *genre_counts.entry(trimmed.to_string()).or_insert(0) += 3;
                         }
                     }
@@ -595,7 +609,10 @@ impl Database {
             )
             .ok();
 
-        conn.execute("DELETE FROM stashed_tracks WHERE track_id = ?1", params![track_id as i64])?;
+        conn.execute(
+            "DELETE FROM stashed_tracks WHERE track_id = ?1",
+            params![track_id as i64],
+        )?;
         Ok(file_path)
     }
 }

@@ -1,5 +1,5 @@
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use std::cell::RefCell;
 use std::f64::consts::PI;
 use std::rc::Rc;
@@ -21,7 +21,7 @@ struct WaveformThemeColors {
 
 fn get_waveform_colors() -> WaveformThemeColors {
     WaveformThemeColors {
-        played: (1.0, 1.0, 1.0), // Crisp White #ffffff
+        played: (1.0, 1.0, 1.0),      // Crisp White #ffffff
         hover: (1.0, 1.0, 1.0, 0.65), // Soft White
         unplayed: (1.0, 1.0, 1.0, 0.18),
         refl_played: (1.0, 1.0, 1.0, 0.35),
@@ -140,7 +140,12 @@ impl WaveformWidget {
             // Pass 2: Upper hover scrubber preview (if any)
             if let Some(hov) = current_hover {
                 if hov > current_prog {
-                    cr.set_source_rgba(colors.hover.0, colors.hover.1, colors.hover.2, colors.hover.3);
+                    cr.set_source_rgba(
+                        colors.hover.0,
+                        colors.hover.1,
+                        colors.hover.2,
+                        colors.hover.3,
+                    );
                     for (i, &val) in bar_values.iter().enumerate() {
                         let bar_x = i as f64 * bar_step;
                         let bar_pct = (bar_x + bar_width * 0.5) / w;
@@ -153,7 +158,12 @@ impl WaveformWidget {
                 }
 
                 // Unplayed bars beyond hover
-                cr.set_source_rgba(colors.unplayed.0, colors.unplayed.1, colors.unplayed.2, colors.unplayed.3);
+                cr.set_source_rgba(
+                    colors.unplayed.0,
+                    colors.unplayed.1,
+                    colors.unplayed.2,
+                    colors.unplayed.3,
+                );
                 for (i, &val) in bar_values.iter().enumerate() {
                     let bar_x = i as f64 * bar_step;
                     let bar_pct = (bar_x + bar_width * 0.5) / w;
@@ -165,7 +175,12 @@ impl WaveformWidget {
                 let _ = cr.fill();
             } else {
                 // Pass 2b: Upper unplayed bars
-                cr.set_source_rgba(colors.unplayed.0, colors.unplayed.1, colors.unplayed.2, colors.unplayed.3);
+                cr.set_source_rgba(
+                    colors.unplayed.0,
+                    colors.unplayed.1,
+                    colors.unplayed.2,
+                    colors.unplayed.3,
+                );
                 for (i, &val) in bar_values.iter().enumerate() {
                     let bar_x = i as f64 * bar_step;
                     let bar_pct = (bar_x + bar_width * 0.5) / w;
@@ -178,7 +193,12 @@ impl WaveformWidget {
             }
 
             // Pass 3: Lower reflection bars (played)
-            cr.set_source_rgba(colors.refl_played.0, colors.refl_played.1, colors.refl_played.2, colors.refl_played.3);
+            cr.set_source_rgba(
+                colors.refl_played.0,
+                colors.refl_played.1,
+                colors.refl_played.2,
+                colors.refl_played.3,
+            );
             for (i, &val) in bar_values.iter().enumerate() {
                 let bar_x = i as f64 * bar_step;
                 let bar_pct = (bar_x + bar_width * 0.5) / w;
@@ -191,7 +211,12 @@ impl WaveformWidget {
             let _ = cr.fill();
 
             // Pass 4: Lower reflection bars (unplayed)
-            cr.set_source_rgba(colors.refl_unplayed.0, colors.refl_unplayed.1, colors.refl_unplayed.2, colors.refl_unplayed.3);
+            cr.set_source_rgba(
+                colors.refl_unplayed.0,
+                colors.refl_unplayed.1,
+                colors.refl_unplayed.2,
+                colors.refl_unplayed.3,
+            );
             for (i, &val) in bar_values.iter().enumerate() {
                 let bar_x = i as f64 * bar_step;
                 let bar_pct = (bar_x + bar_width * 0.5) / w;
@@ -225,7 +250,12 @@ impl WaveformWidget {
                 let _ = cr.fill();
 
                 // Subtle hairline down the waveform
-                cr.set_source_rgba(colors.bookmark_hairline.0, colors.bookmark_hairline.1, colors.bookmark_hairline.2, colors.bookmark_hairline.3);
+                cr.set_source_rgba(
+                    colors.bookmark_hairline.0,
+                    colors.bookmark_hairline.1,
+                    colors.bookmark_hairline.2,
+                    colors.bookmark_hairline.3,
+                );
                 cr.set_line_width(0.75);
                 cr.move_to(bm_x, 8.0);
                 cr.line_to(bm_x, h - 2.0);
@@ -235,7 +265,12 @@ impl WaveformWidget {
             // Draw hover scrub indicator line and time indicator pill
             if let Some(hov) = current_hover {
                 let hov_x = hov * w;
-                cr.set_source_rgba(colors.hover_line.0, colors.hover_line.1, colors.hover_line.2, colors.hover_line.3);
+                cr.set_source_rgba(
+                    colors.hover_line.0,
+                    colors.hover_line.1,
+                    colors.hover_line.2,
+                    colors.hover_line.3,
+                );
                 cr.set_line_width(1.0);
                 cr.move_to(hov_x, 0.0);
                 cr.line_to(hov_x, h);
@@ -267,12 +302,22 @@ impl WaveformWidget {
                     let pill_y = 1.0;
 
                     // Pill background
-                    cr.set_source_rgba(colors.pill_bg.0, colors.pill_bg.1, colors.pill_bg.2, colors.pill_bg.3);
+                    cr.set_source_rgba(
+                        colors.pill_bg.0,
+                        colors.pill_bg.1,
+                        colors.pill_bg.2,
+                        colors.pill_bg.3,
+                    );
                     cr.rectangle(pill_x, pill_y, pill_w, pill_h);
                     let _ = cr.fill();
 
                     // Pill crisp 1px border
-                    cr.set_source_rgba(colors.pill_border.0, colors.pill_border.1, colors.pill_border.2, colors.pill_border.3);
+                    cr.set_source_rgba(
+                        colors.pill_border.0,
+                        colors.pill_border.1,
+                        colors.pill_border.2,
+                        colors.pill_border.3,
+                    );
                     cr.set_line_width(0.75);
                     cr.rectangle(pill_x, pill_y, pill_w, pill_h);
                     let _ = cr.stroke();

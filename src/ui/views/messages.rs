@@ -1,5 +1,5 @@
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -184,8 +184,10 @@ impl MessagesView {
 
         let current_other_user_id = Rc::new(RefCell::new(None));
         let current_user_id = Rc::new(RefCell::new(0u64));
-        let on_select_conversation: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> = Rc::new(RefCell::new(None));
-        let on_send_message: Rc<RefCell<Option<Box<dyn Fn(u64, String)>>>> = Rc::new(RefCell::new(None));
+        let on_select_conversation: Rc<RefCell<Option<Box<dyn Fn(u64)>>>> =
+            Rc::new(RefCell::new(None));
+        let on_send_message: Rc<RefCell<Option<Box<dyn Fn(u64, String)>>>> =
+            Rc::new(RefCell::new(None));
         let on_refresh: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
 
         // Connect refresh
@@ -307,7 +309,9 @@ impl MessagesView {
                 .ellipsize(gtk::pango::EllipsizeMode::End)
                 .build();
 
-            let snippet = conv.last_message.as_ref()
+            let snippet = conv
+                .last_message
+                .as_ref()
                 .map(|m| m.content.as_str())
                 .unwrap_or("No messages yet");
 
@@ -383,7 +387,11 @@ impl MessagesView {
             let row = gtk::Box::builder()
                 .orientation(gtk::Orientation::Horizontal)
                 .hexpand(true)
-                .halign(if is_mine { gtk::Align::End } else { gtk::Align::Start })
+                .halign(if is_mine {
+                    gtk::Align::End
+                } else {
+                    gtk::Align::Start
+                })
                 .build();
 
             let bubble = gtk::Box::builder()
@@ -405,7 +413,11 @@ impl MessagesView {
             let time_lbl = gtk::Label::builder()
                 .label(time_short)
                 .css_classes(["time-label"])
-                .halign(if is_mine { gtk::Align::End } else { gtk::Align::Start })
+                .halign(if is_mine {
+                    gtk::Align::End
+                } else {
+                    gtk::Align::Start
+                })
                 .build();
 
             bubble.append(&text_lbl);

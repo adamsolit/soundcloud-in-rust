@@ -331,7 +331,13 @@ where
                 let mut buf = [0u8; 4096];
                 let mut read_len: u32 = 0;
                 let ok = unsafe {
-                    ReadFile(pipe, buf.as_mut_ptr(), buf.len() as u32, &mut read_len, null_mut())
+                    ReadFile(
+                        pipe,
+                        buf.as_mut_ptr(),
+                        buf.len() as u32,
+                        &mut read_len,
+                        null_mut(),
+                    )
                 };
                 if ok != 0 && read_len > 0 {
                     let text = String::from_utf8_lossy(&buf[..read_len as usize]);

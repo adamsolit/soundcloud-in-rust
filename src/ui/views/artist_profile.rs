@@ -1,5 +1,5 @@
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -217,15 +217,20 @@ impl ArtistProfileView {
         let is_following = Rc::new(Cell::new(false));
 
         let on_play_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>> = Rc::new(RefCell::new(None));
-        let on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>> = Rc::new(RefCell::new(None));
+        let on_play_queue: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>, usize)>>>> =
+            Rc::new(RefCell::new(None));
+        let on_like_track: Rc<RefCell<Option<Box<dyn Fn(Track, bool)>>>> =
+            Rc::new(RefCell::new(None));
         let on_play_all: Rc<RefCell<Option<Box<dyn Fn(Vec<Track>)>>>> = Rc::new(RefCell::new(None));
         let on_select_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_toggle_follow: Rc<RefCell<Option<Box<dyn Fn(u64, bool)>>>> = Rc::new(RefCell::new(None));
+        let on_toggle_follow: Rc<RefCell<Option<Box<dyn Fn(u64, bool)>>>> =
+            Rc::new(RefCell::new(None));
         let on_queue_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
+        let on_add_to_playlist: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> =
+            Rc::new(RefCell::new(None));
         let on_stash_track: Rc<RefCell<Option<Box<dyn Fn(Track)>>>> = Rc::new(RefCell::new(None));
-        let is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>> = Rc::new(RefCell::new(None));
+        let is_stashed_fn: Rc<RefCell<Option<Box<dyn Fn(u64) -> bool>>>> =
+            Rc::new(RefCell::new(None));
         let on_back: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
 
         // Connect Back button
@@ -319,7 +324,10 @@ impl ArtistProfileView {
         *self.current_artist.borrow_mut() = Some(user.clone());
 
         self.name_lbl.set_label(&user.username);
-        self.handle_lbl.set_label(&format!("@{}", user.permalink.as_deref().unwrap_or(&user.username)));
+        self.handle_lbl.set_label(&format!(
+            "@{}",
+            user.permalink.as_deref().unwrap_or(&user.username)
+        ));
 
         let location = user.display_location().unwrap_or_default();
         if !location.is_empty() {
@@ -474,8 +482,16 @@ impl ArtistProfileView {
             .build();
 
         let is_liked = track.user_favorite.unwrap_or(false);
-        let like_icon = if is_liked { "starred-symbolic" } else { "non-starred-symbolic" };
-        let like_tooltip = if is_liked { "Unlike track" } else { "Like track" };
+        let like_icon = if is_liked {
+            "starred-symbolic"
+        } else {
+            "non-starred-symbolic"
+        };
+        let like_tooltip = if is_liked {
+            "Unlike track"
+        } else {
+            "Like track"
+        };
 
         let like_btn = gtk::Button::builder()
             .icon_name(like_icon)

@@ -1,7 +1,7 @@
-use serde::{Deserialize, Serialize};
+use super::playlist::Playlist;
 use super::track::Track;
 use super::user::UserProfile;
-use super::playlist::Playlist;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SearchFilter {

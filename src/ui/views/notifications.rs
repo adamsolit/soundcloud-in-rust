@@ -1,5 +1,5 @@
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -164,7 +164,11 @@ impl NotificationsView {
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
-        let time_formatted = item.created_at.split('T').next().unwrap_or(&item.created_at);
+        let time_formatted = item
+            .created_at
+            .split('T')
+            .next()
+            .unwrap_or(&item.created_at);
         let time_lbl = gtk::Label::builder()
             .label(time_formatted)
             .css_classes(["time-label"])

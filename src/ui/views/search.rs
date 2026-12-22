@@ -1,5 +1,5 @@
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -89,7 +89,8 @@ impl SearchView {
 
         let current_query = Rc::new(RefCell::new(String::new()));
         let search_generation = Rc::new(std::cell::Cell::new(0u64));
-        let on_search: Rc<RefCell<Option<Box<dyn Fn(String, SearchFilter)>>>> = Rc::new(RefCell::new(None));
+        let on_search: Rc<RefCell<Option<Box<dyn Fn(String, SearchFilter)>>>> =
+            Rc::new(RefCell::new(None));
 
         for (filter_type, label) in filters {
             let chip = gtk::Button::builder()
@@ -514,9 +515,17 @@ impl SearchView {
 
         let is_liked = track.user_favorite.unwrap_or(false);
         let like_btn = gtk::Button::builder()
-            .icon_name(if is_liked { "starred-symbolic" } else { "non-starred-symbolic" })
+            .icon_name(if is_liked {
+                "starred-symbolic"
+            } else {
+                "non-starred-symbolic"
+            })
             .css_classes(["btn-card-like"])
-            .tooltip_text(if is_liked { "Unlike track" } else { "Like track" })
+            .tooltip_text(if is_liked {
+                "Unlike track"
+            } else {
+                "Like track"
+            })
             .valign(gtk::Align::Center)
             .build();
         if is_liked {

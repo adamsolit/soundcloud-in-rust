@@ -1,5 +1,5 @@
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 
 pub fn show_shortcuts_dialog(parent: &impl IsA<gtk::Window>) {
     let dialog = gtk::ShortcutsWindow::builder()

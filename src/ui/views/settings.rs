@@ -1,5 +1,5 @@
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -58,7 +58,13 @@ pub struct SettingsView {
     on_toggle_notifications: Rc<RefCell<Option<Box<dyn Fn(bool)>>>>,
     on_toggle_discord_rpc: Rc<RefCell<Option<Box<dyn Fn(bool)>>>>,
     on_toggle_intercept_links: Rc<RefCell<Option<Box<dyn Fn(bool)>>>>,
-    on_update_profile: Rc<RefCell<Option<Box<dyn Fn(String, Option<String>, Option<String>, Option<String>, Option<String>)>>>>,
+    on_update_profile: Rc<
+        RefCell<
+            Option<
+                Box<dyn Fn(String, Option<String>, Option<String>, Option<String>, Option<String>)>,
+            >,
+        >,
+    >,
 }
 
 impl SettingsView {
@@ -234,7 +240,9 @@ impl SettingsView {
             .label("Verify & Connect Account")
             .css_classes(["filter-chip", "active"])
             .halign(gtk::Align::Start)
-            .tooltip_text("Verifies the token against SoundCloud /me and saves securely to system keyring")
+            .tooltip_text(
+                "Verifies the token against SoundCloud /me and saves securely to system keyring",
+            )
             .build();
 
         guest_box.append(&oauth_entry);
@@ -542,9 +550,7 @@ impl SettingsView {
         norm_text_box.append(&norm_lbl);
         norm_text_box.append(&norm_sub);
 
-        let switch_normalization = gtk::Switch::builder()
-            .valign(gtk::Align::Center)
-            .build();
+        let switch_normalization = gtk::Switch::builder().valign(gtk::Align::Center).build();
 
         norm_row.append(&norm_text_box);
         norm_row.append(&switch_normalization);
@@ -666,7 +672,8 @@ impl SettingsView {
         container.append(&scrolled);
 
         // Wiring Callbacks
-        let on_connect_token: Rc<RefCell<Option<Box<dyn Fn(String)>>>> = Rc::new(RefCell::new(None));
+        let on_connect_token: Rc<RefCell<Option<Box<dyn Fn(String)>>>> =
+            Rc::new(RefCell::new(None));
         let on_auto_detect_cookie: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
         let on_sign_out: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
         let on_sync_library: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
@@ -688,7 +695,10 @@ impl SettingsView {
 
         // Open browser button
         btn_open_browser.connect_clicked(move |_| {
-            let _ = gtk::gio::AppInfo::launch_default_for_uri("https://soundcloud.com/signin", None::<&gtk::gio::AppLaunchContext>);
+            let _ = gtk::gio::AppInfo::launch_default_for_uri(
+                "https://soundcloud.com/signin",
+                None::<&gtk::gio::AppLaunchContext>,
+            );
         });
 
         // Auto-detect button
@@ -744,7 +754,21 @@ impl SettingsView {
         });
 
         // Profile update
-        let on_update_profile: Rc<RefCell<Option<Box<dyn Fn(String, Option<String>, Option<String>, Option<String>, Option<String>)>>>> = Rc::new(RefCell::new(None));
+        let on_update_profile: Rc<
+            RefCell<
+                Option<
+                    Box<
+                        dyn Fn(
+                            String,
+                            Option<String>,
+                            Option<String>,
+                            Option<String>,
+                            Option<String>,
+                        ),
+                    >,
+                >,
+            >,
+        > = Rc::new(RefCell::new(None));
         let update_p_cb = Rc::clone(&on_update_profile);
         let u_entry_c = edit_username_entry.clone();
         let city_e_c = edit_city_entry.clone();
@@ -780,10 +804,14 @@ impl SettingsView {
 
         // Preferences callbacks
         let updating_switches = Rc::new(std::cell::Cell::new(false));
-        let on_toggle_normalization: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> = Rc::new(RefCell::new(None));
-        let on_toggle_notifications: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> = Rc::new(RefCell::new(None));
-        let on_toggle_discord_rpc: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> = Rc::new(RefCell::new(None));
-        let on_toggle_intercept_links: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> = Rc::new(RefCell::new(None));
+        let on_toggle_normalization: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> =
+            Rc::new(RefCell::new(None));
+        let on_toggle_notifications: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> =
+            Rc::new(RefCell::new(None));
+        let on_toggle_discord_rpc: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> =
+            Rc::new(RefCell::new(None));
+        let on_toggle_intercept_links: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> =
+            Rc::new(RefCell::new(None));
 
         let norm_cb = Rc::clone(&on_toggle_normalization);
         let upd_norm = Rc::clone(&updating_switches);
@@ -886,12 +914,18 @@ impl SettingsView {
         if let Some(u) = user {
             self.user_name_lbl.set_label(&u.username);
             let handle = u.permalink.as_deref().unwrap_or(&u.username);
-            self.user_handle_lbl.set_label(&format!("@{} • Connected", handle));
+            self.user_handle_lbl
+                .set_label(&format!("@{} • Connected", handle));
 
             let followers = format_count(u.followers_count.unwrap_or(0));
             let likes = format_count(u.likes_count.unwrap_or(0));
-            let loc = u.display_location().unwrap_or_else(|| "SoundCloud".to_string());
-            self.user_meta_lbl.set_label(&format!("{} • {} followers • {} liked tracks", loc, followers, likes));
+            let loc = u
+                .display_location()
+                .unwrap_or_else(|| "SoundCloud".to_string());
+            self.user_meta_lbl.set_label(&format!(
+                "{} • {} followers • {} liked tracks",
+                loc, followers, likes
+            ));
 
             crate::ui::image_loader::load_into_image(
                 &self.user_avatar,
@@ -901,9 +935,13 @@ impl SettingsView {
 
             // Populate profile edit form
             self.edit_username_entry.set_text(&u.username);
-            self.edit_city_entry.set_text(u.city.as_deref().unwrap_or(""));
-            self.edit_country_entry.set_text(u.country.as_deref().unwrap_or(""));
-            self.edit_bio_view.buffer().set_text(u.description.as_deref().unwrap_or(""));
+            self.edit_city_entry
+                .set_text(u.city.as_deref().unwrap_or(""));
+            self.edit_country_entry
+                .set_text(u.country.as_deref().unwrap_or(""));
+            self.edit_bio_view
+                .buffer()
+                .set_text(u.description.as_deref().unwrap_or(""));
             crate::ui::image_loader::load_into_image(
                 &self.avatar_edit_img,
                 u.avatar_url.as_deref(),
@@ -1010,7 +1048,12 @@ impl SettingsView {
         *self.on_toggle_intercept_links.borrow_mut() = Some(Box::new(f));
     }
 
-    pub fn connect_update_profile<F: Fn(String, Option<String>, Option<String>, Option<String>, Option<String>) + 'static>(&self, f: F) {
+    pub fn connect_update_profile<
+        F: Fn(String, Option<String>, Option<String>, Option<String>, Option<String>) + 'static,
+    >(
+        &self,
+        f: F,
+    ) {
         *self.on_update_profile.borrow_mut() = Some(Box::new(f));
     }
 }

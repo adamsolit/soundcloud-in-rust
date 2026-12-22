@@ -58,7 +58,8 @@ impl DiscordRpc {
                             is_playing,
                             position_ms,
                         } => {
-                            last_state = Some((track, is_playing, position_ms, std::time::Instant::now()));
+                            last_state =
+                                Some((track, is_playing, position_ms, std::time::Instant::now()));
                         }
                         DiscordCommand::Clear => {
                             last_state = None;
@@ -90,7 +91,8 @@ impl DiscordRpc {
                     let res = match last_state {
                         Some((Some(ref track), is_playing, pos_ms, recorded_at)) => {
                             let effective_pos = if is_playing {
-                                let advanced = pos_ms.saturating_add(recorded_at.elapsed().as_millis() as u64);
+                                let advanced =
+                                    pos_ms.saturating_add(recorded_at.elapsed().as_millis() as u64);
                                 if track.duration > 0 {
                                     advanced.min(track.duration)
                                 } else {
@@ -99,7 +101,13 @@ impl DiscordRpc {
                             } else {
                                 pos_ms
                             };
-                            send_set_activity(conn, track, is_playing, effective_pos, &mut nonce_counter)
+                            send_set_activity(
+                                conn,
+                                track,
+                                is_playing,
+                                effective_pos,
+                                &mut nonce_counter,
+                            )
                         }
                         _ => send_clear_activity(conn, &mut nonce_counter),
                     };
@@ -321,7 +329,14 @@ fn send_set_activity(
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let payload = build_activity_payload(track, is_playing, position_ms, now_secs, std::process::id(), *nonce);
+    let payload = build_activity_payload(
+        track,
+        is_playing,
+        position_ms,
+        now_secs,
+        std::process::id(),
+        *nonce,
+    );
     conn.write_frame(1, &payload)?;
     let _ = conn.read_frame();
     Ok(())

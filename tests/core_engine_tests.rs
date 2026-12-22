@@ -3,7 +3,7 @@ use cloudpulse::audio::types::RepeatMode;
 use cloudpulse::audio::{AudioEngine, PlaybackQueue};
 use cloudpulse::db::Database;
 use cloudpulse::keyring::AuthStore;
-use cloudpulse::models::track::{format_milliseconds, Track};
+use cloudpulse::models::track::{Track, format_milliseconds};
 use cloudpulse::ui::views::stream::format_count;
 
 #[test]
@@ -76,10 +76,23 @@ fn test_playback_queue_logic() {
     let t4 = create_dummy_track(4, "Track 4");
     let t5 = create_dummy_track(5, "Track 5");
     let t6 = create_dummy_track(6, "Track 6");
-    queue.set_queue(vec![t1.clone(), t2.clone(), t3.clone(), t4.clone(), t5.clone(), t6.clone()], 1);
+    queue.set_queue(
+        vec![
+            t1.clone(),
+            t2.clone(),
+            t3.clone(),
+            t4.clone(),
+            t5.clone(),
+            t6.clone(),
+        ],
+        1,
+    );
     assert_eq!(queue.current.as_ref().unwrap().id, 2);
     assert_eq!(queue.items.len(), 4);
-    assert_eq!(queue.items.iter().map(|t| t.id).collect::<Vec<_>>(), vec![3, 4, 5, 6]);
+    assert_eq!(
+        queue.items.iter().map(|t| t.id).collect::<Vec<_>>(),
+        vec![3, 4, 5, 6]
+    );
 
     // Turn shuffle on
     queue.set_shuffle(true);
@@ -88,24 +101,36 @@ fn test_playback_queue_logic() {
     // Turn shuffle off -> items must strictly restore to sequential remaining order [3, 4, 5, 6]
     queue.set_shuffle(false);
     assert!(!queue.shuffle);
-    assert_eq!(queue.items.iter().map(|t| t.id).collect::<Vec<_>>(), vec![3, 4, 5, 6]);
+    assert_eq!(
+        queue.items.iter().map(|t| t.id).collect::<Vec<_>>(),
+        vec![3, 4, 5, 6]
+    );
 
     // Test un-shuffle when current track was jumped to near the end (e.g. track 5)
     queue.current = Some(t5.clone());
     queue.items = vec![t1.clone(), t6.clone(), t3.clone(), t2.clone()];
     queue.set_shuffle(false);
     // After track 5, next sequential is 6, then wrapping around to 1, 2, 3
-    assert_eq!(queue.items.iter().map(|t| t.id).collect::<Vec<_>>(), vec![6, 1, 2, 3]);
+    assert_eq!(
+        queue.items.iter().map(|t| t.id).collect::<Vec<_>>(),
+        vec![6, 1, 2, 3]
+    );
 
     // Test queue jump_to and remove_at
     let jumped = queue.jump_to(1); // Jump to second item in queue (id 1)
     assert_eq!(jumped.unwrap().id, 1);
     assert_eq!(queue.current.as_ref().unwrap().id, 1);
-    assert_eq!(queue.items.iter().map(|t| t.id).collect::<Vec<_>>(), vec![2, 3]);
+    assert_eq!(
+        queue.items.iter().map(|t| t.id).collect::<Vec<_>>(),
+        vec![2, 3]
+    );
 
     let removed = queue.remove_at(0); // Remove first item (id 2)
     assert_eq!(removed.unwrap().id, 2);
-    assert_eq!(queue.items.iter().map(|t| t.id).collect::<Vec<_>>(), vec![3]);
+    assert_eq!(
+        queue.items.iter().map(|t| t.id).collect::<Vec<_>>(),
+        vec![3]
+    );
 
     // Test add_next (Add to Up Next) places track at index 0 of upcoming items
     let t_next = create_dummy_track(99, "Up Next Track");
@@ -129,7 +154,9 @@ fn test_playback_queue_shuffle_plays_exact_requested_track_and_retains_all_track
         .collect();
 
     // When clicking any specific track (e.g. index 4), it MUST play that exact track (id 5)
-    let curr = queue.set_queue(tracks.clone(), 4).expect("Track should be returned");
+    let curr = queue
+        .set_queue(tracks.clone(), 4)
+        .expect("Track should be returned");
     assert_eq!(curr.id, 5);
     assert_eq!(queue.items.len(), 19);
 
@@ -141,7 +168,9 @@ fn test_playback_queue_shuffle_plays_exact_requested_track_and_retains_all_track
     assert_eq!(all_ids, expected_ids);
 
     // When clicking track 0, it MUST play track 0 (id 1)
-    let curr0 = queue.set_queue(tracks.clone(), 0).expect("Track should be returned");
+    let curr0 = queue
+        .set_queue(tracks.clone(), 0)
+        .expect("Track should be returned");
     assert_eq!(curr0.id, 1);
     assert_eq!(queue.items.len(), 19);
 }
@@ -165,13 +194,18 @@ fn test_database_caching_and_history() {
 
     // Cache waveform
     let samples = vec![0.1, 0.4, 0.9, 0.3];
-    db.save_cached_waveform(999, &samples).expect("Save waveform");
+    db.save_cached_waveform(999, &samples)
+        .expect("Save waveform");
     let cached_wf = db.get_cached_waveform(999).expect("Get waveform");
     assert_eq!(cached_wf, Some(samples));
 
     // Playback state persistence across app restarts
-    db.save_playback_state(&track, 142_500).expect("Save playback state");
-    let saved_state = db.get_playback_state().expect("Get playback state").expect("Playback state present");
+    db.save_playback_state(&track, 142_500)
+        .expect("Save playback state");
+    let saved_state = db
+        .get_playback_state()
+        .expect("Get playback state")
+        .expect("Playback state present");
     assert_eq!(saved_state.track.id, 999);
     assert_eq!(saved_state.position_ms, 142_500);
 
@@ -182,9 +216,11 @@ fn test_database_caching_and_history() {
     // Bool settings persistence
     assert_eq!(db.get_bool_setting("non_existent_key", true), true);
     assert_eq!(db.get_bool_setting("non_existent_key", false), false);
-    db.set_bool_setting("audio_normalization", true).expect("Set bool setting");
+    db.set_bool_setting("audio_normalization", true)
+        .expect("Set bool setting");
     assert_eq!(db.get_bool_setting("audio_normalization", false), true);
-    db.set_bool_setting("audio_normalization", false).expect("Set bool setting");
+    db.set_bool_setting("audio_normalization", false)
+        .expect("Set bool setting");
     assert_eq!(db.get_bool_setting("audio_normalization", true), false);
 }
 
@@ -201,9 +237,14 @@ fn test_auth_store_fallback() {
     let loaded = store.get_oauth_token().expect("Load token");
     assert_eq!(loaded, Some(token.to_string()));
 
-    store.save_client_id("mCvc6pfl077AipUMKehAWm2ICrAJ1xiU").expect("Save cid");
+    store
+        .save_client_id("mCvc6pfl077AipUMKehAWm2ICrAJ1xiU")
+        .expect("Save cid");
     let loaded_cid = store.get_client_id().expect("Load cid");
-    assert_eq!(loaded_cid, Some("mCvc6pfl077AipUMKehAWm2ICrAJ1xiU".to_string()));
+    assert_eq!(
+        loaded_cid,
+        Some("mCvc6pfl077AipUMKehAWm2ICrAJ1xiU".to_string())
+    );
 
     // Verify token was NOT overwritten by client_id
     assert_eq!(store.get_oauth_token().unwrap(), Some(token.to_string()));
@@ -219,10 +260,22 @@ fn test_auth_store_fallback() {
 fn test_token_sanitization() {
     use cloudpulse::api::auth::{is_jwt_expired, sanitize_token};
     assert_eq!(sanitize_token("2-293444-10294829"), "2-293444-10294829");
-    assert_eq!(sanitize_token("OAuth 2-293444-10294829"), "2-293444-10294829");
-    assert_eq!(sanitize_token("  \"2-293444-10294829\"  "), "2-293444-10294829");
-    assert_eq!(sanitize_token("'OAuth 2-293444-10294829'"), "2-293444-10294829");
-    assert_eq!(sanitize_token("\0\0OAuth 2-293444-10294829\r\n"), "2-293444-10294829");
+    assert_eq!(
+        sanitize_token("OAuth 2-293444-10294829"),
+        "2-293444-10294829"
+    );
+    assert_eq!(
+        sanitize_token("  \"2-293444-10294829\"  "),
+        "2-293444-10294829"
+    );
+    assert_eq!(
+        sanitize_token("'OAuth 2-293444-10294829'"),
+        "2-293444-10294829"
+    );
+    assert_eq!(
+        sanitize_token("\0\0OAuth 2-293444-10294829\r\n"),
+        "2-293444-10294829"
+    );
 
     // Legacy non-JWT tokens are never flagged as expired by local JWT inspection
     assert!(!is_jwt_expired("2-293444-10294829"));
@@ -230,11 +283,15 @@ fn test_token_sanitization() {
     // JWT with {"exp":1700000000} (Nov 2023) must be detected as expired
     // base64url({"alg":"HS256"}) = eyJhbGciOiJIUzI1NiJ9
     // base64url({"exp":1700000000}) = eyJleHAiOjE3MDAwMDAwMDB9
-    assert!(is_jwt_expired("eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjE3MDAwMDAwMDB9.sig"));
+    assert!(is_jwt_expired(
+        "eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjE3MDAwMDAwMDB9.sig"
+    ));
 
     // JWT with {"exp":4102444800} (Jan 2100) must be accepted as non-expired
     // base64url({"exp":4102444800}) = eyJleHAiOjQxMDI0NDQ4MDB9
-    assert!(!is_jwt_expired("eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjQxMDI0NDQ4MDB9.sig"));
+    assert!(!is_jwt_expired(
+        "eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjQxMDI0NDQ4MDB9.sig"
+    ));
 }
 
 #[test]
@@ -287,14 +344,20 @@ fn test_playlist_cover_resolution() {
     };
 
     assert_eq!(pl.owner_id(), Some(777));
-    assert_eq!(pl.cover_url(), Some("https://i1.sndcdn.com/artworks-playlist.jpg".to_string()));
+    assert_eq!(
+        pl.cover_url(),
+        Some("https://i1.sndcdn.com/artworks-playlist.jpg".to_string())
+    );
 
     // Fallback to first track's cover if playlist artwork is None
     pl.artwork_url = None;
     let track1 = create_dummy_track(10, "Track 1");
     pl.tracks.push(track1);
 
-    assert_eq!(pl.cover_url(), Some("https://i1.sndcdn.com/artworks-sample-large.jpg".to_string()));
+    assert_eq!(
+        pl.cover_url(),
+        Some("https://i1.sndcdn.com/artworks-sample-large.jpg".to_string())
+    );
 }
 
 #[test]
@@ -378,7 +441,10 @@ fn test_conversation_other_user_resolution() {
     };
 
     assert_eq!(conv.display_title(1001), "friend_user");
-    assert_eq!(conv.display_avatar(1001), Some("https://example.com/friend.jpg".to_string()));
+    assert_eq!(
+        conv.display_avatar(1001),
+        Some("https://example.com/friend.jpg".to_string())
+    );
 }
 
 #[test]
@@ -386,7 +452,9 @@ fn test_bookmarks_crud() {
     let db = Database::new_in_memory().expect("Failed to initialize database");
     let track_id = 99901;
 
-    let bm_id = db.add_bookmark(track_id, 45000, "Drop at 0:45").expect("Failed to add bookmark");
+    let bm_id = db
+        .add_bookmark(track_id, 45000, "Drop at 0:45")
+        .expect("Failed to add bookmark");
     assert!(bm_id > 0);
 
     let bms = db.get_bookmarks(track_id).expect("Failed to get bookmarks");
@@ -397,13 +465,18 @@ fn test_bookmarks_crud() {
 
     db.update_bookmark_note(bm_id, "بداية المقطع")
         .expect("Failed to update bookmark note");
-    let bms_updated = db.get_bookmarks(track_id).expect("Failed to get updated bookmarks");
+    let bms_updated = db
+        .get_bookmarks(track_id)
+        .expect("Failed to get updated bookmarks");
     assert_eq!(bms_updated.len(), 1);
     assert_eq!(bms_updated[0].timestamp_ms, 45000);
     assert_eq!(bms_updated[0].note, "بداية المقطع");
 
-    db.delete_bookmark(bm_id).expect("Failed to delete bookmark");
-    let bms_after = db.get_bookmarks(track_id).expect("Failed to get bookmarks after delete");
+    db.delete_bookmark(bm_id)
+        .expect("Failed to delete bookmark");
+    let bms_after = db
+        .get_bookmarks(track_id)
+        .expect("Failed to get bookmarks after delete");
     assert!(bms_after.is_empty());
 }
 
@@ -427,10 +500,17 @@ fn test_stashed_tracks_crud() {
         Some(tmp_str.to_string())
     );
 
-    let stashed = db.get_stashed_tracks().expect("Failed to get stashed tracks");
-    assert!(stashed.iter().any(|(t, p, sz)| t.id == track.id && p == tmp_str && *sz == 4_500_000));
+    let stashed = db
+        .get_stashed_tracks()
+        .expect("Failed to get stashed tracks");
+    assert!(
+        stashed
+            .iter()
+            .any(|(t, p, sz)| t.id == track.id && p == tmp_str && *sz == 4_500_000)
+    );
 
-    db.remove_stashed_track(track.id).expect("Failed to remove stashed track");
+    db.remove_stashed_track(track.id)
+        .expect("Failed to remove stashed track");
     assert!(!db.is_track_stashed(track.id));
     assert_eq!(db.get_stashed_file_path(track.id), None);
 
@@ -480,14 +560,17 @@ fn test_mpv_ipc_smoke() {
         wav.extend_from_slice(&(sample as i16).to_le_bytes());
     }
 
-    let wav_path = std::env::temp_dir().join(format!("cloudpulse_smoke_{}.wav", std::process::id()));
+    let wav_path =
+        std::env::temp_dir().join(format!("cloudpulse_smoke_{}.wav", std::process::id()));
     std::fs::write(&wav_path, wav).expect("Failed to write temporary smoke WAV");
     let uri = format!("file://{}", wav_path.to_string_lossy());
 
     let driver = MpvDriver::new().expect("MpvDriver::new should launch mpv and connect IPC");
     driver.set_volume(0.0); // silent during automated test
     driver.set_speed(1.0);
-    driver.load_file(&uri, 5000, 1500).expect("load_file with start_pos_ms should succeed");
+    driver
+        .load_file(&uri, 5000, 1500)
+        .expect("load_file with start_pos_ms should succeed");
 
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(3) {
@@ -511,11 +594,16 @@ fn test_mpv_ipc_smoke() {
     driver.pause();
     std::thread::sleep(Duration::from_millis(300));
     assert!(driver.is_paused(), "driver must remain paused");
-    assert!(!driver.is_playing(), "driver must not report playing while paused");
+    assert!(
+        !driver.is_playing(),
+        "driver must not report playing while paused"
+    );
     assert!(driver.is_loaded(), "driver must stay loaded while paused");
 
     // Exact seek while paused must hold near target (3200ms)
-    driver.seek(3200).expect("seek command should succeed over IPC");
+    driver
+        .seek(3200)
+        .expect("seek command should succeed over IPC");
     std::thread::sleep(Duration::from_millis(300));
     let pos_after_seek = driver.get_position_ms();
     assert!(
@@ -527,7 +615,10 @@ fn test_mpv_ipc_smoke() {
     // Resume must play forward from ~3200ms without resetting to 0
     driver.resume();
     std::thread::sleep(Duration::from_millis(300));
-    assert!(driver.is_playing(), "driver must report playing after resume");
+    assert!(
+        driver.is_playing(),
+        "driver must report playing after resume"
+    );
     let pos_after_resume = driver.get_position_ms();
     assert!(
         pos_after_resume >= 3100 && pos_after_resume <= 4500,
@@ -536,10 +627,18 @@ fn test_mpv_ipc_smoke() {
     );
 
     // Replacing active track with loadfile must NOT clear is_loaded() via end-file stop event
-    driver.load_file(&uri, 5000, 0).expect("replacing active track should succeed");
+    driver
+        .load_file(&uri, 5000, 0)
+        .expect("replacing active track should succeed");
     std::thread::sleep(Duration::from_millis(350));
-    assert!(driver.is_loaded(), "driver must remain loaded after track replacement");
-    assert!(driver.is_playing(), "driver must be playing after track replacement");
+    assert!(
+        driver.is_loaded(),
+        "driver must remain loaded after track replacement"
+    );
+    assert!(
+        driver.is_playing(),
+        "driver must be playing after track replacement"
+    );
 
     driver.terminate();
     let _ = std::fs::remove_file(&wav_path);
@@ -574,7 +673,10 @@ fn test_discord_rpc_payload_builder() {
         "https://i1.sndcdn.com/artworks-sample-t500x500.jpg"
     );
     assert_eq!(act["buttons"][0]["label"], "Listen on SoundCloud");
-    assert_eq!(act["buttons"][0]["url"], "https://soundcloud.com/artist/777");
+    assert_eq!(
+        act["buttons"][0]["url"],
+        "https://soundcloud.com/artist/777"
+    );
 
     let paused_payload = build_activity_payload(&track, false, 120_000, 1_700_000_500, 4242, 8);
     let paused_act = &paused_payload["args"]["activity"];
@@ -586,8 +688,12 @@ fn test_discord_rpc_payload_builder() {
 fn test_soundcloud_url_matcher() {
     use cloudpulse::url_handler::is_soundcloud_url;
 
-    assert!(is_soundcloud_url("https://soundcloud.com/artist/some-track"));
-    assert!(is_soundcloud_url("https://www.soundcloud.com/artist/sets/my-playlist"));
+    assert!(is_soundcloud_url(
+        "https://soundcloud.com/artist/some-track"
+    ));
+    assert!(is_soundcloud_url(
+        "https://www.soundcloud.com/artist/sets/my-playlist"
+    ));
     assert!(is_soundcloud_url("https://m.soundcloud.com/artist"));
     assert!(is_soundcloud_url("https://on.soundcloud.com/AbCdEf123"));
     assert!(is_soundcloud_url("soundcloud://tracks/123456"));
@@ -596,17 +702,22 @@ fn test_soundcloud_url_matcher() {
     assert!(!is_soundcloud_url("https://soundcloud.com/"));
     assert!(!is_soundcloud_url("https://soundcloud.com/signin"));
     assert!(!is_soundcloud_url("https://soundcloud.com/settings"));
-    assert!(!is_soundcloud_url("https://example.com/soundcloud.com/track"));
-    assert!(!is_soundcloud_url("https://fakesoundcloud.com/artist/track"));
+    assert!(!is_soundcloud_url(
+        "https://example.com/soundcloud.com/track"
+    ));
+    assert!(!is_soundcloud_url(
+        "https://fakesoundcloud.com/artist/track"
+    ));
     assert!(!is_soundcloud_url("not a url"));
 }
 
 #[test]
 fn test_chromium_cookie_decryption_linux_and_windows_including_v24_domain_hash() {
-    use aes::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
-    use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
+    use aes::cipher::{BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
+    use aes_gcm::{Aes256Gcm, KeyInit, Nonce, aead::Aead};
     use cloudpulse::api::browser_cookies::{
-        decrypt_aes256_gcm_cookie, decrypt_linux_chromium_cookie_with_password, extract_chromium_plaintext,
+        decrypt_aes256_gcm_cookie, decrypt_linux_chromium_cookie_with_password,
+        extract_chromium_plaintext,
     };
     use sha2::{Digest, Sha256};
 
@@ -645,8 +756,8 @@ fn test_chromium_cookie_decryption_linux_and_windows_including_v24_domain_hash()
     type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;
     // PBKDF2-HMAC-SHA1(password="peanuts", salt="saltysalt", iter=1, len=16) = fd621fe5a2b402539dfa147ca9272778
     let peanuts_key: [u8; 16] = [
-        0xfd, 0x62, 0x1f, 0xe5, 0xa2, 0xb4, 0x02, 0x53,
-        0x9d, 0xfa, 0x14, 0x7c, 0xa9, 0x27, 0x27, 0x78,
+        0xfd, 0x62, 0x1f, 0xe5, 0xa2, 0xb4, 0x02, 0x53, 0x9d, 0xfa, 0x14, 0x7c, 0xa9, 0x27, 0x27,
+        0x78,
     ];
     let iv = [b' '; 16];
     let cbc_ct = Aes128CbcEnc::new_from_slices(&peanuts_key, &iv)
@@ -655,7 +766,8 @@ fn test_chromium_cookie_decryption_linux_and_windows_including_v24_domain_hash()
     let mut linux_blob = b"v11".to_vec();
     linux_blob.extend_from_slice(&cbc_ct);
     assert_eq!(
-        decrypt_linux_chromium_cookie_with_password(&linux_blob, "peanuts", host_key, 24).as_deref(),
+        decrypt_linux_chromium_cookie_with_password(&linux_blob, "peanuts", host_key, 24)
+            .as_deref(),
         Some(sample_token)
     );
 }
@@ -670,7 +782,8 @@ fn test_two_way_sync_db_preserves_likes_and_caches_playlists() {
     let t3 = create_dummy_track(1003, "Newly Liked On Mobile");
 
     // 1. Sync authoritative likes [t1, t2]
-    db.sync_liked_tracks(&[t1.clone(), t2.clone()]).expect("Initial sync_liked_tracks");
+    db.sync_liked_tracks(&[t1.clone(), t2.clone()])
+        .expect("Initial sync_liked_tracks");
     let liked = db.get_liked_tracks().expect("Get liked");
     assert_eq!(liked.len(), 2);
     assert_eq!(liked[0].id, 1001);
@@ -681,15 +794,22 @@ fn test_two_way_sync_db_preserves_likes_and_caches_playlists() {
 
     // 2. Playing a liked track calls cache_track(&t1, false) — must NOT wipe is_liked = 1!
     db.cache_track(&t1, false).expect("Cache played track");
-    assert!(db.is_track_liked(1001), "Playing a liked track must preserve is_liked=1");
+    assert!(
+        db.is_track_liked(1001),
+        "Playing a liked track must preserve is_liked=1"
+    );
 
     // 3. Remote sync where t2 was unliked on phone and t3 was newly liked on phone
-    db.sync_liked_tracks(&[t3.clone(), t1.clone()]).expect("Second sync_liked_tracks");
+    db.sync_liked_tracks(&[t3.clone(), t1.clone()])
+        .expect("Second sync_liked_tracks");
     let synced = db.get_liked_tracks().expect("Get synced likes");
     assert_eq!(synced.len(), 2);
     assert_eq!(synced[0].id, 1003);
     assert_eq!(synced[1].id, 1001);
-    assert!(!db.is_track_liked(1002), "Unliked remote track must be removed from local likes");
+    assert!(
+        !db.is_track_liked(1002),
+        "Unliked remote track must be removed from local likes"
+    );
 
     // 4. Playlist cache round-trip & clear
     let pl1 = Playlist {

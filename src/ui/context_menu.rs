@@ -1,5 +1,5 @@
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use std::rc::Rc;
 
 use crate::models::track::Track;
@@ -49,10 +49,7 @@ pub fn attach_track_context_menu(
             .margin_top(4)
             .margin_bottom(4)
             .build();
-        let img = gtk::Image::builder()
-            .icon_name(icon)
-            .pixel_size(16)
-            .build();
+        let img = gtk::Image::builder().icon_name(icon).pixel_size(16).build();
         let lbl = gtk::Label::builder()
             .label(label)
             .halign(gtk::Align::Start)
@@ -130,8 +127,16 @@ pub fn attach_track_context_menu(
     // 5. Like / Unlike Track
     if let Some(on_like) = actions.on_toggle_like.clone() {
         let is_liked = track.user_favorite.unwrap_or(false);
-        let label = if is_liked { "Unlike Track" } else { "Like Track" };
-        let icon = if is_liked { "starred-symbolic" } else { "non-starred-symbolic" };
+        let label = if is_liked {
+            "Unlike Track"
+        } else {
+            "Like Track"
+        };
+        let icon = if is_liked {
+            "starred-symbolic"
+        } else {
+            "non-starred-symbolic"
+        };
         let btn = make_item(icon, label);
         let t = track.clone();
         let pop = popover.clone();
@@ -149,8 +154,16 @@ pub fn attach_track_context_menu(
         } else {
             false
         };
-        let label = if is_st { "Remove from Stash" } else { "Download Track Offline" };
-        let icon = if is_st { "emblem-ok-symbolic" } else { "folder-download-symbolic" };
+        let label = if is_st {
+            "Remove from Stash"
+        } else {
+            "Download Track Offline"
+        };
+        let icon = if is_st {
+            "emblem-ok-symbolic"
+        } else {
+            "folder-download-symbolic"
+        };
         let btn = make_item(icon, label);
         let t = track.clone();
         let pop = popover.clone();
@@ -174,9 +187,10 @@ pub fn attach_track_context_menu(
 
     // 7. Copy Track Link
     let btn_copy = make_item("edit-copy-symbolic", "Copy Track Link");
-    let url = track.permalink_url.clone().unwrap_or_else(|| {
-        format!("https://soundcloud.com/track/{}", track.id)
-    });
+    let url = track
+        .permalink_url
+        .clone()
+        .unwrap_or_else(|| format!("https://soundcloud.com/track/{}", track.id));
     let pop_copy = popover.clone();
     btn_copy.connect_clicked(move |_| {
         pop_copy.popdown();
@@ -197,8 +211,16 @@ pub fn attach_track_context_menu(
     gesture.connect_pressed(move |_g, _n, x, y| {
         if let Some((ref btn, Some(ref checker), track_id)) = stash_target_info {
             let is_st = checker(track_id);
-            let lbl_text = if is_st { "Remove from Stash" } else { "Download Track Offline" };
-            let icon_name = if is_st { "emblem-ok-symbolic" } else { "folder-download-symbolic" };
+            let lbl_text = if is_st {
+                "Remove from Stash"
+            } else {
+                "Download Track Offline"
+            };
+            let icon_name = if is_st {
+                "emblem-ok-symbolic"
+            } else {
+                "folder-download-symbolic"
+            };
             if let Some(child) = btn.child() {
                 if let Some(box_child) = child.downcast_ref::<gtk::Box>() {
                     if let Some(first) = box_child.first_child() {

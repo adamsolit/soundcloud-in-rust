@@ -315,8 +315,7 @@ impl MainWindow {
         } else {
             self.btn_profile
                 .set_tooltip_text(Some("Account & Preferences (Sign In)"));
-            self.profile_avatar
-                .set_custom_image(None::<&gdk4::Texture>);
+            self.profile_avatar.set_custom_image(None::<&gdk4::Texture>);
         }
     }
 
@@ -354,10 +353,7 @@ impl MainWindow {
     }
 
     pub fn show_toast(&self, message: &str) {
-        let toast = adw::Toast::builder()
-            .title(message)
-            .timeout(3)
-            .build();
+        let toast = adw::Toast::builder().title(message).timeout(3).build();
         self.toast_overlay.add_toast(toast);
     }
 

@@ -1,10 +1,10 @@
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use libadwaita as adw;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use crate::models::track::{format_milliseconds, Track};
+use crate::models::track::{Track, format_milliseconds};
 use crate::ui::waveform_widget::WaveformWidget;
 
 pub struct MiniPlayerWindow {
@@ -202,7 +202,8 @@ impl MiniPlayerWindow {
         let artist_str = track.artist_name();
         self.artist_lbl.set_label(artist_str);
         self.artist_lbl.set_tooltip_text(Some(artist_str));
-        self.time_lbl.set_label(&format!("0:00 / {}", format_milliseconds(track.duration)));
+        self.time_lbl
+            .set_label(&format!("0:00 / {}", format_milliseconds(track.duration)));
 
         let art_url = track.thumbnail_url();
         crate::ui::image_loader::load_into_image(
@@ -231,10 +232,12 @@ impl MiniPlayerWindow {
     pub fn update_playback_state(&self, is_playing: bool) {
         self.is_playing.set(is_playing);
         if is_playing {
-            self.btn_play_pause.set_icon_name("media-playback-pause-symbolic");
+            self.btn_play_pause
+                .set_icon_name("media-playback-pause-symbolic");
             self.btn_play_pause.set_tooltip_text(Some("Pause"));
         } else {
-            self.btn_play_pause.set_icon_name("media-playback-start-symbolic");
+            self.btn_play_pause
+                .set_icon_name("media-playback-start-symbolic");
             self.btn_play_pause.set_tooltip_text(Some("Play"));
         }
     }
