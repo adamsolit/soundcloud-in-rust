@@ -102,6 +102,11 @@ impl Database {
                 stashed_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
 
+            CREATE TABLE IF NOT EXISTS pending_likes (
+                track_id INTEGER PRIMARY KEY,
+                liked INTEGER NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_history_played_at ON playback_history(played_at DESC);
             CREATE INDEX IF NOT EXISTS idx_cached_tracks_liked ON cached_tracks(is_liked);
             CREATE INDEX IF NOT EXISTS idx_bookmarks_track ON bookmarks(track_id);
@@ -127,7 +132,8 @@ impl Database {
                 permalink_url = excluded.permalink_url,
                 is_liked = CASE WHEN excluded.is_liked = 1 THEN 1 ELSE cached_tracks.is_liked END,
                 json_payload = excluded.json_payload,
-                cached_at = CURRENT_TIMESTAMP
+                -- Likes are ordered by cached_at: playing a liked track must not reorder them
+                cached_at = CASE WHEN cached_tracks.is_liked = 1 THEN cached_tracks.cached_at ELSE CURRENT_TIMESTAMP END
             "#,
             params![
                 track.id as i64,
@@ -166,13 +172,46 @@ impl Database {
         Ok(tracks)
     }
 
-    /// Replaces the local liked-track set with SoundCloud's authoritative list (newest-first).
+    /// Replaces the local liked-track set with SoundCloud's complete list (newest-first).
     pub fn sync_liked_tracks(&self, tracks: &[Track]) -> Result<()> {
+        self.merge_liked_tracks(tracks, true)
+    }
+
+    /// Merges the newest likes from SoundCloud (newest-first) into the local set.
+    ///
+    /// With `complete == false`, `tracks` is only the newest part of the list: a local like is
+    /// dropped only if it is newer than the oldest track received (so it *would* have been in the
+    /// list), and older likes are kept. Likes that never reached SoundCloud always win.
+    pub fn merge_liked_tracks(&self, tracks: &[Track], complete: bool) -> Result<()> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
+        tx.execute_batch(
+            "CREATE TEMP TABLE IF NOT EXISTS fetched_likes (id INTEGER PRIMARY KEY);
+             DELETE FROM fetched_likes;",
+        )?;
+        {
+            let mut insert = tx.prepare("INSERT OR IGNORE INTO fetched_likes (id) VALUES (?1)")?;
+            for t in tracks {
+                insert.execute([t.id as i64])?;
+            }
+        }
+        // SoundCloud already agrees with these, so they are no longer pending
         tx.execute(
-            "UPDATE cached_tracks SET is_liked = 0 WHERE is_liked = 1",
+            "DELETE FROM pending_likes WHERE liked = 1 AND track_id IN (SELECT id FROM fetched_likes)",
             [],
+        )?;
+        tx.execute(
+            r#"
+            UPDATE cached_tracks SET is_liked = 0
+            WHERE is_liked = 1
+              AND id NOT IN (SELECT id FROM fetched_likes)
+              AND id NOT IN (SELECT track_id FROM pending_likes WHERE liked = 1)
+              AND (?1 OR cached_at > (
+                  SELECT MIN(cached_at) FROM cached_tracks
+                  WHERE is_liked = 1 AND id IN (SELECT id FROM fetched_likes)
+              ))
+            "#,
+            [complete],
         )?;
 
         // Assign monotonic descending timestamps so `ORDER BY cached_at DESC` preserves SoundCloud order
@@ -213,8 +252,75 @@ impl Database {
                 ],
             )?;
         }
+        tx.execute(
+            "UPDATE cached_tracks SET is_liked = 0
+             WHERE id IN (SELECT track_id FROM pending_likes WHERE liked = 0)",
+            [],
+        )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Remembers a like/unlike SoundCloud has not accepted, so syncs don't revert it.
+    pub fn set_like_pending(&self, track_id: u64, liked: bool) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO pending_likes (track_id, liked) VALUES (?1, ?2)",
+            params![track_id as i64, liked],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_like_pending(&self, track_id: u64) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM pending_likes WHERE track_id = ?1",
+            [track_id as i64],
+        )?;
+        Ok(())
+    }
+
+    /// Removes everything tied to the signed-in account. Bookmarks, history and downloads stay.
+    pub fn clear_account_data(&self) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute_batch(
+            "UPDATE cached_tracks SET is_liked = 0;
+             DELETE FROM pending_likes;
+             DELETE FROM offline_playlists;
+             DELETE FROM app_settings WHERE key = 'current_user_profile';",
+        )?;
+        Ok(())
+    }
+
+    /// Bounds tables that otherwise grow with every play. Liked, bookmarked, downloaded and
+    /// recently played tracks are never touched.
+    pub fn prune(&self) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute_batch(
+            r#"
+            DELETE FROM playback_history WHERE id NOT IN (
+                SELECT id FROM playback_history ORDER BY id DESC LIMIT 2000);
+            DELETE FROM waveform_cache WHERE track_id NOT IN (
+                SELECT track_id FROM waveform_cache ORDER BY updated_at DESC LIMIT 500);
+            DELETE FROM cached_tracks WHERE is_liked = 0
+                AND id NOT IN (SELECT track_id FROM playback_history)
+                AND id NOT IN (SELECT track_id FROM bookmarks)
+                AND id NOT IN (SELECT track_id FROM stashed_tracks);
+            "#,
+        )?;
+        Ok(())
+    }
+
+    /// Merges playlists without deleting cached ones that are missing from `playlists`.
+    pub fn merge_playlists(&self, playlists: &[crate::models::playlist::Playlist]) -> Result<()> {
+        let fetched: std::collections::HashSet<u64> = playlists.iter().map(|p| p.id).collect();
+        let mut merged = playlists.to_vec();
+        merged.extend(
+            self.get_cached_playlists()?
+                .into_iter()
+                .filter(|p| !fetched.contains(&p.id)),
+        );
+        self.cache_playlists(&merged)
     }
 
     pub fn cache_playlists(&self, playlists: &[crate::models::playlist::Playlist]) -> Result<()> {
@@ -309,7 +415,8 @@ impl Database {
             SELECT c.json_payload
             FROM playback_history h
             JOIN cached_tracks c ON h.track_id = c.id
-            ORDER BY h.played_at DESC
+            GROUP BY h.track_id
+            ORDER BY MAX(h.id) DESC
             LIMIT ?1
             "#,
         )?;
@@ -596,6 +703,26 @@ impl Database {
         .filter(|p| std::path::Path::new(p).exists())
     }
 
+    /// Earlier versions could save an HLS playlist (text) as a finished "download". Removes those
+    /// entries so the tracks can be downloaded again, and returns how many there were.
+    pub fn remove_broken_stashes(&self) -> Result<usize> {
+        use std::io::Read;
+        let mut removed = 0;
+        for (track, path, _) in self.get_stashed_tracks()? {
+            let mut head = [0u8; 7];
+            let is_playlist = fs::File::open(&path)
+                .and_then(|mut f| f.read_exact(&mut head))
+                .is_ok()
+                && &head == b"#EXTM3U";
+            if is_playlist {
+                let _ = fs::remove_file(&path);
+                self.remove_stashed_track(track.id)?;
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
     pub fn remove_stashed_track(&self, track_id: u64) -> Result<Option<String>> {
         let conn = self.conn.lock().unwrap();
         let file_path: Option<String> = conn
@@ -627,4 +754,105 @@ pub struct Bookmark {
 pub struct SavedPlaybackState {
     pub track: Track,
     pub position_ms: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(id: u64) -> Track {
+        serde_json::from_value(serde_json::json!({ "id": id, "title": "t" })).unwrap()
+    }
+
+    fn tracks(ids: impl IntoIterator<Item = u64>) -> Vec<Track> {
+        ids.into_iter().map(track).collect()
+    }
+
+    #[test]
+    fn partial_sync_keeps_older_likes_and_applies_recent_unlikes() {
+        let db = Database::new_in_memory().unwrap();
+        db.sync_liked_tracks(&tracks(1..=10)).unwrap(); // 1 is the newest like
+        // Only the newest five come back: 0 was just liked, 3 was unliked on the web
+        db.merge_liked_tracks(&tracks([0, 1, 2, 4, 5]), false)
+            .unwrap();
+        let mut liked: Vec<u64> = db.get_liked_track_ids().into_iter().collect();
+        liked.sort_unstable();
+        assert_eq!(liked, vec![0, 1, 2, 4, 5, 6, 7, 8, 9, 10]);
+        let order: Vec<u64> = db
+            .get_liked_tracks()
+            .unwrap()
+            .iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(order[..5], [0, 1, 2, 4, 5]);
+    }
+
+    #[test]
+    fn likes_that_never_reached_soundcloud_survive_syncs() {
+        let db = Database::new_in_memory().unwrap();
+        db.sync_liked_tracks(&tracks([1, 2])).unwrap();
+        db.cache_track(&track(9), true).unwrap();
+        db.set_like_pending(9, true).unwrap();
+        db.set_track_liked(2, false).unwrap();
+        db.set_like_pending(2, false).unwrap();
+        db.sync_liked_tracks(&tracks([1, 2])).unwrap();
+        assert!(db.is_track_liked(9));
+        assert!(!db.is_track_liked(2));
+        db.clear_account_data().unwrap();
+        assert!(db.get_liked_track_ids().is_empty());
+    }
+
+    #[test]
+    fn partial_playlist_sync_keeps_cached_playlists() {
+        let db = Database::new_in_memory().unwrap();
+        let pl = |id: u64| serde_json::from_value(serde_json::json!({ "id": id })).unwrap();
+        db.cache_playlists(&[pl(1), pl(2)]).unwrap();
+        db.merge_playlists(&[pl(3), pl(2)]).unwrap();
+        let ids: Vec<u64> = db
+            .get_cached_playlists()
+            .unwrap()
+            .iter()
+            .map(|p| p.id)
+            .collect();
+        assert_eq!(ids, vec![3, 2, 1]);
+    }
+
+    #[test]
+    fn history_lists_each_track_once_and_prune_keeps_what_matters() {
+        let db = Database::new_in_memory().unwrap();
+        for id in 1..=4 {
+            db.cache_track(&track(id), id == 3).unwrap();
+        }
+        for id in [1, 2, 1] {
+            db.record_playback(id).unwrap();
+        }
+        let ids: Vec<u64> = db
+            .get_playback_history(10)
+            .unwrap()
+            .iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(ids, vec![1, 2]);
+        db.prune().unwrap();
+        assert!(db.is_track_liked(3));
+        assert_eq!(db.get_playback_history(10).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn broken_hls_downloads_are_removed_but_real_audio_is_kept() {
+        let db = Database::new_in_memory().unwrap();
+        let dir = std::env::temp_dir().join(format!("cloudpulse_stash_{}", fastrand::u64(..)));
+        fs::create_dir_all(&dir).unwrap();
+        let (bad, good) = (dir.join("1.m4a"), dir.join("2.m4a"));
+        fs::write(&bad, b"#EXTM3U\n#EXT-X-VERSION:3").unwrap();
+        fs::write(&good, b"\0\0\0\x18ftypiso5").unwrap();
+        db.save_stashed_track(&track(1), bad.to_str().unwrap(), 10)
+            .unwrap();
+        db.save_stashed_track(&track(2), good.to_str().unwrap(), 10)
+            .unwrap();
+        assert_eq!(db.remove_broken_stashes().unwrap(), 1);
+        assert!(!bad.exists() && good.exists());
+        assert!(!db.is_track_stashed(1) && db.is_track_stashed(2));
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
