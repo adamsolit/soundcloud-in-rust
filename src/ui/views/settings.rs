@@ -85,7 +85,7 @@ impl SettingsView {
             .spacing(18)
             .margin_top(18)
             .margin_bottom(18)
-            .margin_start(24)
+            .margin_start(20)
             .margin_end(8)
             .hexpand(true)
             .vexpand(true)
@@ -98,7 +98,7 @@ impl SettingsView {
             .build();
 
         let title = gtk::Label::builder()
-            .label("Account & Preferences")
+            .label("Settings")
             .css_classes(["brand-label"])
             .halign(gtk::Align::Start)
             .build();
@@ -130,6 +130,7 @@ impl SettingsView {
         let account_stack = gtk::Stack::builder()
             .transition_type(gtk::StackTransitionType::Crossfade)
             .transition_duration(150)
+            .vhomogeneous(false)
             .build();
 
         // 1A. GUEST / LOGIN CARD
@@ -157,13 +158,13 @@ impl SettingsView {
             .build();
 
         let guest_title = gtk::Label::builder()
-            .label("SoundCloud Account Session")
+            .label("SoundCloud account")
             .css_classes(["player-title"])
             .halign(gtk::Align::Start)
             .build();
 
         let guest_badge = gtk::Label::builder()
-            .label("● Currently Guest Mode (Public Streaming Active)")
+            .label("Not signed in")
             .css_classes(["badge-guest"])
             .halign(gtk::Align::Start)
             .build();
@@ -182,7 +183,7 @@ impl SettingsView {
             .build();
 
         let guide_title = gtk::Label::builder()
-            .label("How to Connect Your SoundCloud Account:")
+            .label("How to connect")
             .css_classes(["player-title"])
             .halign(gtk::Align::Start)
             .build();
@@ -190,26 +191,27 @@ impl SettingsView {
         let guide_step1 = gtk::Label::builder()
             .label("1. Log in to soundcloud.com in your web browser (Zen, Firefox, or Chromium).")
             .css_classes(["player-artist"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .wrap(true)
             .build();
 
         let guide_step2 = gtk::Label::builder()
             .label("2. Open Developer Tools (F12) → Storage (or Application tab) → Cookies → https://soundcloud.com.")
             .css_classes(["player-artist"])
-            .halign(gtk::Align::Start)
-            .build();
+            .xalign(0.0)
+            .wrap(true).build();
 
         let guide_step3 = gtk::Label::builder()
             .label("3. Copy the value of the 'oauth_token' cookie (e.g. 2-293444-10294829-xX...) and paste below.")
             .css_classes(["player-artist"])
-            .halign(gtk::Align::Start)
-            .build();
+            .xalign(0.0)
+            .wrap(true).build();
 
         let guide_step4 = gtk::Label::builder()
-            .label("Or simply click 'Auto-Detect from Browser' to find an active session automatically!")
+            .label("Or click Auto-Detect to look for that session in this computer's browsers. Nothing is read until you do.")
             .css_classes(["player-artist"])
-            .halign(gtk::Align::Start)
-            .build();
+            .xalign(0.0)
+            .wrap(true).build();
 
         guide_box.append(&guide_title);
         guide_box.append(&guide_step1);
@@ -231,7 +233,7 @@ impl SettingsView {
             .build();
 
         let btn_auto_detect = gtk::Button::builder()
-            .label("Auto-Detect from Browser Cookies")
+            .label("Auto-Detect from browser")
             .css_classes(["filter-chip"])
             .tooltip_text("Scans local browser profiles for an active soundcloud.com oauth_token")
             .build();
@@ -299,19 +301,22 @@ impl SettingsView {
         let user_name_lbl = gtk::Label::builder()
             .label("SoundCloud User")
             .css_classes(["brand-label"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         let user_handle_lbl = gtk::Label::builder()
             .label("@user • Connected")
             .css_classes(["badge-connected"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         let user_meta_lbl = gtk::Label::builder()
             .label("0 followers • 0 liked tracks")
             .css_classes(["player-artist"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         user_text_vbox.append(&user_name_lbl);
@@ -469,8 +474,8 @@ impl SettingsView {
         let cid_desc = gtk::Label::builder()
             .label("Used by the native engine to query public charts, tracks, and streams. Auto-discovered dynamically.")
             .css_classes(["player-artist"])
-            .halign(gtk::Align::Start)
-            .build();
+            .xalign(0.0)
+            .wrap(true).build();
 
         let client_id_entry = gtk::Entry::builder()
             .placeholder_text("Active Client ID")
@@ -517,8 +522,8 @@ impl SettingsView {
         let cache_desc = gtk::Label::builder()
             .label("High-speed SQLite WAL cache stores track metadata and waveforms. Downloaded artwork is cached locally on disk.")
             .css_classes(["player-artist"])
-            .halign(gtk::Align::Start)
-            .build();
+            .xalign(0.0)
+            .wrap(true).build();
 
         let btn_clear_cache = gtk::Button::builder()
             .label("Clear Artwork & Metadata Cache")

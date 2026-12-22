@@ -1,28 +1,28 @@
 use gtk4 as gtk;
 use std::cell::RefCell;
 
-pub const CSS_ANTHROPIC: &str = include_str!("theme_anthropic.css");
+pub const CSS: &str = include_str!("theme.css");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppTheme {
-    AnthropicClassical,
+    CarbonMonochrome,
 }
 
 impl AppTheme {
     pub fn as_str(&self) -> &'static str {
         match self {
-            AppTheme::AnthropicClassical => "anthropic",
+            AppTheme::CarbonMonochrome => "carbon",
         }
     }
 
     pub fn display_name(&self) -> &'static str {
         match self {
-            AppTheme::AnthropicClassical => "Carbon Monochrome",
+            AppTheme::CarbonMonochrome => "Carbon Monochrome",
         }
     }
 
     pub fn from_name(_s: &str) -> Self {
-        AppTheme::AnthropicClassical
+        AppTheme::CarbonMonochrome
     }
 }
 
@@ -31,7 +31,7 @@ thread_local! {
 }
 
 pub fn current_theme() -> AppTheme {
-    AppTheme::AnthropicClassical
+    AppTheme::CarbonMonochrome
 }
 
 pub fn apply_theme(_theme: AppTheme) {
@@ -46,7 +46,7 @@ pub fn apply_theme(_theme: AppTheme) {
                     gtk::STYLE_PROVIDER_PRIORITY_USER + 20,
                 );
             }
-            p.load_from_string(CSS_ANTHROPIC);
+            p.load_from_string(CSS);
             *opt = Some(p);
         }
     });
@@ -58,18 +58,12 @@ mod tests {
 
     #[test]
     fn test_theme_defaults() {
+        assert_eq!(AppTheme::from_name("carbon"), AppTheme::CarbonMonochrome);
+        assert_eq!(AppTheme::from_name("obsidian"), AppTheme::CarbonMonochrome);
+        assert_eq!(AppTheme::from_name("unknown"), AppTheme::CarbonMonochrome);
+        assert_eq!(AppTheme::CarbonMonochrome.as_str(), "carbon");
         assert_eq!(
-            AppTheme::from_name("anthropic"),
-            AppTheme::AnthropicClassical
-        );
-        assert_eq!(
-            AppTheme::from_name("obsidian"),
-            AppTheme::AnthropicClassical
-        );
-        assert_eq!(AppTheme::from_name("unknown"), AppTheme::AnthropicClassical);
-        assert_eq!(AppTheme::AnthropicClassical.as_str(), "anthropic");
-        assert_eq!(
-            AppTheme::AnthropicClassical.display_name(),
+            AppTheme::CarbonMonochrome.display_name(),
             "Carbon Monochrome"
         );
     }

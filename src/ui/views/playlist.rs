@@ -86,7 +86,7 @@ impl PlaylistView {
             .build();
 
         let title = gtk::Label::builder()
-            .label("Your Playlists & Sets")
+            .label("Playlists")
             .css_classes(["brand-label"])
             .halign(gtk::Align::Start)
             .hexpand(true)
@@ -99,10 +99,8 @@ impl PlaylistView {
             .valign(gtk::Align::Center)
             .build();
 
-        let btn_new_playlist = gtk::Button::builder()
-            .label("+ New Playlist")
-            .css_classes(["filter-chip", "active"])
-            .build();
+        let btn_new_playlist =
+            crate::ui::icon_label_button("list-add-symbolic", "New Playlist", &["filter-chip"]);
 
         list_header.append(&title);
         list_header.append(&btn_refresh_list);
@@ -118,7 +116,7 @@ impl PlaylistView {
 
         let playlists_flow = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(10)
+            .spacing(2)
             .margin_end(14)
             .hexpand(true)
             .build();
@@ -142,11 +140,8 @@ impl PlaylistView {
             .spacing(12)
             .build();
 
-        let btn_back = gtk::Button::builder()
-            .label("Back to Playlists")
-            .icon_name("go-previous-symbolic")
-            .css_classes(["filter-chip"])
-            .build();
+        let btn_back =
+            crate::ui::icon_label_button("go-previous-symbolic", "All playlists", &["filter-chip"]);
 
         let detail_spinner = gtk::Spinner::builder()
             .spinning(false)
@@ -203,13 +198,15 @@ impl PlaylistView {
         let detail_author = gtk::Label::builder()
             .label("Curator")
             .css_classes(["track-card-artist"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         let detail_meta = gtk::Label::builder()
             .label("0 tracks")
             .css_classes(["time-label"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         let current_detail_playlist: Rc<RefCell<Option<Playlist>>> = Rc::new(RefCell::new(None));
@@ -261,7 +258,6 @@ impl PlaylistView {
             .icon_name("media-playlist-shuffle-symbolic")
             .css_classes(["filter-chip"])
             .tooltip_text("Shuffle: OFF (sequential playback order)")
-            .height_request(36)
             .build();
 
         btn_shuffle.connect_toggled(|btn| {
@@ -274,12 +270,11 @@ impl PlaylistView {
             }
         });
 
-        let btn_play_all = gtk::Button::builder()
-            .label("Play All")
-            .icon_name("media-playback-start-symbolic")
-            .css_classes(["btn-pill-play"])
-            .height_request(36)
-            .build();
+        let btn_play_all = crate::ui::icon_label_button(
+            "media-playback-start-symbolic",
+            "Play All",
+            &["btn-pill-play"],
+        );
 
         let cur_pl_clone = Rc::clone(&current_detail_playlist);
         let play_q_cb = Rc::clone(&on_play_queue);
@@ -303,13 +298,8 @@ impl PlaylistView {
             }
         });
 
-        let btn_unlike_playlist = gtk::Button::builder()
-            .label("Unlike")
-            .icon_name("starred-symbolic")
-            .css_classes(["filter-chip", "active"])
-            .tooltip_text("Unlike and remove this playlist from your library")
-            .height_request(36)
-            .build();
+        let btn_unlike_playlist =
+            crate::ui::icon_label_button("starred-symbolic", "Unlike", &["filter-chip"]);
 
         let cur_pl_unlike = Rc::clone(&current_detail_playlist);
         let cur_uid_unlike = Rc::clone(&current_user_id);
@@ -363,7 +353,7 @@ impl PlaylistView {
 
         let detail_tracks_flow = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(6)
+            .spacing(2)
             .margin_end(14)
             .hexpand(true)
             .build();
@@ -541,7 +531,8 @@ impl PlaylistView {
         let author_lbl = gtk::Label::builder()
             .label(&author_str)
             .css_classes(["track-card-artist"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         info_box.append(&title_lbl);
@@ -629,6 +620,34 @@ impl PlaylistView {
         card
     }
 
+    /// Switches to the detail page with placeholders. Refreshing the open playlist keeps its rows.
+    pub fn begin_detail_loading(&self, playlist_id: u64) {
+        self.set_loading(true);
+        if self.is_detail_visible() && self.current_detail_playlist_id() == Some(playlist_id) {
+            return;
+        }
+        *self.current_detail_playlist.borrow_mut() = None;
+        self.detail_tracks.borrow_mut().clear();
+        self.detail_title.set_label("Loading…");
+        self.detail_author.set_label("");
+        self.detail_meta.set_label("");
+        crate::ui::image_loader::load_into_image(
+            &self.detail_artwork,
+            None,
+            "media-playlist-consecutive-symbolic",
+        );
+        status::clear(&self.detail_tracks_flow);
+        self.detail_tracks_flow.append(&status::skeleton_rows(7));
+        self.view_stack.set_visible_child_name("detail");
+    }
+
+    /// Leaves the detail page if it never received a playlist.
+    pub fn cancel_detail_loading(&self) {
+        if self.current_detail_playlist_id().is_none() {
+            self.view_stack.set_visible_child_name("list");
+        }
+    }
+
     /// Sets and opens the playlist detail view with all tracks
     pub fn open_playlist_detail(&self, playlist: Playlist) {
         let is_owned =
@@ -651,16 +670,11 @@ impl PlaylistView {
             .set_label(&format!("{} • {} tracks", visibility, count));
 
         if is_owned {
-            self.btn_unlike_playlist.set_label("Delete Playlist");
-            self.btn_unlike_playlist
-                .set_icon_name("user-trash-symbolic");
-            self.btn_unlike_playlist.remove_css_class("active");
+            crate::ui::set_icon_label(&self.btn_unlike_playlist, "user-trash-symbolic", "Delete");
             self.btn_unlike_playlist
                 .set_tooltip_text(Some("Permanently delete this playlist from SoundCloud"));
         } else {
-            self.btn_unlike_playlist.set_label("Unlike");
-            self.btn_unlike_playlist.set_icon_name("starred-symbolic");
-            self.btn_unlike_playlist.add_css_class("active");
+            crate::ui::set_icon_label(&self.btn_unlike_playlist, "starred-symbolic", "Unlike");
             self.btn_unlike_playlist
                 .set_tooltip_text(Some("Unlike and remove this playlist from your library"));
         }

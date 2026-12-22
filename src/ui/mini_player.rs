@@ -31,7 +31,7 @@ impl MiniPlayerWindow {
             .title("SoundCloud Mini Player")
             .icon_name("soundcloud")
             .default_width(440)
-            .default_height(115)
+            .default_height(96)
             .resizable(false)
             .css_classes(["mini-player-window"])
             .build();
@@ -57,7 +57,7 @@ impl MiniPlayerWindow {
         let artwork = gtk::Image::builder()
             .pixel_size(44)
             .icon_name("audio-x-generic-symbolic")
-            .css_classes(["mini-player-artwork"])
+            .css_classes(["mini-player-artwork", "artwork-placeholder"])
             .valign(gtk::Align::Center)
             .build();
 
@@ -90,7 +90,6 @@ impl MiniPlayerWindow {
             .build();
 
         title_row.append(&title_lbl);
-        title_row.append(&time_lbl);
 
         let artist_lbl = gtk::Label::builder()
             .label("SoundCloud")
@@ -120,16 +119,12 @@ impl MiniPlayerWindow {
             .css_classes(["btn-transport"])
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
-            .width_request(34)
-            .height_request(34)
             .tooltip_text("Previous track")
             .build();
 
         let btn_play_pause = gtk::Button::builder()
             .icon_name("media-playback-start-symbolic")
             .css_classes(["btn-transport-play"])
-            .width_request(34)
-            .height_request(34)
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .tooltip_text("Play / Pause")
@@ -140,8 +135,6 @@ impl MiniPlayerWindow {
             .css_classes(["btn-transport"])
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
-            .width_request(34)
-            .height_request(34)
             .tooltip_text("Next track")
             .build();
 
@@ -150,8 +143,6 @@ impl MiniPlayerWindow {
             .css_classes(["btn-transport"])
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
-            .width_request(34)
-            .height_request(34)
             .tooltip_text("Restore Full Window")
             .build();
 
@@ -168,10 +159,20 @@ impl MiniPlayerWindow {
         // Bottom Row: Seekable Waveform
         let waveform = Rc::new(WaveformWidget::new(26));
 
-        root_box.append(&top_row);
-        root_box.append(waveform.widget());
+        // The time sits beside the waveform, leaving the full width of the top row to the title
+        let wave_row = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(10)
+            .build();
+        wave_row.append(waveform.widget());
+        wave_row.append(&time_lbl);
 
-        window.set_child(Some(&root_box));
+        root_box.append(&top_row);
+        root_box.append(&wave_row);
+
+        // No title bar: the card itself moves the window, and Restore (or Ctrl+M) leaves it
+        window.set_titlebar(Some(&gtk::Box::builder().visible(false).build()));
+        window.set_child(Some(&gtk::WindowHandle::builder().child(&root_box).build()));
 
         Self {
             window,

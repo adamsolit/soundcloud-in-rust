@@ -15,6 +15,7 @@ pub struct TrackDetailView {
     title_label: gtk::Label,
     artist_label: gtk::Label,
     genre_label: gtk::Label,
+    btn_back: gtk::Button,
     btn_play: gtk::Button,
     btn_like: gtk::Button,
     btn_add_playlist: gtk::Button,
@@ -63,21 +64,25 @@ impl TrackDetailView {
 
         let container = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(20)
-            .margin_top(20)
+            .spacing(14)
+            .margin_top(14)
             .margin_bottom(24)
-            .margin_start(24)
-            .margin_end(16)
+            .margin_start(20)
+            .margin_end(20)
             .hexpand(true)
             .build();
 
         scrolled.set_child(Some(&container));
 
+        let btn_back =
+            crate::ui::icon_label_button("go-previous-symbolic", "Back", &["filter-chip"]);
+        btn_back.set_halign(gtk::Align::Start);
+        container.append(&btn_back);
+
         // 1. Hero Header
         let hero_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .spacing(20)
-            .margin_end(16)
             .build();
 
         let artwork = gtk::Image::builder()
@@ -88,7 +93,7 @@ impl TrackDetailView {
 
         let meta_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
+            .spacing(6)
             .valign(gtk::Align::Center)
             .hexpand(true)
             .build();
@@ -107,13 +112,15 @@ impl TrackDetailView {
         let artist_label = gtk::Label::builder()
             .label("Artist Name")
             .css_classes(["track-card-artist"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         let genre_label = gtk::Label::builder()
             .label("Audio")
-            .css_classes(["filter-chip"])
+            .css_classes(["tag"])
             .halign(gtk::Align::Start)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         let actions_row = gtk::Box::builder()
@@ -121,11 +128,11 @@ impl TrackDetailView {
             .spacing(12)
             .build();
 
-        let btn_play = gtk::Button::builder()
-            .label("Play Track")
-            .icon_name("media-playback-start-symbolic")
-            .css_classes(["btn-pill-play"])
-            .build();
+        let btn_play = crate::ui::icon_label_button(
+            "media-playback-start-symbolic",
+            "Play",
+            &["btn-pill-play"],
+        );
 
         let btn_like = gtk::Button::builder()
             .icon_name("non-starred-symbolic")
@@ -163,11 +170,7 @@ impl TrackDetailView {
         let wave_frame = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(4)
-            .css_classes(["track-card"])
-            .margin_top(8)
-            .margin_bottom(8)
-            .margin_start(8)
-            .margin_end(24)
+            .css_classes(["waveform-card"])
             .build();
 
         let waveform = Rc::new(WaveformWidget::new(80));
@@ -178,17 +181,15 @@ impl TrackDetailView {
         let tabs_switcher = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .spacing(8)
-            .margin_top(12)
-            .margin_bottom(8)
             .build();
 
         let tab_comments_btn = gtk::Button::builder()
-            .label("Community Comments")
+            .label("Comments")
             .css_classes(["filter-chip", "active"])
             .build();
 
         let tab_bookmarks_btn = gtk::Button::builder()
-            .label("Personal Bookmarks & Notes")
+            .label("Bookmarks")
             .css_classes(["filter-chip"])
             .build();
 
@@ -200,7 +201,6 @@ impl TrackDetailView {
         let comments_section = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(12)
-            .margin_end(16)
             .hexpand(true)
             .build();
 
@@ -210,14 +210,15 @@ impl TrackDetailView {
             .build();
 
         let comment_input = gtk::Entry::builder()
-            .placeholder_text("Write a comment at 0:00...")
+            .placeholder_text("Comment at 0:00")
             .css_classes(["sc-search-entry"])
             .hexpand(true)
             .build();
 
         let btn_post_comment = gtk::Button::builder()
-            .label("Post Comment")
-            .css_classes(["filter-chip", "active"])
+            .label("Post")
+            .valign(gtk::Align::Center)
+            .css_classes(["filter-chip"])
             .build();
 
         comment_box.append(&comment_input);
@@ -226,7 +227,7 @@ impl TrackDetailView {
 
         let comments_list = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
+            .spacing(2)
             .hexpand(true)
             .build();
         comments_section.append(&comments_list);
@@ -236,7 +237,6 @@ impl TrackDetailView {
         let bookmarks_section = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(12)
-            .margin_end(16)
             .hexpand(true)
             .visible(false)
             .build();
@@ -247,14 +247,15 @@ impl TrackDetailView {
             .build();
 
         let bookmark_input = gtk::Entry::builder()
-            .placeholder_text("Add personal bookmark note at 0:00...")
+            .placeholder_text("Bookmark 0:00 as…")
             .css_classes(["sc-search-entry"])
             .hexpand(true)
             .build();
 
         let btn_add_bookmark = gtk::Button::builder()
-            .label("Bookmark (B)")
-            .css_classes(["filter-chip", "active"])
+            .label("Add (B)")
+            .valign(gtk::Align::Center)
+            .css_classes(["filter-chip"])
             .build();
 
         bookmark_input_box.append(&bookmark_input);
@@ -263,7 +264,7 @@ impl TrackDetailView {
 
         let bookmarks_list = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
+            .spacing(2)
             .hexpand(true)
             .build();
         bookmarks_section.append(&bookmarks_list);
@@ -455,6 +456,7 @@ impl TrackDetailView {
             title_label,
             artist_label,
             genre_label,
+            btn_back,
             btn_play,
             btn_like,
             btn_add_playlist,
@@ -519,6 +521,20 @@ impl TrackDetailView {
         }
     }
 
+    /// Shows whether the track on this page is the one playing.
+    pub fn set_playing(&self, playing: bool) {
+        let (icon, label) = if playing {
+            ("media-playback-pause-symbolic", "Pause")
+        } else {
+            ("media-playback-start-symbolic", "Play")
+        };
+        crate::ui::set_icon_label(&self.btn_play, icon, label);
+    }
+
+    pub fn connect_back<F: Fn() + 'static>(&self, f: F) {
+        self.btn_back.connect_clicked(move |_| f());
+    }
+
     pub fn set_liked(&self, liked: bool) {
         self.is_liked.set(liked);
         if liked {
@@ -539,11 +555,11 @@ impl TrackDetailView {
             self.waveform.set_progress(pct);
         }
         self.comment_input.set_placeholder_text(Some(&format!(
-            "Write a comment at {}...",
+            "Comment at {}",
             format_milliseconds(position_ms)
         )));
         self.bookmark_input.set_placeholder_text(Some(&format!(
-            "Add personal note at {} (or press B)...",
+            "Bookmark {} as…",
             format_milliseconds(position_ms)
         )));
     }
@@ -585,12 +601,7 @@ impl TrackDetailView {
         self.waveform.set_comments(markers);
 
         if comments.is_empty() {
-            let empty_lbl = gtk::Label::builder()
-                .label("No comments yet. Be the first to comment!")
-                .css_classes(["player-artist"])
-                .margin_top(20)
-                .build();
-            self.comments_list.append(&empty_lbl);
+            self.show_comments_message("No comments yet.");
             return;
         }
 
@@ -605,17 +616,13 @@ impl TrackDetailView {
             .orientation(gtk::Orientation::Horizontal)
             .spacing(12)
             .css_classes(["track-card"])
-            .margin_top(4)
-            .margin_bottom(4)
-            .margin_start(6)
-            .margin_end(6)
             .build();
 
         let avatar = gtk::Image::builder()
             .icon_name("avatar-default-symbolic")
             .pixel_size(32)
-            .css_classes(["track-card-artwork"])
-            .valign(gtk::Align::Center)
+            .css_classes(["track-card-artwork", "avatar-round"])
+            .valign(gtk::Align::Start)
             .build();
 
         let avatar_url = comment.user.as_ref().and_then(|u| u.avatar_url.as_deref());
@@ -640,12 +647,13 @@ impl TrackDetailView {
         let user_lbl = gtk::Label::builder()
             .label(username)
             .css_classes(["player-title"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         let ts_lbl = gtk::Label::builder()
-            .label(format!("at {}", comment.timestamp_formatted()))
-            .css_classes(["filter-chip"])
+            .label(comment.timestamp_formatted())
+            .css_classes(["tag"])
             .halign(gtk::Align::Start)
             .build();
 
@@ -655,8 +663,9 @@ impl TrackDetailView {
         let body_lbl = gtk::Label::builder()
             .label(&comment.body)
             .css_classes(["player-artist"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
             .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
             .build();
 
         content_box.append(&header_row);
@@ -744,12 +753,11 @@ impl TrackDetailView {
         self.waveform.set_bookmarks(markers);
 
         if bookmarks.is_empty() {
-            let empty_lbl = gtk::Label::builder()
-                .label("No personal bookmarks for this track yet. Press B or write a note above to add one.")
-                .css_classes(["player-artist"])
-                .margin_top(20)
-                .build();
-            self.bookmarks_list.append(&empty_lbl);
+            self.bookmarks_list.append(&crate::ui::status::message(
+                "bookmark-new-symbolic",
+                "No bookmarks yet",
+                "Press B while listening to save a moment.",
+            ));
             return;
         }
 
@@ -758,10 +766,6 @@ impl TrackDetailView {
                 .orientation(gtk::Orientation::Horizontal)
                 .spacing(12)
                 .css_classes(["track-card"])
-                .margin_top(4)
-                .margin_bottom(4)
-                .margin_start(6)
-                .margin_end(6)
                 .build();
 
             let ts_str = format_milliseconds(bm.timestamp_ms);
@@ -782,7 +786,7 @@ impl TrackDetailView {
 
             let ts_badge = gtk::Label::builder()
                 .label(&ts_str)
-                .css_classes(["filter-chip", "active"])
+                .css_classes(["tag"])
                 .valign(gtk::Align::Center)
                 .build();
 
@@ -795,7 +799,7 @@ impl TrackDetailView {
                 .build();
 
             let time_lbl = gtk::Label::builder()
-                .label(&bm.created_at)
+                .label(format_bookmark_date(&bm.created_at))
                 .css_classes(["time-label"])
                 .halign(gtk::Align::End)
                 .build();
@@ -833,7 +837,7 @@ impl TrackDetailView {
 
             let edit_ts_badge = gtk::Label::builder()
                 .label(&ts_str)
-                .css_classes(["filter-chip", "active"])
+                .css_classes(["tag"])
                 .valign(gtk::Align::Center)
                 .build();
 
@@ -981,8 +985,32 @@ impl TrackDetailView {
     }
 }
 
+/// Formats SQLite's UTC timestamp as a short local date, e.g. "22 Dec 2026".
+fn format_bookmark_date(created_at: &str) -> String {
+    chrono::NaiveDateTime::parse_from_str(created_at, "%Y-%m-%d %H:%M:%S")
+        .map(|utc| {
+            utc.and_utc()
+                .with_timezone(&chrono::Local)
+                .format("%-d %b %Y")
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
 fn clear_window_focus(widget: &impl IsA<gtk::Widget>) {
     if let Some(root) = widget.root().and_then(|r| r.downcast::<gtk::Window>().ok()) {
         gtk::prelude::GtkWindowExt::set_focus(&root, None::<&gtk::Widget>);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_bookmark_date;
+
+    #[test]
+    fn bookmark_dates_are_short_and_never_raw_timestamps() {
+        // Noon UTC is the same calendar day in nearly every time zone
+        assert_eq!(format_bookmark_date("2026-12-22 12:00:00"), "22 Dec 2026");
+        assert_eq!(format_bookmark_date("garbage"), "");
     }
 }

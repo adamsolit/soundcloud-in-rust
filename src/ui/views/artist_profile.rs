@@ -71,12 +71,8 @@ impl ArtistProfileView {
             .spacing(12)
             .build();
 
-        let btn_back = gtk::Button::builder()
-            .label("Back")
-            .icon_name("go-previous-symbolic")
-            .css_classes(["filter-chip"])
-            .halign(gtk::Align::Start)
-            .build();
+        let btn_back =
+            crate::ui::icon_label_button("go-previous-symbolic", "Back", &["filter-chip"]);
 
         let spinner = gtk::Spinner::builder()
             .spinning(false)
@@ -117,7 +113,8 @@ impl ArtistProfileView {
         let name_lbl = gtk::Label::builder()
             .label("Artist Name")
             .css_classes(["brand-label"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         name_row.append(&name_lbl);
@@ -125,19 +122,22 @@ impl ArtistProfileView {
         let handle_lbl = gtk::Label::builder()
             .label("@artist")
             .css_classes(["track-card-artist"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         let location_lbl = gtk::Label::builder()
             .label("")
             .css_classes(["time-label"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         let stats_lbl = gtk::Label::builder()
             .label("0 followers • 0 tracks")
             .css_classes(["track-card-artist"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         // Actions: Play All and Follow
@@ -148,19 +148,14 @@ impl ArtistProfileView {
             .halign(gtk::Align::Start)
             .build();
 
-        let btn_play_all = gtk::Button::builder()
-            .label("Play All")
-            .icon_name("media-playback-start-symbolic")
-            .css_classes(["btn-pill-play"])
-            .height_request(36)
-            .build();
+        let btn_play_all = crate::ui::icon_label_button(
+            "media-playback-start-symbolic",
+            "Play All",
+            &["btn-pill-play"],
+        );
 
-        let btn_follow = gtk::Button::builder()
-            .label("Follow")
-            .icon_name("list-add-symbolic")
-            .css_classes(["filter-chip"])
-            .height_request(36)
-            .build();
+        let btn_follow =
+            crate::ui::icon_label_button("list-add-symbolic", "Follow", &["filter-chip"]);
 
         actions_row.append(&btn_play_all);
         actions_row.append(&btn_follow);
@@ -203,7 +198,7 @@ impl ArtistProfileView {
 
         // 4. Tracks Section
         let section_header = gtk::Label::builder()
-            .label("Tracks & Recitations")
+            .label("Tracks")
             .css_classes(["brand-label"])
             .halign(gtk::Align::Start)
             .margin_top(8)
@@ -212,7 +207,7 @@ impl ArtistProfileView {
 
         let tracks_flow = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(10)
+            .spacing(2)
             .hexpand(true)
             .build();
         container.append(&tracks_flow);
@@ -268,12 +263,10 @@ impl ArtistProfileView {
                 following_state.set(new_state);
 
                 if new_state {
-                    btn_follow_c.set_label("Following");
-                    btn_follow_c.set_icon_name("object-select-symbolic");
+                    crate::ui::set_icon_label(&btn_follow_c, "object-select-symbolic", "Following");
                     btn_follow_c.add_css_class("active");
                 } else {
-                    btn_follow_c.set_label("Follow");
-                    btn_follow_c.set_icon_name("list-add-symbolic");
+                    crate::ui::set_icon_label(&btn_follow_c, "list-add-symbolic", "Follow");
                     btn_follow_c.remove_css_class("active");
                 }
 
@@ -375,12 +368,10 @@ impl ArtistProfileView {
     pub fn set_following(&self, following: bool) {
         self.is_following.set(following);
         if following {
-            self.btn_follow.set_label("Following");
-            self.btn_follow.set_icon_name("object-select-symbolic");
+            crate::ui::set_icon_label(&self.btn_follow, "object-select-symbolic", "Following");
             self.btn_follow.add_css_class("active");
         } else {
-            self.btn_follow.set_label("Follow");
-            self.btn_follow.set_icon_name("list-add-symbolic");
+            crate::ui::set_icon_label(&self.btn_follow, "list-add-symbolic", "Follow");
             self.btn_follow.remove_css_class("active");
         }
     }
@@ -430,6 +421,7 @@ impl ArtistProfileView {
         self.set_following(false);
         crate::ui::image_loader::load_into_image(&self.avatar_img, None, "avatar-default-symbolic");
         status::clear(&self.tracks_flow);
+        self.tracks_flow.append(&status::skeleton_rows(6));
         self.set_loading(true);
     }
 

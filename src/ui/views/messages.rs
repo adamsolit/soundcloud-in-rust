@@ -71,7 +71,7 @@ impl MessagesView {
 
         let refresh_btn = gtk::Button::builder()
             .icon_name("view-refresh-symbolic")
-            .css_classes(["filter-chip"])
+            .css_classes(["btn-transport"])
             .tooltip_text("Refresh messages")
             .build();
 
@@ -122,7 +122,7 @@ impl MessagesView {
         let thread_avatar = gtk::Image::builder()
             .pixel_size(40)
             .icon_name("avatar-default-symbolic")
-            .css_classes(["track-card-artwork"])
+            .css_classes(["track-card-artwork", "avatar-round"])
             .valign(gtk::Align::Center)
             .build();
 
@@ -178,11 +178,8 @@ impl MessagesView {
             .hexpand(true)
             .build();
 
-        let send_btn = gtk::Button::builder()
-            .label("Send")
-            .icon_name("mail-send-symbolic")
-            .css_classes(["btn-pill-play"])
-            .build();
+        let send_btn =
+            crate::ui::icon_label_button("mail-send-symbolic", "Send", &["btn-pill-play"]);
 
         compose_row.append(&msg_entry);
         compose_row.append(&send_btn);
@@ -301,7 +298,7 @@ impl MessagesView {
             let avatar = gtk::Image::builder()
                 .pixel_size(36)
                 .icon_name("avatar-default-symbolic")
-                .css_classes(["track-card-artwork"])
+                .css_classes(["track-card-artwork", "avatar-round"])
                 .valign(gtk::Align::Center)
                 .build();
 
@@ -413,7 +410,11 @@ impl MessagesView {
             let bubble = gtk::Box::builder()
                 .orientation(gtk::Orientation::Vertical)
                 .spacing(4)
-                .css_classes([if is_mine { "filter-chip" } else { "track-card" }])
+                .css_classes(if is_mine {
+                    vec!["bubble", "mine"]
+                } else {
+                    vec!["bubble"]
+                })
                 .margin_start(if is_mine { 40 } else { 0 })
                 .margin_end(if is_mine { 0 } else { 40 })
                 .build();

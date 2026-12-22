@@ -50,7 +50,7 @@ impl UploadView {
             .build();
 
         let title = gtk::Label::builder()
-            .label("Upload Audio Track to SoundCloud")
+            .label("Upload")
             .css_classes(["brand-label"])
             .halign(gtk::Align::Start)
             .build();
@@ -153,7 +153,7 @@ impl UploadView {
         let artwork_preview = gtk::Image::builder()
             .pixel_size(120)
             .icon_name("audio-x-generic-symbolic")
-            .css_classes(["track-card-artwork"])
+            .css_classes(["track-card-artwork", "artwork-placeholder"])
             .build();
 
         let artwork_btn = gtk::Button::builder()
@@ -228,6 +228,7 @@ impl UploadView {
                     let path_str = path.to_string_lossy().to_string();
                     let file_name = path.file_name().unwrap_or_default().to_string_lossy();
                     btn.set_label(&format!("Artwork: {}", file_name));
+                    img.remove_css_class("artwork-placeholder");
                     img.set_from_file(Some(&path));
                     *art_p.borrow_mut() = Some(path_str);
                 }

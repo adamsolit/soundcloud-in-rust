@@ -60,3 +60,37 @@ pub fn error(title: &str, body: &str, on_retry: impl Fn() + 'static) -> gtk::Box
     page.append(&retry);
     page
 }
+
+/// Pulsing placeholder rows shown while a list loads for the first time.
+pub fn skeleton_rows(count: usize) -> gtk::Box {
+    let block = |width: i32, height: i32| {
+        gtk::Box::builder()
+            .width_request(width)
+            .height_request(height)
+            .halign(gtk::Align::Start)
+            .css_classes(["skeleton-block"])
+            .build()
+    };
+    let list = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(2)
+        .build();
+    for i in 0..count {
+        let row = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(12)
+            .css_classes(["skeleton-row"])
+            .build();
+        row.append(&block(40, 40));
+        let lines = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(7)
+            .valign(gtk::Align::Center)
+            .build();
+        lines.append(&block(180 + (i as i32 * 67) % 160, 12));
+        lines.append(&block(90 + (i as i32 * 41) % 70, 10));
+        row.append(&lines);
+        list.append(&row);
+    }
+    list
+}

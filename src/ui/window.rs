@@ -59,14 +59,8 @@ impl MainWindow {
             .vexpand(true)
             .build();
 
-        // Minimal HeaderBar with elegant centered brand title (preventing truncations)
-        let header_title = gtk::Label::builder()
-            .label("SoundCloud")
-            .css_classes(["header-brand-title"])
-            .halign(gtk::Align::Center)
-            .valign(gtk::Align::Center)
-            .hexpand(false)
-            .build();
+        // The sidebar carries the brand, so the header title stays empty
+        let header_title = gtk::Box::builder().build();
 
         let header = adw::HeaderBar::builder()
             .title_widget(&header_title)
@@ -76,7 +70,7 @@ impl MainWindow {
 
         // Top-right header buttons for Profile, Notifications & Messages
         let profile_avatar = adw::Avatar::builder()
-            .size(30)
+            .size(28)
             .icon_name("avatar-default-symbolic")
             .show_initials(false)
             .css_classes(["header-profile-avatar"])
@@ -85,7 +79,7 @@ impl MainWindow {
         let btn_profile = gtk::Button::builder()
             .child(&profile_avatar)
             .css_classes(["header-profile-btn"])
-            .tooltip_text("Account & Preferences")
+            .tooltip_text("Account & Settings")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .build();
@@ -170,7 +164,7 @@ impl MainWindow {
 
         let view_stack = gtk::Stack::builder()
             .transition_type(gtk::StackTransitionType::Crossfade)
-            .transition_duration(200)
+            .transition_duration(120)
             .hexpand(true)
             .vexpand(true)
             .build();
@@ -193,15 +187,16 @@ impl MainWindow {
 
         view_stack.set_visible_child_name("discover");
         body_box.append(&view_stack);
-        root_box.append(&body_box);
+        // Toasts appear above the player bar instead of covering its controls
+        let toast_overlay = adw::ToastOverlay::new();
+        toast_overlay.set_child(Some(&body_box));
+        root_box.append(&toast_overlay);
 
         // Persistent bottom player bar
         let player_bar = Rc::new(PlayerBar::new());
         root_box.append(player_bar.widget());
 
-        let toast_overlay = adw::ToastOverlay::new();
-        toast_overlay.set_child(Some(&root_box));
-        window.set_content(Some(&toast_overlay));
+        window.set_content(Some(&root_box));
 
         let previous_view = Rc::new(std::cell::RefCell::new("discover".to_string()));
         let on_view_changed: crate::ui::Callback<dyn Fn(&str)> =
@@ -307,7 +302,7 @@ impl MainWindow {
     pub fn update_user_profile(&self, user: Option<&crate::models::user::UserProfile>) {
         if let Some(u) = user {
             self.btn_profile
-                .set_tooltip_text(Some(&format!("@{} (Account & Preferences)", u.username)));
+                .set_tooltip_text(Some(&format!("@{} (Account & Settings)", u.username)));
             crate::ui::image_loader::load_into_avatar(
                 &self.profile_avatar,
                 u.avatar_url.as_deref(),

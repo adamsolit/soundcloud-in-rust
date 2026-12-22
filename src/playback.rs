@@ -59,9 +59,13 @@ pub fn save_position(state: &AppState) {
     }
 }
 
-fn show_playing(window: &MainWindow, playing: bool) {
+pub fn show_playing(state: &AppState, window: &MainWindow, playing: bool) {
     window.player_bar().update_playback_state(playing);
     window.mini_player().update_playback_state(playing);
+    let detail_id = window.track_detail_view.current_track_id();
+    let is_shown =
+        detail_id.is_some() && detail_id == state.current_track.borrow().as_ref().map(|t| t.id);
+    window.track_detail_view.set_playing(playing && is_shown);
 }
 
 /// Shows a position on every surface that displays `track_id`.
@@ -101,7 +105,7 @@ pub fn toggle_play_pause(state: &Rc<AppState>, window: &Rc<MainWindow>) {
     }
     state.audio.toggle_play_pause();
     let playing = state.audio.get_state() == PlaybackState::Playing;
-    show_playing(window, playing);
+    show_playing(state, window, playing);
     if !playing {
         save_position(state);
     }
@@ -110,14 +114,14 @@ pub fn toggle_play_pause(state: &Rc<AppState>, window: &Rc<MainWindow>) {
 pub fn play(state: &Rc<AppState>, window: &Rc<MainWindow>) {
     if !start_if_needed(state, window) && state.audio.get_state() != PlaybackState::Playing {
         state.audio.resume();
-        show_playing(window, true);
+        show_playing(state, window, true);
     }
 }
 
 pub fn pause(state: &Rc<AppState>, window: &Rc<MainWindow>) {
     if state.audio.get_state() == PlaybackState::Playing {
         state.audio.pause();
-        show_playing(window, false);
+        show_playing(state, window, false);
         save_position(state);
     }
 }
@@ -216,7 +220,7 @@ pub fn jump_to_track_position(
     seek_to(state, window, target_ms);
     if resume_if_paused && state.audio.get_state() == PlaybackState::Paused {
         state.audio.resume();
-        show_playing(window, true);
+        show_playing(state, window, true);
     }
 }
 
@@ -246,7 +250,7 @@ pub async fn advance_queue(state: &Rc<AppState>, window: &Rc<MainWindow>) {
             _ => return,
         }
     }
-    show_playing(window, false);
+    show_playing(state, window, false);
 }
 
 pub async fn play_track(
@@ -314,7 +318,7 @@ async fn load_and_play(
     window.mini_player().set_track(&track, samples);
     window.set_now_playing(Some(track.id));
     show_position(window, Some(track.id), start_ms, track.duration);
-    show_playing(window, true);
+    show_playing(state, window, true);
     window.player_bar().set_stashed(local_file.is_some());
     crate::app::refresh_bookmarks_ui(state, window, track.id, track.duration);
 
@@ -354,7 +358,7 @@ async fn load_and_play(
             *state.pending_resume_pos.borrow_mut() = Some(start_ms);
         }
         state.discord.clear();
-        show_playing(window, false);
+        show_playing(state, window, false);
         if let Some(m) = mpris_service(&state.mpris) {
             m.update_status(crate::mpris::PlaybackStatus::Stopped).await;
         }

@@ -35,6 +35,7 @@ pub struct SearchView {
     explore_tracks: Rc<RefCell<Vec<Track>>>,
     explore_suggestions: Rc<RefCell<Vec<String>>>,
     explore_loaded: Rc<std::cell::Cell<bool>>,
+    showing_results: std::cell::Cell<bool>,
 }
 
 impl Default for SearchView {
@@ -47,9 +48,9 @@ impl SearchView {
     pub fn new() -> Self {
         let container = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(16)
-            .margin_top(16)
-            .margin_bottom(16)
+            .spacing(12)
+            .margin_top(14)
+            .margin_bottom(0)
             .margin_start(20)
             .margin_end(6)
             .hexpand(true)
@@ -65,13 +66,14 @@ impl SearchView {
             .build();
 
         let search_entry = gtk::SearchEntry::builder()
-            .placeholder_text("Search tracks, artists, playlists, or paste a SoundCloud URL...")
+            .placeholder_text("Search, or paste a SoundCloud link")
             .css_classes(["sc-search-entry"])
             .hexpand(true)
             .build();
 
         let loading_spinner = gtk::Spinner::builder()
             .spinning(false)
+            .visible(false)
             .valign(gtk::Align::Center)
             .build();
 
@@ -90,7 +92,7 @@ impl SearchView {
         let filters = [
             (SearchFilter::All, "Everything"),
             (SearchFilter::Tracks, "Tracks"),
-            (SearchFilter::Playlists, "Playlists / Sets"),
+            (SearchFilter::Playlists, "Playlists"),
             (SearchFilter::Users, "People"),
         ];
 
@@ -149,7 +151,7 @@ impl SearchView {
 
         let results_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(10)
+            .spacing(2)
             .margin_end(14)
             .hexpand(true)
             .build();
@@ -235,6 +237,7 @@ impl SearchView {
             explore_tracks,
             explore_suggestions,
             explore_loaded,
+            showing_results: Default::default(),
         };
         view.render_explore();
         view
@@ -256,7 +259,16 @@ impl SearchView {
         &self.container
     }
 
+    /// Placeholders for a first search; later ones keep the old results until new ones arrive.
+    pub fn show_skeleton_if_exploring(&self) {
+        if !self.showing_results.replace(true) {
+            status::clear(&self.results_box);
+            self.results_box.append(&status::skeleton_rows(8));
+        }
+    }
+
     pub fn set_loading(&self, loading: bool) {
+        self.loading_spinner.set_visible(loading);
         self.loading_spinner.set_spinning(loading);
     }
 
@@ -295,6 +307,7 @@ impl SearchView {
     }
 
     pub fn render_explore(&self) {
+        self.showing_results.set(false);
         self.filter_box.set_visible(false);
         self.reset_filter_to_all();
 
@@ -304,19 +317,25 @@ impl SearchView {
 
         // 1. Suggested searches / Explore chips
         let suggest_header = gtk::Label::builder()
-            .label("Explore & Suggestions")
-            .css_classes(["player-title"])
+            .label("Explore")
+            .css_classes(["section-label"])
             .halign(gtk::Align::Start)
             .margin_top(4)
             .build();
         self.results_box.append(&suggest_header);
 
-        let chips_flow = gtk::FlowBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .row_spacing(8)
-            .column_spacing(8)
-            .homogeneous(false)
-            .margin_bottom(8)
+        // One scrollable line, like the category bar on Discover: a FlowBox aligns chips of very
+        // different widths to a grid, which leaves uneven gaps
+        let chips_flow = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(8)
+            .build();
+        let chips_scroller = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Automatic)
+            .vscrollbar_policy(gtk::PolicyType::Never)
+            .min_content_height(34)
+            .margin_bottom(6)
+            .child(&chips_flow)
             .build();
 
         let custom_suggestions = self.explore_suggestions.borrow().clone();
@@ -342,6 +361,7 @@ impl SearchView {
             let chip = gtk::Button::builder()
                 .label(&term)
                 .css_classes(["filter-chip"])
+                .halign(gtk::Align::Start)
                 .build();
             let entry_c = self.search_entry.clone();
             let filter_box_c = self.filter_box.clone();
@@ -362,14 +382,14 @@ impl SearchView {
                     cb(term_c.clone(), filter);
                 }
             });
-            chips_flow.insert(&chip, -1);
+            chips_flow.append(&chip);
         }
-        self.results_box.append(&chips_flow);
+        self.results_box.append(&chips_scroller);
 
         // 2. Recommended / Trending tracks
         let rec_header = gtk::Label::builder()
-            .label("Recommended for You")
-            .css_classes(["player-title"])
+            .label("Recommended")
+            .css_classes(["section-label"])
             .halign(gtk::Align::Start)
             .margin_top(6)
             .build();
@@ -377,18 +397,15 @@ impl SearchView {
 
         let tracks = self.explore_tracks.borrow().clone();
         if tracks.is_empty() {
-            let msg = if self.explore_loaded.get() {
-                "No recommendations available right now. Try a suggestion above or search above."
+            self.results_box.append(&if self.explore_loaded.get() {
+                status::message(
+                    "audio-x-generic-symbolic",
+                    "No recommendations right now",
+                    "Try a suggestion above.",
+                )
             } else {
-                "Loading recommended tracks..."
-            };
-            let status_lbl = gtk::Label::builder()
-                .label(msg)
-                .css_classes(["player-artist"])
-                .halign(gtk::Align::Start)
-                .margin_top(4)
-                .build();
-            self.results_box.append(&status_lbl);
+                status::skeleton_rows(7)
+            });
             return;
         }
 
@@ -502,7 +519,7 @@ impl SearchView {
         let icon = gtk::Image::builder()
             .icon_name("media-playlist-consecutive-symbolic")
             .pixel_size(40)
-            .css_classes(["brand-accent", "track-card-artwork"])
+            .css_classes(["track-card-artwork"])
             .valign(gtk::Align::Center)
             .build();
 
@@ -522,14 +539,16 @@ impl SearchView {
         let title_lbl = gtk::Label::builder()
             .label(&playlist.title)
             .css_classes(["track-card-title"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         let count_str = format!("Playlist • {} tracks", playlist.track_count.unwrap_or(0));
         let count_lbl = gtk::Label::builder()
             .label(&count_str)
             .css_classes(["track-card-artist"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         info_box.append(&title_lbl);
@@ -563,7 +582,7 @@ impl SearchView {
         let avatar = gtk::Image::builder()
             .icon_name("avatar-default-symbolic")
             .pixel_size(40)
-            .css_classes(["track-card-artwork"])
+            .css_classes(["track-card-artwork", "avatar-round"])
             .valign(gtk::Align::Center)
             .build();
 
@@ -583,7 +602,8 @@ impl SearchView {
         let name_lbl = gtk::Label::builder()
             .label(&user.username)
             .css_classes(["track-card-title"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         let stats_str = format!(
@@ -595,7 +615,8 @@ impl SearchView {
         let stats_lbl = gtk::Label::builder()
             .label(&stats_str)
             .css_classes(["track-card-artist"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         info_box.append(&name_lbl);

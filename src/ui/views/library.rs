@@ -57,9 +57,9 @@ impl LibraryView {
     pub fn new() -> Self {
         let container = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(16)
-            .margin_top(16)
-            .margin_bottom(16)
+            .spacing(12)
+            .margin_top(14)
+            .margin_bottom(0)
             .margin_start(20)
             .margin_end(6)
             .hexpand(true)
@@ -74,7 +74,7 @@ impl LibraryView {
             .build();
 
         let title = gtk::Label::builder()
-            .label("Your Library")
+            .label("Library")
             .css_classes(["brand-label"])
             .halign(gtk::Align::Start)
             .build();
@@ -105,7 +105,7 @@ impl LibraryView {
             .build();
 
         let tab_likes_btn = gtk::Button::builder()
-            .label("Liked Tracks")
+            .label("Likes")
             .css_classes(["filter-chip", "active"])
             .build();
 
@@ -115,12 +115,12 @@ impl LibraryView {
             .build();
 
         let tab_history_btn = gtk::Button::builder()
-            .label("Listening History")
+            .label("History")
             .css_classes(["filter-chip"])
             .build();
 
         let tab_stash_btn = gtk::Button::builder()
-            .label("Offline Stash")
+            .label("Downloads")
             .css_classes(["filter-chip"])
             .build();
 
@@ -148,7 +148,7 @@ impl LibraryView {
 
         let tracks_flow = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
+            .spacing(2)
             .margin_end(14)
             .hexpand(true)
             .build();

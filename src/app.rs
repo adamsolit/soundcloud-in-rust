@@ -495,8 +495,7 @@ impl Application {
                         // Events queue up while a track loads, so trust the engine, not the event
                         let st = state_c.audio.get_state();
                         let is_playing = st == crate::audio::PlaybackState::Playing;
-                        win_c.player_bar().update_playback_state(is_playing);
-                        win_c.mini_player().update_playback_state(is_playing);
+                        playback::show_playing(&state_c, &win_c, is_playing);
                         let pos = playback::effective_position_ms(&state_c);
                         if st == crate::audio::PlaybackState::Stopped {
                             state_c.discord.clear();
@@ -886,6 +885,7 @@ impl Application {
         self.window.stream_view.connect_genre_change(move |genre| {
             let s = Rc::clone(&s_genre);
             let w = Rc::clone(&w_genre);
+            w.stream_view.show_skeleton();
             glib::spawn_future_local(async move {
                 refresh_stream_view(&s, &w, &genre).await;
             });
@@ -913,6 +913,7 @@ impl Application {
                     return;
                 }
                 glib::spawn_future_local(async move {
+                    w.search_view.show_skeleton_if_exploring();
                     w.search_view.set_loading(true);
                     match s.client.search(&query, filter, 30).await {
                         Ok(mut results) => {
@@ -1496,12 +1497,23 @@ impl Application {
             });
 
         // 5. Track Detail View
+        let w_td_back = Rc::clone(&win_c);
+        self.window
+            .track_detail_view
+            .connect_back(move || w_td_back.go_back());
+
         let s_td_play = Rc::clone(&state_c);
         let w_td_play = Rc::clone(&win_c);
         self.window
             .track_detail_view
             .connect_play_track(move |track| {
-                spawn_play(&s_td_play, &w_td_play, track, 0);
+                let is_current =
+                    s_td_play.current_track.borrow().as_ref().map(|t| t.id) == Some(track.id);
+                if is_current {
+                    playback::toggle_play_pause(&s_td_play, &w_td_play);
+                } else {
+                    spawn_play(&s_td_play, &w_td_play, track, 0);
+                }
             });
 
         let win_td_seek = Rc::clone(&self.window);
@@ -2144,7 +2156,7 @@ impl Application {
         }
 
         // Apply Carbon Monochrome theme
-        crate::ui::theme::apply_theme(crate::ui::theme::AppTheme::AnthropicClassical);
+        crate::ui::theme::apply_theme(crate::ui::theme::AppTheme::CarbonMonochrome);
 
         let state_c = Rc::clone(&self.state);
         let win_c = Rc::clone(&self.window);
@@ -2237,6 +2249,7 @@ impl Application {
         let s_charts = Rc::clone(&self.state);
         let w_charts = Rc::clone(&self.window);
         glib::spawn_future_local(async move {
+            w_charts.stream_view.show_skeleton();
             refresh_stream_view(&s_charts, &w_charts, "my_stream").await;
             load_search_explore_internal(&s_charts, &w_charts).await;
         });
@@ -2735,7 +2748,7 @@ async fn refresh_playlists_live(state: &Rc<AppState>, window: &Rc<MainWindow>) {
 async fn open_playlist_detail_live(state: &Rc<AppState>, window: &Rc<MainWindow>, pl_id: u64) {
     let request = state.playlist_request.begin();
     let view = &window.library_view.playlist_view;
-    view.set_loading(true);
+    view.begin_detail_loading(pl_id);
     let result = state.client.get_playlist_details(pl_id).await;
     if !state.playlist_request.is_latest(request) {
         return;
@@ -2749,6 +2762,7 @@ async fn open_playlist_detail_live(state: &Rc<AppState>, window: &Rc<MainWindow>
         }
         Err(e) => {
             warn!("Failed to load playlist {}: {:#}", pl_id, e);
+            view.cancel_detail_loading();
             window.show_toast("Couldn't load this playlist");
         }
     }
@@ -3039,6 +3053,11 @@ fn show_track_detail_internal(state: &Rc<AppState>, window: &Rc<MainWindow>, mut
             playback::spawn_waveform_fetch(&s, &w, &track);
         }
         w.show_view("track_detail");
+        playback::show_playing(
+            &s,
+            &w,
+            s.audio.get_state() == crate::audio::PlaybackState::Playing || s.loading_track.get(),
+        );
 
         if s.current_track.borrow().as_ref().map(|t| t.id) == Some(track_id) {
             view.update_position(

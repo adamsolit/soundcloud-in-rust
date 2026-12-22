@@ -68,7 +68,7 @@ impl PlayerBar {
     pub fn new() -> Self {
         let container = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(4)
+            .spacing(6)
             .css_classes(["player-bar"])
             .hexpand(true)
             .build();
@@ -88,7 +88,7 @@ impl PlayerBar {
             .xalign(1.0)
             .build();
 
-        let waveform = Rc::new(WaveformWidget::new(38));
+        let waveform = Rc::new(WaveformWidget::new(40));
 
         let time_total = gtk::Label::builder()
             .label("0:00")
@@ -102,12 +102,8 @@ impl PlayerBar {
         wave_row.append(&time_total);
 
         // Bottom row: Info, Controls, Volume/Extras
-        let controls_row = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(16)
-            .hexpand(true)
-            .valign(gtk::Align::Center)
-            .build();
+        // CenterBox keeps the transport centred on the window whatever the title's length
+        let controls_row = gtk::CenterBox::builder().hexpand(true).build();
 
         // 1. Left section: Track info (ONLY artwork, title & artist, and like button)
         let info_box = gtk::Box::builder()
@@ -118,9 +114,9 @@ impl PlayerBar {
             .build();
 
         let artwork = gtk::Image::builder()
-            .pixel_size(48)
+            .pixel_size(44)
             .icon_name("audio-x-generic-symbolic")
-            .css_classes(["player-artwork"])
+            .css_classes(["player-artwork", "artwork-placeholder"])
             .build();
 
         let titles_vbox = gtk::Box::builder()
@@ -134,7 +130,7 @@ impl PlayerBar {
             .css_classes(["player-title"])
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
-            .max_width_chars(50)
+            .max_width_chars(32)
             .build();
 
         let artist_label = gtk::Label::builder()
@@ -142,7 +138,7 @@ impl PlayerBar {
             .css_classes(["player-artist"])
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
-            .max_width_chars(35)
+            .max_width_chars(32)
             .build();
 
         titles_vbox.append(&title_label);
@@ -154,8 +150,6 @@ impl PlayerBar {
             .tooltip_text("Like track")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
-            .width_request(34)
-            .height_request(34)
             .build();
 
         info_box.append(&artwork);
@@ -177,8 +171,6 @@ impl PlayerBar {
             .tooltip_text("Shuffle")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
-            .width_request(34)
-            .height_request(34)
             .build();
 
         let btn_prev = gtk::Button::builder()
@@ -187,8 +179,6 @@ impl PlayerBar {
             .tooltip_text("Previous Track")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
-            .width_request(34)
-            .height_request(34)
             .build();
 
         let btn_play_pause = gtk::Button::builder()
@@ -197,8 +187,8 @@ impl PlayerBar {
             .tooltip_text("Play")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
-            .width_request(44)
-            .height_request(44)
+            .width_request(38)
+            .height_request(38)
             .build();
 
         let btn_next = gtk::Button::builder()
@@ -207,8 +197,6 @@ impl PlayerBar {
             .tooltip_text("Next Track")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
-            .width_request(34)
-            .height_request(34)
             .build();
 
         let btn_repeat = gtk::Button::builder()
@@ -217,8 +205,6 @@ impl PlayerBar {
             .tooltip_text("Repeat")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
-            .width_request(34)
-            .height_request(34)
             .build();
 
         center_box.append(&btn_shuffle);
@@ -243,8 +229,6 @@ impl PlayerBar {
             .tooltip_text("More Options")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
-            .width_request(34)
-            .height_request(34)
             .build();
 
         let more_popover = gtk::Popover::builder()
@@ -261,7 +245,7 @@ impl PlayerBar {
             .margin_bottom(8)
             .margin_start(8)
             .margin_end(8)
-            .width_request(260)
+            .width_request(248)
             .build();
 
         let make_more_item = |icon: &str, label: &str| -> (gtk::Button, gtk::Image, gtk::Label) {
@@ -289,22 +273,20 @@ impl PlayerBar {
         };
 
         // Item 1: Add to Playlist
-        let (btn_more_add_playlist, _, _) =
-            make_more_item("list-add-symbolic", "Add to Playlist...");
+        let (btn_more_add_playlist, _, _) = make_more_item("list-add-symbolic", "Add to Playlist…");
         more_box.append(&btn_more_add_playlist);
 
         // Item 2: Bookmark
-        let (btn_more_bookmark, _, _) =
-            make_more_item("bookmark-new-symbolic", "Add Bookmark at Position (B)");
+        let (btn_more_bookmark, _, _) = make_more_item("bookmark-new-symbolic", "Add Bookmark (B)");
         more_box.append(&btn_more_bookmark);
 
         // Item 2: Download / Stash
         let (btn_more_stash, more_stash_icon, more_stash_label) =
-            make_more_item("folder-download-symbolic", "Download Track Offline");
+            make_more_item("folder-download-symbolic", "Download for Offline");
         more_box.append(&btn_more_stash);
 
         // Item 3: Share link
-        let (share_btn, _, _) = make_more_item("emblem-shared-symbolic", "Copy Track Link");
+        let (share_btn, _, _) = make_more_item("edit-copy-symbolic", "Copy Track Link");
         more_box.append(&share_btn);
 
         // Separator
@@ -325,8 +307,8 @@ impl PlayerBar {
             .build();
 
         let speed_title = gtk::Label::builder()
-            .label("PLAYBACK SPEED")
-            .css_classes(["time-label"])
+            .label("Playback speed")
+            .css_classes(["section-label"])
             .halign(gtk::Align::Start)
             .hexpand(true)
             .build();
@@ -389,8 +371,8 @@ impl PlayerBar {
             .build();
 
         let sleep_title = gtk::Label::builder()
-            .label("SLEEP TIMER")
-            .css_classes(["time-label"])
+            .label("Sleep timer")
+            .css_classes(["section-label"])
             .halign(gtk::Align::Start)
             .hexpand(true)
             .build();
@@ -500,7 +482,7 @@ impl PlayerBar {
         bm_box.append(&bm_header);
 
         let bm_prompt_entry = gtk::Entry::builder()
-            .placeholder_text("Bookmark name (e.g. Intro, Drop, Solo)...")
+            .placeholder_text("Name (optional)")
             .css_classes(["sc-search-entry"])
             .build();
         bm_box.append(&bm_prompt_entry);
@@ -517,7 +499,7 @@ impl PlayerBar {
             .build();
 
         let bm_save_btn = gtk::Button::builder()
-            .label("Save Bookmark")
+            .label("Save")
             .css_classes(["filter-chip", "active"])
             .build();
 
@@ -579,8 +561,6 @@ impl PlayerBar {
             .tooltip_text("Up Next & Playback Queue")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
-            .width_request(34)
-            .height_request(34)
             .build();
 
         let queue_popover = gtk::Popover::builder()
@@ -614,7 +594,7 @@ impl PlayerBar {
             .build();
 
         let q_clear_btn = gtk::Button::builder()
-            .label("Clear Queue")
+            .label("Clear")
             .css_classes(["filter-chip"])
             .halign(gtk::Align::End)
             .build();
@@ -632,7 +612,7 @@ impl PlayerBar {
 
         let q_items_flow = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(6)
+            .spacing(2)
             .build();
 
         q_scroller.set_child(Some(&q_items_flow));
@@ -651,8 +631,6 @@ impl PlayerBar {
             .tooltip_text("Mute")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
-            .width_request(34)
-            .height_request(34)
             .build();
 
         let volume_scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.05);
@@ -730,8 +708,6 @@ impl PlayerBar {
             .tooltip_text("Toggle Mini-Player Mode (Ctrl+M)")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
-            .width_request(34)
-            .height_request(34)
             .build();
 
         // Right side strictly: [... (more)] [queue] [mute] [volume slider] [minimize]
@@ -742,9 +718,9 @@ impl PlayerBar {
         right_box.append(&btn_mini);
 
         // Assemble row
-        controls_row.append(&info_box);
-        controls_row.append(&center_box);
-        controls_row.append(&right_box);
+        controls_row.set_start_widget(Some(&info_box));
+        controls_row.set_center_widget(Some(&center_box));
+        controls_row.set_end_widget(Some(&right_box));
 
         container.append(&wave_row);
         container.append(&controls_row);
@@ -1135,8 +1111,8 @@ impl PlayerBar {
         // 1. Now Playing item (if any)
         if let Some(curr) = current {
             let now_playing_hdr = gtk::Label::builder()
-                .label("NOW PLAYING")
-                .css_classes(["time-label"])
+                .label("Now playing")
+                .css_classes(["section-label"])
                 .halign(gtk::Align::Start)
                 .margin_top(4)
                 .build();
@@ -1175,6 +1151,7 @@ impl PlayerBar {
                 .label(curr.artist_name())
                 .css_classes(["track-card-artist"])
                 .xalign(0.0)
+                .ellipsize(gtk::pango::EllipsizeMode::End)
                 .build();
             meta.append(&t_lbl);
             meta.append(&a_lbl);
@@ -1194,7 +1171,7 @@ impl PlayerBar {
         // 2. Up Next items
         if queue.is_empty() {
             let empty_lbl = gtk::Label::builder()
-                .label("Queue is empty. Right-click any track across the app to add it to Up Next.")
+                .label("Nothing queued. Right-click a track to add it here.")
                 .css_classes(["player-artist"])
                 .margin_top(20)
                 .wrap(true)
@@ -1204,8 +1181,8 @@ impl PlayerBar {
         }
 
         let up_next_hdr = gtk::Label::builder()
-            .label("NEXT IN QUEUE")
-            .css_classes(["time-label"])
+            .label("Next")
+            .css_classes(["section-label"])
             .halign(gtk::Align::Start)
             .margin_top(8)
             .build();
@@ -1245,6 +1222,7 @@ impl PlayerBar {
                 .label(trk.artist_name())
                 .css_classes(["track-card-artist"])
                 .xalign(0.0)
+                .ellipsize(gtk::pango::EllipsizeMode::End)
                 .build();
             meta.append(&t_lbl);
             meta.append(&a_lbl);
@@ -1309,12 +1287,12 @@ impl PlayerBar {
         if stashed {
             self.more_stash_icon
                 .set_icon_name(Some("emblem-ok-symbolic"));
-            self.more_stash_label.set_label("Remove from Offline Stash");
+            self.more_stash_label.set_label("Remove Download");
             self.btn_more_stash.add_css_class("btn-heart-liked");
         } else {
             self.more_stash_icon
                 .set_icon_name(Some("folder-download-symbolic"));
-            self.more_stash_label.set_label("Download Track Offline");
+            self.more_stash_label.set_label("Download for Offline");
             self.btn_more_stash.remove_css_class("btn-heart-liked");
         }
     }

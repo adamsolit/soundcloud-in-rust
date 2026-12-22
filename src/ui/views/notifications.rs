@@ -55,7 +55,7 @@ impl NotificationsView {
 
         let refresh_btn = gtk::Button::builder()
             .icon_name("view-refresh-symbolic")
-            .css_classes(["filter-chip"])
+            .css_classes(["btn-transport"])
             .tooltip_text("Refresh activities")
             .build();
 
@@ -143,7 +143,7 @@ impl NotificationsView {
         let avatar_img = gtk::Image::builder()
             .pixel_size(44)
             .icon_name("avatar-default-symbolic")
-            .css_classes(["track-card-artwork"])
+            .css_classes(["track-card-artwork", "avatar-round"])
             .valign(gtk::Align::Center)
             .build();
 

@@ -199,8 +199,15 @@ pub fn load_into_avatar(avatar: &adw::Avatar, url: Option<&str>) {
 
 /// Loads artwork asynchronously into a `gtk::Image`, showing `fallback_icon` until it arrives.
 pub fn load_into_image(image: &gtk::Image, url: Option<&str>, fallback_icon: &'static str) {
+    image.set_overflow(gtk::Overflow::Hidden); // Clips artwork to the CSS corner radius
     load(image, url, move |image, texture| match texture {
-        Some(texture) => image.set_paintable(Some(texture)),
-        None => image.set_icon_name(Some(fallback_icon)),
+        Some(texture) => {
+            image.remove_css_class("artwork-placeholder");
+            image.set_paintable(Some(texture));
+        }
+        None => {
+            image.add_css_class("artwork-placeholder");
+            image.set_icon_name(Some(fallback_icon));
+        }
     });
 }

@@ -154,9 +154,12 @@ impl Sidebar {
                 .css_classes(["nav-button"])
                 .halign(gtk::Align::Fill)
                 .hexpand(false)
-                .tooltip_text(label_text)
                 .build();
             btn.set_hexpand_set(true);
+
+            // Icons need names only once the labels are hidden
+            btn.set_tooltip_text(Some(label_text));
+            btn.set_has_tooltip(false);
 
             if target == NavTarget::Discover {
                 btn.add_css_class("active");
@@ -193,6 +196,7 @@ impl Sidebar {
         let btn_toggle_apply = btn_toggle.clone();
         let labels_apply = labels.clone();
         let btn_boxes_apply = btn_boxes.clone();
+        let buttons_apply: Vec<gtk::Button> = buttons.iter().map(|(_, b)| b.clone()).collect();
         let on_col_cb = Rc::clone(&on_collapse_changed);
 
         let apply_collapse: Rc<dyn Fn(bool)> = Rc::new(move |collapsed: bool| {
@@ -208,6 +212,9 @@ impl Sidebar {
                 for l in &labels_apply {
                     l.set_visible(false);
                 }
+                for b in &buttons_apply {
+                    b.set_has_tooltip(true);
+                }
                 for b in &btn_boxes_apply {
                     b.set_halign(gtk::Align::Center);
                 }
@@ -221,6 +228,9 @@ impl Sidebar {
                 btn_toggle_apply.set_tooltip_text(Some("Collapse Sidebar (Ctrl+B)"));
                 for l in &labels_apply {
                     l.set_visible(true);
+                }
+                for b in &buttons_apply {
+                    b.set_has_tooltip(false);
                 }
                 for b in &btn_boxes_apply {
                     b.set_halign(gtk::Align::Start);

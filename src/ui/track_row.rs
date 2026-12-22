@@ -121,8 +121,8 @@ pub fn build(
 ) -> gtk::Box {
     let row = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
-        .spacing(12)
-        .css_classes(["track-card"])
+        .spacing(4)
+        .css_classes(["track-row"])
         .hexpand(true)
         .build();
     let row_weak = row.downgrade();
@@ -148,16 +148,17 @@ pub fn build(
     if options.numbered {
         click_area.append(
             &gtk::Label::builder()
-                .label(format!("{:02}", index + 1))
+                .label((index + 1).to_string())
                 .css_classes(["time-label"])
                 .width_chars(3)
+                .xalign(1.0)
                 .valign(gtk::Align::Center)
                 .build(),
         );
     }
 
     let artwork = gtk::Image::builder()
-        .pixel_size(44)
+        .pixel_size(40)
         .css_classes(["track-card-artwork"])
         .valign(gtk::Align::Center)
         .build();
@@ -166,25 +167,25 @@ pub fn build(
         track.thumbnail_url().as_deref(),
         "audio-x-generic-symbolic",
     );
-    click_area.append(&artwork);
-
     let play_btn = gtk::Button::builder()
         .icon_name("media-playback-start-symbolic")
-        .css_classes(["btn-transport-play"])
+        .css_classes(["row-play"])
         .tooltip_text("Play")
-        .width_request(32)
-        .height_request(32)
-        .valign(gtk::Align::Center)
         .build();
     {
         let play = Rc::clone(&play);
         play_btn.connect_clicked(move |_| play());
     }
-    click_area.append(&play_btn);
+    let cover = gtk::Overlay::builder()
+        .child(&artwork)
+        .valign(gtk::Align::Center)
+        .build();
+    cover.add_overlay(&play_btn);
+    click_area.append(&cover);
 
     let info_box = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(2)
+        .spacing(1)
         .hexpand(true)
         .valign(gtk::Align::Center)
         .build();
