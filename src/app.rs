@@ -1841,6 +1841,8 @@ impl Application {
 
         // Open SoundCloud Links in App toggle (Linux XDG URL router)
         let win_links = Rc::clone(&win_c);
+        #[cfg(target_os = "linux")]
+        let db_links = state_c.db.clone();
         self.window
             .settings_view
             .connect_intercept_links(move |enabled| {
@@ -1848,6 +1850,8 @@ impl Application {
                 {
                     match crate::url_handler::set_linux_web_link_interception(enabled) {
                         Ok(()) => {
+                            let _ = db_links
+                                .set_bool_setting(crate::url_handler::LINK_SETTING, enabled);
                             let fallback = crate::url_handler::get_fallback_browser_desktop();
                             if enabled {
                                 let msg = format!(
@@ -2044,6 +2048,40 @@ impl Application {
         });
     }
 
+    /// Re-applies the saved choice when another program (usually a browser making itself the
+    /// default) took web links over since the last launch.
+    #[cfg(target_os = "linux")]
+    fn restore_link_handling(&self) {
+        use crate::url_handler;
+
+        let active = url_handler::is_linux_web_link_interception_enabled();
+        let wanted = active
+            || self
+                .state
+                .db
+                .get_bool_setting(url_handler::LINK_SETTING, false);
+        self.window.settings_view.set_intercept_links(wanted);
+        if active {
+            // Also records choices made before this setting was stored
+            let _ = self
+                .state
+                .db
+                .set_bool_setting(url_handler::LINK_SETTING, true);
+        } else if wanted {
+            let window = Rc::clone(&self.window);
+            glib::spawn_future_local(async move {
+                let result = tokio::task::spawn_blocking(|| {
+                    url_handler::set_linux_web_link_interception(true)
+                })
+                .await;
+                if let Ok(Err(e)) = result {
+                    warn!("Could not restore SoundCloud link handling: {:#}", e);
+                    window.settings_view.set_intercept_links(false);
+                }
+            });
+        }
+    }
+
     fn load_initial_data(&self) {
         self.run_startup_maintenance();
 
@@ -2134,12 +2172,9 @@ impl Application {
         let discord_enabled = self.state.db.get_bool_setting("discord_rpc", true);
         self.window.settings_view.set_discord_rpc(discord_enabled);
 
-        // Reflect Linux SoundCloud link interception status
+        // Restore SoundCloud link handling
         #[cfg(target_os = "linux")]
-        {
-            let intercept_on = crate::url_handler::is_linux_web_link_interception_enabled();
-            self.window.settings_view.set_intercept_links(intercept_on);
-        }
+        self.restore_link_handling();
 
         // Apply Carbon Monochrome theme
         crate::ui::theme::apply_theme(crate::ui::theme::AppTheme::CarbonMonochrome);

@@ -1,7 +1,10 @@
 #[cfg(target_os = "linux")]
-use anyhow::Result;
+use anyhow::{Result, ensure};
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
+
+/// Setting that remembers whether SoundCloud links should open in the app.
+pub const LINK_SETTING: &str = "open_links_in_app";
 
 pub fn is_soundcloud_url(raw: &str) -> bool {
     let trimmed = raw.trim();
@@ -103,8 +106,25 @@ fn query_xdg_default_https() -> Option<String> {
 }
 
 #[cfg(target_os = "linux")]
+fn applications_dir() -> PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("~/.local/share"))
+        .join("applications")
+}
+
+/// Whether the system currently sends web links to this app. Browsers can take that over at any
+/// time, so the user's choice is stored separately under [`LINK_SETTING`].
+#[cfg(target_os = "linux")]
 pub fn is_linux_web_link_interception_enabled() -> bool {
     query_xdg_default_https().as_deref() == Some(router_desktop_name())
+        && applications_dir().join(router_desktop_name()).exists()
+}
+
+/// Linux reports a replaced binary as "/path/app (deleted)". After an update the new one is at the
+/// same path, and writing the suffix into the router would break every web link.
+#[cfg(target_os = "linux")]
+fn strip_deleted_suffix(exe: &str) -> &str {
+    exe.strip_suffix(" (deleted)").unwrap_or(exe)
 }
 
 #[cfg(target_os = "linux")]
@@ -138,9 +158,7 @@ pub fn get_fallback_browser_desktop() -> String {
 
 #[cfg(target_os = "linux")]
 pub fn set_linux_web_link_interception(enabled: bool) -> Result<()> {
-    let app_dir = dirs::data_dir()
-        .unwrap_or_else(|| PathBuf::from("~/.local/share"))
-        .join("applications");
+    let app_dir = applications_dir();
     std::fs::create_dir_all(&app_dir)?;
     let router_path = app_dir.join(router_desktop_name());
 
@@ -163,7 +181,7 @@ pub fn set_linux_web_link_interception(enabled: bool) -> Result<()> {
              Terminal=false\n\
              Type=Application\n\
              MimeType=x-scheme-handler/http;x-scheme-handler/https;\n",
-            exe.to_string_lossy()
+            strip_deleted_suffix(&exe.to_string_lossy())
         );
         std::fs::write(&router_path, content)?;
         let _ = std::process::Command::new("update-desktop-database")
@@ -175,6 +193,10 @@ pub fn set_linux_web_link_interception(enabled: bool) -> Result<()> {
         let _ = std::process::Command::new("xdg-mime")
             .args(["default", router_desktop_name(), "x-scheme-handler/http"])
             .status();
+        ensure!(
+            is_linux_web_link_interception_enabled(),
+            "the system kept its previous default browser"
+        );
     } else {
         let fallback = get_fallback_browser_desktop();
         let _ = std::process::Command::new("xdg-mime")
@@ -355,4 +377,15 @@ where
             }
         }
     });
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn router_path_survives_an_update_while_running() {
+        assert_eq!(strip_deleted_suffix("/bin/app (deleted)"), "/bin/app");
+        assert_eq!(strip_deleted_suffix("/bin/app"), "/bin/app");
+    }
 }

@@ -10,6 +10,19 @@ use tracing::{error, info};
 
 const APP_ID: &str = "org.cloudpulse.SoundCloud";
 
+/// `--enable-link-router` / `--disable-link-router`: same as the toggle in Settings.
+#[cfg(target_os = "linux")]
+fn set_link_router(enabled: bool) {
+    use cloudpulse::url_handler;
+    if let Err(e) = url_handler::set_linux_web_link_interception(enabled) {
+        eprintln!("Could not update the link handler: {e:#}");
+        return;
+    }
+    if let Ok(db) = cloudpulse::db::storage::Database::new() {
+        let _ = db.set_bool_setting(url_handler::LINK_SETTING, enabled);
+    }
+}
+
 fn main() {
     // Fast-path Linux URL router (`soundcloud --handle-url <url>`) before initializing GTK/Tokio
     #[cfg(target_os = "linux")]
@@ -20,10 +33,10 @@ fn main() {
                 return;
             }
         } else if args.len() >= 2 && args[1] == "--enable-link-router" {
-            let _ = cloudpulse::url_handler::set_linux_web_link_interception(true);
+            set_link_router(true);
             return;
         } else if args.len() >= 2 && args[1] == "--disable-link-router" {
-            let _ = cloudpulse::url_handler::set_linux_web_link_interception(false);
+            set_link_router(false);
             return;
         }
     }
