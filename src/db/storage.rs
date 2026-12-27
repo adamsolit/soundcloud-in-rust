@@ -565,11 +565,8 @@ impl Database {
                     }
                 }
                 if let Some(tags) = val.get("tag_list").and_then(|v| v.as_str()) {
-                    for tag in tags.split_whitespace() {
-                        let clean = tag.trim_matches('"').trim_matches('\'').trim();
-                        if clean.len() >= 3 && !clean.chars().all(|c| c.is_numeric()) {
-                            *genre_counts.entry(clean.to_string()).or_insert(0) += 1;
-                        }
+                    for tag in split_tags(tags) {
+                        *genre_counts.entry(tag.to_string()).or_insert(0) += 1;
                     }
                 }
             }
@@ -756,9 +753,39 @@ pub struct SavedPlaybackState {
     pub position_ms: u64,
 }
 
+/// Splits SoundCloud's tag list: space-separated, with multi-word tags in double quotes. Many
+/// uploaders separate with commas instead, which would otherwise show up as one long "genre".
+fn split_tags(tag_list: &str) -> impl Iterator<Item = &str> {
+    tag_list
+        .split('"')
+        .enumerate()
+        .flat_map(|(i, part)| {
+            let quoted = i % 2 == 1;
+            part.split(move |c: char| c == ',' || (!quoted && c.is_whitespace()))
+        })
+        .map(|tag| tag.trim_matches(|c: char| c.is_whitespace() || c == '\'' || c == '#'))
+        .filter(|tag| (3..=24).contains(&tag.chars().count()))
+        .filter(|tag| !tag.chars().all(char::is_numeric))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tags_are_split_on_spaces_commas_and_quotes() {
+        let tags = |s| split_tags(s).collect::<Vec<_>>();
+        assert_eq!(
+            tags(r#"viral "Hip Hop" 2026 lofi"#),
+            ["viral", "Hip Hop", "lofi"]
+        );
+        assert_eq!(tags("song,viral,trending"), ["song", "viral", "trending"]);
+        assert_eq!(
+            tags(r#""banaye,punjabi" #Folk ab"#),
+            ["banaye", "punjabi", "Folk"]
+        );
+        assert!(tags("").is_empty());
+    }
 
     fn track(id: u64) -> Track {
         serde_json::from_value(serde_json::json!({ "id": id, "title": "t" })).unwrap()
