@@ -37,7 +37,6 @@ pub struct ArtistProfileView {
     on_add_to_playlist: Callback<dyn Fn(Track)>,
     on_stash_track: Callback<dyn Fn(Track)>,
     is_stashed_fn: Callback<dyn Fn(u64) -> bool>,
-    on_back: Callback<dyn Fn()>,
 }
 
 impl Default for ArtistProfileView {
@@ -66,22 +65,11 @@ impl ArtistProfileView {
             .build();
 
         // 1. Navigation Header Row (Back button + Spinner)
-        let nav_row = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .build();
-
-        let btn_back =
-            crate::ui::icon_label_button("go-previous-symbolic", "Back", &["filter-chip"]);
 
         let spinner = gtk::Spinner::builder()
             .spinning(false)
             .valign(gtk::Align::Center)
             .build();
-
-        nav_row.append(&btn_back);
-        nav_row.append(&spinner);
-        container.append(&nav_row);
 
         // 2. Artist Hero Card
         let hero_card = gtk::Box::builder()
@@ -112,12 +100,13 @@ impl ArtistProfileView {
 
         let name_lbl = gtk::Label::builder()
             .label("Artist Name")
-            .css_classes(["brand-label"])
+            .css_classes(["hero-title"])
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         name_row.append(&name_lbl);
+        name_row.append(&spinner);
 
         let handle_lbl = gtk::Label::builder()
             .label("@artist")
@@ -228,15 +217,6 @@ impl ArtistProfileView {
         let on_add_to_playlist: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
         let on_stash_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
         let is_stashed_fn: Callback<dyn Fn(u64) -> bool> = Rc::new(RefCell::new(None));
-        let on_back: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
-
-        // Connect Back button
-        let back_cb = Rc::clone(&on_back);
-        btn_back.connect_clicked(move |_| {
-            if let Some(ref cb) = *back_cb.borrow() {
-                cb();
-            }
-        });
 
         // Connect Play All button
         let tracks_holder = Rc::clone(&current_tracks);
@@ -303,7 +283,6 @@ impl ArtistProfileView {
             on_add_to_playlist,
             on_stash_track,
             is_stashed_fn,
-            on_back,
         }
     }
 
@@ -482,10 +461,6 @@ impl ArtistProfileView {
 
     pub fn set_stash_checker<F: Fn(u64) -> bool + 'static>(&self, f: F) {
         *self.is_stashed_fn.borrow_mut() = Some(Box::new(f));
-    }
-
-    pub fn connect_back<F: Fn() + 'static>(&self, f: F) {
-        *self.on_back.borrow_mut() = Some(Box::new(f));
     }
 
     pub fn connect_add_to_playlist<F: Fn(Track) + 'static>(&self, f: F) {

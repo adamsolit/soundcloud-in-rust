@@ -1,33 +1,38 @@
 /* ==========================================================================
-   Carbon Monochrome
+   Lit by the record
 
-   Four surface levels carry the depth; hairlines separate them. There is no
-   accent colour: white marks what is active, playing or primary.
+   The frame (sidebar + player) takes its colour from the artwork that is
+   playing; the content stays neutral black. `shell` and `tint` below are the
+   resting values, replaced at runtime by ui/tint.rs.
 
-     @surface_0  window            @surface_2  cards, inputs
-     @surface_1  sidebar, header   @surface_3  player bar, popovers, hover
+     @shell      frame             @surface_2  cards, inputs
+     @surface_0  content           @surface_3  popovers
+     @tint       what is playing: waveform, play button, current row
    ========================================================================== */
 
-@define-color surface_0 #0c0c0c;
-@define-color surface_1 #121212;
-@define-color surface_2 #191919;
-@define-color surface_3 #202020;
-@define-color surface_4 #2b2b2b;
-@define-color hairline rgba(255, 255, 255, 0.075);
-@define-color hairline_strong rgba(255, 255, 255, 0.14);
-@define-color text_1 #f5f5f5;
-@define-color text_2 #a8a8a8;
-@define-color text_3 #8a8a8a;
+@define-color shell #1b1b1b;
+@define-color tint #f4f4f4;
+
+@define-color surface_0 #0d0d0d;
+@define-color surface_1 #151515;
+@define-color surface_2 #1a1a1a;
+@define-color surface_3 #242424;
+@define-color surface_4 #2f2f2f;
+@define-color hairline rgba(255, 255, 255, 0.07);
+@define-color hairline_strong rgba(255, 255, 255, 0.12);
+@define-color text_1 #f4f4f4;
+@define-color text_2 #ababab;
+@define-color text_3 #8c8c8c;
 
 /* Libadwaita controls (switches, focus rings, progress bars, selections) */
-@define-color accent_bg_color #f5f5f5;
+@define-color accent_bg_color #f4f4f4;
 @define-color accent_fg_color #111111;
-@define-color accent_color #f5f5f5;
+@define-color accent_color #f4f4f4;
 
 :root {
-    --accent-bg-color: #f5f5f5;
+    --accent-bg-color: #f4f4f4;
     --accent-fg-color: #111111;
-    --accent-color: #f5f5f5;
+    --accent-color: #f4f4f4;
 }
 
 * {
@@ -48,22 +53,42 @@ scale {
    -------------------------------------------------------------------------- */
 
 window.cloudpulse-main-window {
-    background-color: @surface_0;
+    background-color: @shell;
     color: @text_1;
+    transition: background-color 700ms ease;
+}
+
+/* The content is set into the frame */
+.content-panel {
+    background-color: @surface_0;
+    border-radius: 14px;
+    margin: 8px 8px 0 0;
 }
 
 headerbar {
-    background-color: @surface_1;
-    border-bottom: 1px solid @hairline;
+    background: none;
+    border: none;
     box-shadow: none;
-    padding: 0 10px;
-    min-height: 44px;
+    padding: 6px 8px 0 14px;
+    min-height: 46px;
 }
 
-headerbar .title {
-    font-weight: 600;
-    font-size: 0.92rem;
+/* Inter's Display cut: tighter and sharper at large sizes. Letter-spacing is
+   left alone because it would break the joins in Arabic titles. */
+.page-title,
+.hero-title {
+    font-variation-settings: "opsz" 32;
+    font-weight: 700;
     color: @text_1;
+}
+
+.page-title {
+    font-size: 1.75rem;
+    margin-left: 6px;
+}
+
+.hero-title {
+    font-size: 2.1rem;
 }
 
 .header-profile-btn {
@@ -119,14 +144,12 @@ scrollbar slider:hover {
 .brand-label {
     font-weight: 700;
     font-size: 1.3rem;
-    letter-spacing: -0.2px;
     color: @text_1;
 }
 
 .sidebar-panel .brand-label,
 popover .brand-label {
     font-size: 1rem;
-    letter-spacing: 0;
 }
 
 /* --------------------------------------------------------------------------
@@ -134,14 +157,13 @@ popover .brand-label {
    -------------------------------------------------------------------------- */
 
 .sidebar-panel {
-    background-color: @surface_1;
-    border-right: 1px solid @hairline;
-    padding: 12px 8px;
+    background: none;
+    padding: 14px 10px;
     min-width: 164px;
 }
 
 .sidebar-panel.collapsed {
-    padding: 12px 6px;
+    padding: 14px 8px;
     min-width: 48px;
 }
 
@@ -164,11 +186,11 @@ popover .brand-label {
 .nav-button {
     background: transparent;
     border: none;
-    border-radius: 8px;
-    padding: 7px 10px;
-    color: @text_2;
+    border-radius: 10px;
+    padding: 9px 10px;
+    color: rgba(255, 255, 255, 0.72);
     font-weight: 500;
-    font-size: 0.92rem;
+    font-size: 0.96rem;
     transition: background-color 140ms ease, color 140ms ease;
 }
 
@@ -212,22 +234,25 @@ popover .brand-label {
    -------------------------------------------------------------------------- */
 
 .player-bar {
-    background-color: @surface_3;
-    border-top: 1px solid @hairline_strong;
-    padding: 8px 18px 10px 18px;
+    background: none;
+    padding: 10px 18px 12px 18px;
 }
 
 .player-artwork,
 .mini-player-artwork,
 .track-card-artwork {
-    border-radius: 6px;
-    background-color: @surface_4;
-    color: @text_3;
+    border-radius: 8px;
+    background-color: rgba(255, 255, 255, 0.09);
+    color: @text_2;
 }
 
 /* Fallback icons sit inside the artwork tile instead of filling it */
 .artwork-placeholder {
     -gtk-icon-transform: scale(0.46);
+}
+
+.hero-artwork {
+    border-radius: 12px;
 }
 
 .artist-avatar,
@@ -237,7 +262,7 @@ popover .brand-label {
 
 .player-title {
     font-weight: 600;
-    font-size: 0.94rem;
+    font-size: 1rem;
     color: @text_1;
 }
 
@@ -266,10 +291,10 @@ popover .brand-label {
     background: transparent;
     border: none;
     border-radius: 9999px;
-    min-width: 32px;
-    min-height: 32px;
+    min-width: 34px;
+    min-height: 34px;
     padding: 0;
-    color: @text_2;
+    color: rgba(255, 255, 255, 0.74);
     transition: color 120ms ease, background-color 120ms ease;
 }
 
@@ -283,8 +308,8 @@ popover .brand-label {
 }
 
 .btn-transport.active {
-    color: @text_1;
-    background-color: rgba(255, 255, 255, 0.13);
+    color: @tint;
+    background-color: rgba(255, 255, 255, 0.10);
 }
 
 .btn-transport-play,
@@ -298,9 +323,20 @@ popover .brand-label {
 
 .btn-transport-play {
     border-radius: 9999px;
-    min-width: 38px;
-    min-height: 38px;
+    min-width: 42px;
+    min-height: 42px;
     padding: 0;
+}
+
+.player-bar .btn-transport-play,
+.mini-player-card .btn-transport-play {
+    background: @tint;
+    transition: background-color 700ms ease;
+}
+
+.player-bar .btn-transport-play:hover,
+.mini-player-card .btn-transport-play:hover {
+    background: mix(@tint, #ffffff, 0.45);
 }
 
 .btn-pill-play {
@@ -346,8 +382,9 @@ popover .brand-label {
    -------------------------------------------------------------------------- */
 
 window.mini-player-window {
-    background-color: @surface_3;
+    background-color: @shell;
     color: @text_1;
+    transition: background-color 700ms ease;
 }
 
 .mini-player-title {
@@ -382,8 +419,8 @@ window.mini-player-window {
    -------------------------------------------------------------------------- */
 
 .track-row {
-    border-radius: 8px;
-    padding: 6px 10px 6px 8px;
+    border-radius: 10px;
+    padding: 6px 12px 6px 8px;
     transition: background-color 120ms ease;
 }
 
@@ -395,21 +432,20 @@ window.mini-player-window {
     background-color: rgba(255, 255, 255, 0.075);
 }
 
-/* The play button covers the artwork while the row is hovered, focused or playing */
+/* The play button covers the artwork while the row is hovered or focused */
 .row-play {
     background: rgba(0, 0, 0, 0.58);
     color: #ffffff;
     border: none;
-    border-radius: 6px;
-    min-width: 40px;
-    min-height: 40px;
+    border-radius: 8px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0;
     opacity: 0;
     transition: opacity 120ms ease, background-color 120ms ease;
 }
 
 .track-row:hover .row-play,
-.track-row.playing .row-play,
 .row-play:focus-visible {
     opacity: 1;
 }
@@ -439,7 +475,8 @@ window.mini-player-window {
 }
 
 .track-row.playing .track-card-title {
-    font-weight: 700;
+    color: @tint;
+    font-weight: 600;
 }
 
 .track-title-link:hover {
@@ -464,16 +501,13 @@ window.mini-player-window {
 }
 
 .waveform-card {
-    background-color: @surface_2;
-    border: 1px solid @hairline;
-    border-radius: 10px;
-    padding: 12px 14px;
+    background: none;
+    padding: 6px 0;
 }
 
 .account-card {
     background-color: @surface_2;
-    border: 1px solid @hairline;
-    border-radius: 10px;
+    border-radius: 12px;
     padding: 16px 18px;
 }
 
@@ -503,9 +537,9 @@ window.mini-player-window {
 
 .filter-chip {
     background: @surface_2;
-    border: 1px solid @hairline;
+    border: none;
     border-radius: 9999px;
-    padding: 5px 14px;
+    padding: 6px 15px;
     min-height: 20px;
     color: @text_2;
     font-weight: 500;
@@ -521,7 +555,6 @@ window.mini-player-window {
 
 .filter-chip.active {
     background: @text_1;
-    border-color: @text_1;
     color: #111111;
     font-weight: 600;
 }
@@ -530,9 +563,17 @@ window.mini-player-window {
     background: #ffffff;
 }
 
+.account-card .filter-chip:not(.active),
+.upload-dropzone .filter-chip {
+    background: @surface_4;
+}
+
+.account-card .filter-chip:not(.active):hover {
+    background: rgba(255, 255, 255, 0.22);
+}
+
 popover .filter-chip {
     background: @surface_4;
-    border-color: transparent;
     padding: 3px 11px;
     font-size: 0.82rem;
 }
@@ -558,9 +599,9 @@ popover .filter-chip.active {
 
 .sc-search-entry {
     background-color: @surface_2;
-    border: 1px solid @hairline;
-    border-radius: 8px;
-    padding: 6px 12px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    padding: 8px 14px;
     min-height: 24px;
     color: @text_1;
     font-size: 0.94rem;
@@ -580,36 +621,40 @@ popover .sc-search-entry,
 }
 
 .upload-dropzone {
-    border: 1px dashed rgba(255, 255, 255, 0.24);
-    border-radius: 10px;
-    padding: 36px 24px;
-    transition: border-color 140ms ease, background-color 140ms ease;
+    background-color: @surface_2;
+    border-radius: 12px;
+    padding: 32px 24px;
+    transition: background-color 140ms ease;
 }
 
 .upload-dropzone:hover {
-    border-color: rgba(255, 255, 255, 0.55);
-    background-color: rgba(255, 255, 255, 0.035);
+    background-color: @surface_3;
+}
+
+scale.volume-scale {
+    padding: 6px;
 }
 
 scale.volume-scale trough {
     min-height: 4px;
-    border-radius: 2px;
+    min-width: 14px;
+    border-radius: 9999px;
     border: none;
-    background-color: rgba(255, 255, 255, 0.16);
+    background-color: rgba(255, 255, 255, 0.18);
 }
 
 scale.volume-scale highlight {
     background-color: @text_1;
-    border-radius: 2px;
+    border-radius: 9999px;
 }
 
 scale.volume-scale slider {
     background-color: @text_1;
     border: none;
     box-shadow: none;
-    min-width: 12px;
-    min-height: 12px;
-    margin: -4px;
+    min-width: 14px;
+    min-height: 14px;
+    margin: -5px;
     border-radius: 9999px;
 }
 
@@ -629,7 +674,7 @@ popover.background {
 popover > contents {
     background-color: @surface_3;
     border: 1px solid @hairline_strong;
-    border-radius: 12px;
+    border-radius: 14px;
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
     padding: 6px;
     color: @text_1;

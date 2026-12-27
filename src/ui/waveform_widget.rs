@@ -6,12 +6,12 @@ use std::f64::consts::PI;
 use std::rc::Rc;
 
 /// Bars are drawn on whole pixels so they stay crisp instead of blurring across two columns.
-const BAR_WIDTH: f64 = 2.0;
-const BAR_STEP: f64 = 3.0;
+const BAR_WIDTH: f64 = 3.0;
+const BAR_STEP: f64 = 5.0;
 /// How close (px) the pointer must be to a bookmark to show its name.
 const BOOKMARK_HOVER_PX: f64 = 7.0;
 
-/// White at a given opacity; the whole widget is monochrome.
+/// White at a given opacity. Only the played part takes the artwork's colour.
 fn ink(cr: &gtk::cairo::Context, alpha: f64) {
     cr.set_source_rgba(1.0, 1.0, 1.0, alpha);
 }
@@ -32,8 +32,8 @@ fn bar_heights(samples: &[f32], bars: usize) -> Vec<f64> {
             let mean = bucket.iter().sum::<f32>() / bucket.len() as f32;
             // The exponent opens up the dynamics of loud, heavily compressed tracks
             f64::from(peak * 0.55 + mean * 0.45)
-                .powf(1.35)
-                .clamp(0.05, 1.0)
+                .powf(1.9)
+                .clamp(0.06, 1.0)
         })
         .collect()
 }
@@ -118,31 +118,25 @@ impl WaveformWidget {
                 *bars = bar_heights(&samples_clone.borrow(), bar_count);
             }
 
-            // Upper bars with a short, fainter reflection below
-            let baseline = (h * 0.74).round();
-            let reflection_max = (h - baseline - 1.0).max(0.0);
-            let draw_bars = |from_x: f64, to_x: f64, alpha: f64| {
-                if to_x <= from_x {
-                    return;
-                }
+            // Rounded bars around a centre line, leaving room for the comment dots
+            let max_height = h - 8.0;
+            let centre = (h / 2.0).round();
+            let tint = crate::ui::tint::ink();
+            let draw_bars = |from_x: f64, to_x: f64, [r, g, b]: [f64; 3], alpha: f64| {
                 let first = (from_x / BAR_STEP).ceil().max(0.0) as usize;
-                let last = ((to_x / BAR_STEP).ceil() as usize).min(bars.len());
-                if first >= last {
-                    return;
-                }
-                let visible = || bars[first..last].iter().enumerate();
-                ink(cr, alpha);
-                for (i, value) in visible() {
-                    let x = (first + i) as f64 * BAR_STEP;
-                    let height = (value * (baseline - 2.0)).round().max(2.0);
-                    cr.rectangle(x, baseline - height, BAR_WIDTH, height);
-                }
-                let _ = cr.fill();
-                ink(cr, alpha * 0.38);
-                for (i, value) in visible() {
-                    let x = (first + i) as f64 * BAR_STEP;
-                    let height = (value * reflection_max).round().max(1.0);
-                    cr.rectangle(x, baseline + 1.0, BAR_WIDTH, height.min(reflection_max));
+                let last = ((to_x / BAR_STEP).ceil().max(0.0) as usize).min(bars.len());
+                cr.set_source_rgba(r, g, b, alpha);
+                for (i, value) in bars.iter().enumerate().take(last).skip(first) {
+                    // An even height keeps both ends on whole pixels
+                    let half = (value * max_height / 2.0).round().max(BAR_WIDTH / 2.0);
+                    rounded_rect(
+                        cr,
+                        i as f64 * BAR_STEP,
+                        centre - half,
+                        BAR_WIDTH,
+                        half * 2.0,
+                        BAR_WIDTH / 2.0,
+                    );
                 }
                 let _ = cr.fill();
             };
@@ -150,9 +144,9 @@ impl WaveformWidget {
             // Played, then what a click would play up to, then the rest
             let hover_x = hover.map(|f| f * w);
             let preview_end = hover_x.unwrap_or(progress_x).max(progress_x);
-            draw_bars(0.0, progress_x, 0.96);
-            draw_bars(progress_x, preview_end, 0.48);
-            draw_bars(preview_end, w, 0.22);
+            draw_bars(0.0, progress_x, tint, 1.0);
+            draw_bars(progress_x, preview_end, tint, 0.5);
+            draw_bars(preview_end, w, [1.0; 3], 0.2);
 
             // Comments: small dots along the bottom edge
             ink(cr, 0.55);
@@ -205,7 +199,7 @@ impl WaveformWidget {
                 (hover_x - 8.0 - pill_w).max(0.0)
             }
             .round();
-            rounded_rect(cr, pill_x, 0.0, pill_w, pill_h, 5.0);
+            rounded_rect(cr, pill_x, 0.0, pill_w, pill_h, 6.0);
             cr.set_source_rgba(0.96, 0.96, 0.96, 1.0);
             let _ = cr.fill();
             cr.set_source_rgb(0.07, 0.07, 0.07);

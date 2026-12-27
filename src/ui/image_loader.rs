@@ -145,6 +145,16 @@ async fn fetch_texture(url: &str) -> Option<gdk::Texture> {
     .flatten()
 }
 
+/// Loads an image through the same caches as the widgets.
+pub async fn texture(url: &str) -> Option<gdk::Texture> {
+    if let Some(texture) = MEM_CACHE.with_borrow_mut(|cache| cache.get(url)) {
+        return Some(texture);
+    }
+    let texture = fetch_texture(url).await?;
+    MEM_CACHE.with_borrow_mut(|cache| cache.insert(url.to_string(), texture.clone()));
+    Some(texture)
+}
+
 /// Shows `url` in `widget` via `apply`; `None` means "show the fallback".
 fn load<W: IsA<gtk::Widget>>(
     widget: &W,

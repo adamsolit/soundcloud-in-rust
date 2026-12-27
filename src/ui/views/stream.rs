@@ -57,16 +57,9 @@ impl StreamView {
             .margin_end(14)
             .build();
 
-        let title = gtk::Label::builder()
-            .label("Discover")
-            .css_classes(["brand-label"])
-            .halign(gtk::Align::Start)
-            .build();
-
         let loading_spinner = gtk::Spinner::builder()
             .spinning(false)
-            .halign(gtk::Align::Start)
-            .hexpand(true)
+            .valign(gtk::Align::Center)
             .build();
 
         let btn_refresh = gtk::Button::builder()
@@ -76,17 +69,11 @@ impl StreamView {
             .valign(gtk::Align::Center)
             .build();
 
-        header_row.append(&title);
-        header_row.append(&loading_spinner);
-        header_row.append(&btn_refresh);
-        container.append(&header_row);
-
         // Genre pills bar
         let genre_scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Automatic)
             .vscrollbar_policy(gtk::PolicyType::Never)
             .hexpand(true)
-            .margin_end(14)
             .min_content_height(34)
             .build();
 
@@ -96,7 +83,10 @@ impl StreamView {
             .build();
 
         genre_scroller.set_child(Some(&genre_box));
-        container.append(&genre_scroller);
+        header_row.append(&genre_scroller);
+        header_row.append(&loading_spinner);
+        header_row.append(&btn_refresh);
+        container.append(&header_row);
 
         // Guest-mode banner shown on Personal Stream / Mixed For You when not signed in
         let auth_banner = gtk::Box::builder()
@@ -328,7 +318,7 @@ impl StreamView {
             let options = TrackRowOptions {
                 liked: track.user_favorite.unwrap_or(false),
                 title_opens_details: true,
-                detail: engagement(track),
+                detail: play_count(track),
                 ..Default::default()
             };
             self.tracks_flow.append(&track_row::build(
@@ -390,22 +380,10 @@ impl StreamView {
     }
 }
 
-/// "669.3K plays · 16.7K likes", leaving out counts SoundCloud doesn't publish.
-fn engagement(track: &Track) -> Option<String> {
-    let parts: Vec<String> = [
-        (track.playback_count, "plays"),
-        (track.likes_count, "likes"),
-    ]
-    .into_iter()
-    .filter_map(|(count, noun)| {
-        Some(format!(
-            "{} {}",
-            format_count(count.filter(|c| *c > 0)?),
-            noun
-        ))
-    })
-    .collect();
-    (!parts.is_empty()).then(|| parts.join(" · "))
+/// "669.3K plays", unless SoundCloud doesn't publish the count.
+fn play_count(track: &Track) -> Option<String> {
+    let plays = track.playback_count.filter(|count| *count > 0)?;
+    Some(format!("{} plays", format_count(plays)))
 }
 
 pub fn format_count(count: u64) -> String {

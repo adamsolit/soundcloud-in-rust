@@ -38,7 +38,7 @@ pub struct TrackRowOptions {
     pub numbered: bool,
     /// Clicking the title opens the track page instead of playing.
     pub title_opens_details: bool,
-    /// Extra text after the artist name, e.g. play counts or a file size.
+    /// A right-aligned column before the actions, e.g. a play count or file size.
     pub detail: Option<String>,
     /// Called with the row after a like toggle.
     pub on_liked: Option<LikeHook>,
@@ -158,7 +158,7 @@ pub fn build(
     }
 
     let artwork = gtk::Image::builder()
-        .pixel_size(40)
+        .pixel_size(44)
         .css_classes(["track-card-artwork"])
         .valign(gtk::Align::Center)
         .build();
@@ -196,12 +196,8 @@ pub fn build(
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .tooltip_text(&track.title)
         .build();
-    let subtitle = match options.detail {
-        Some(ref detail) => format!("{} · {}", track.artist_name(), detail),
-        None => track.artist_name().to_string(),
-    };
     let artist_lbl = gtk::Label::builder()
-        .label(subtitle)
+        .label(track.artist_name())
         .css_classes(["track-card-artist"])
         .xalign(0.0)
         .ellipsize(gtk::pango::EllipsizeMode::End)
@@ -242,6 +238,17 @@ pub fn build(
         });
     }
     click_area.add_controller(click);
+    if let Some(ref detail) = options.detail {
+        click_area.append(
+            &gtk::Label::builder()
+                .label(detail)
+                .css_classes(["time-label"])
+                .xalign(1.0)
+                .margin_end(8)
+                .valign(gtk::Align::Center)
+                .build(),
+        );
+    }
     row.append(&click_area);
 
     let like_btn = icon_button("non-starred-symbolic", "Like track");

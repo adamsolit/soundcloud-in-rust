@@ -41,20 +41,13 @@ impl UploadView {
         let container = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(16)
-            .margin_top(16)
-            .margin_bottom(16)
-            .margin_start(24)
-            .margin_end(24)
+            .margin_top(12)
+            .margin_bottom(0)
+            .margin_start(20)
+            .margin_end(20)
             .hexpand(true)
             .vexpand(true)
             .build();
-
-        let title = gtk::Label::builder()
-            .label("Upload")
-            .css_classes(["brand-label"])
-            .halign(gtk::Align::Start)
-            .build();
-        container.append(&title);
 
         let scrolled = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)

@@ -18,6 +18,8 @@ pub struct MainWindow {
     player_bar: Rc<PlayerBar>,
     pub mini_player: Rc<crate::ui::mini_player::MiniPlayerWindow>,
     pub header: adw::HeaderBar,
+    btn_back: gtk::Button,
+    tint_request: Rc<std::cell::Cell<u64>>,
     pub body_box: gtk::Box,
     pub is_mini_player: Rc<std::cell::Cell<bool>>,
     pub normal_size: Rc<std::cell::Cell<(i32, i32)>>,
@@ -59,14 +61,23 @@ impl MainWindow {
             .vexpand(true)
             .build();
 
-        // The sidebar carries the brand, so the header title stays empty
-        let header_title = gtk::Box::builder().build();
+        // The header sits inside the content area and carries the page title, so the window
+        // needs no separate title strip
+        let page_title = gtk::Label::builder()
+            .label("Discover")
+            .css_classes(["page-title"])
+            .build();
+        let btn_back =
+            crate::ui::icon_label_button("go-previous-symbolic", "Back", &["filter-chip"]);
+        btn_back.set_visible(false);
 
         let header = adw::HeaderBar::builder()
-            .title_widget(&header_title)
+            .title_widget(&gtk::Box::builder().build())
             .show_end_title_buttons(true)
             .show_start_title_buttons(true)
             .build();
+        header.pack_start(&btn_back);
+        header.pack_start(&page_title);
 
         // Top-right header buttons for Profile, Notifications & Messages
         let profile_avatar = adw::Avatar::builder()
@@ -148,8 +159,6 @@ impl MainWindow {
         header.pack_end(&btn_notifications);
         header.pack_end(&btn_messages);
 
-        root_box.append(&header);
-
         // Body: Sidebar + Main Content View Stack
         let body_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
@@ -160,7 +169,8 @@ impl MainWindow {
         let sidebar = Rc::new(Sidebar::new());
         sidebar.widget().set_hexpand(false);
         sidebar.widget().set_hexpand_set(true);
-        body_box.append(sidebar.widget());
+        // The frame moves the window, like a title bar would
+        body_box.append(&gtk::WindowHandle::builder().child(sidebar.widget()).build());
 
         let view_stack = gtk::Stack::builder()
             .transition_type(gtk::StackTransitionType::Crossfade)
@@ -186,7 +196,36 @@ impl MainWindow {
         view_stack.add_named(settings_view.widget(), Some("settings"));
 
         view_stack.set_visible_child_name("discover");
-        body_box.append(&view_stack);
+
+        // Titles and Back follow the visible page, however it was reached
+        let (title, back, nav) = (page_title, btn_back.clone(), Rc::clone(&sidebar));
+        view_stack.connect_visible_child_name_notify(move |stack| {
+            let name = stack.visible_child_name().unwrap_or_default();
+            let page = match name.as_str() {
+                "discover" => Some(("Discover", NavTarget::Discover)),
+                "search" => Some(("Search", NavTarget::Search)),
+                "library" => Some(("Library", NavTarget::Library)),
+                "upload" => Some(("Upload", NavTarget::Upload)),
+                "settings" => Some(("Settings", NavTarget::Settings)),
+                _ => None,
+            };
+            title.set_visible(page.is_some());
+            back.set_visible(page.is_none());
+            if let Some((text, target)) = page {
+                title.set_label(text);
+                nav.set_active(target);
+            }
+        });
+
+        let content = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .css_classes(["content-panel"])
+            .overflow(gtk::Overflow::Hidden)
+            .hexpand(true)
+            .build();
+        content.append(&header);
+        content.append(&view_stack);
+        body_box.append(&content);
         // Toasts appear above the player bar instead of covering its controls
         let toast_overlay = adw::ToastOverlay::new();
         toast_overlay.set_child(Some(&body_box));
@@ -256,6 +295,8 @@ impl MainWindow {
             player_bar,
             mini_player,
             header,
+            btn_back,
+            tint_request: Rc::default(),
             body_box,
             is_mini_player,
             normal_size,
@@ -309,7 +350,7 @@ impl MainWindow {
             );
         } else {
             self.btn_profile
-                .set_tooltip_text(Some("Account & Preferences (Sign In)"));
+                .set_tooltip_text(Some("Account & Settings"));
             self.profile_avatar.set_custom_image(None::<&gdk4::Texture>);
         }
     }
@@ -355,6 +396,35 @@ impl MainWindow {
     pub fn show_toast(&self, message: &str) {
         let toast = adw::Toast::builder().title(message).timeout(3).build();
         self.toast_overlay.add_toast(toast);
+    }
+
+    /// Colours the frame from a track's artwork.
+    pub fn follow_artwork(&self, url: Option<String>) {
+        let request = self.tint_request.get() + 1;
+        self.tint_request.set(request);
+        let latest = Rc::clone(&self.tint_request);
+        let waveforms = [
+            self.player_bar.waveform().widget().clone(),
+            self.mini_player.waveform().widget().clone(),
+            self.track_detail_view.waveform().widget().clone(),
+        ];
+        glib::spawn_future_local(async move {
+            let texture = match url {
+                Some(url) => crate::ui::image_loader::texture(&url).await,
+                None => None,
+            };
+            if latest.get() != request {
+                return; // Another track started meanwhile
+            }
+            crate::ui::tint::apply(texture.as_ref().and_then(crate::ui::tint::from_texture));
+            for waveform in waveforms {
+                waveform.queue_draw();
+            }
+        });
+    }
+
+    pub fn connect_back<F: Fn() + 'static>(&self, f: F) {
+        self.btn_back.connect_clicked(move |_| f());
     }
 
     pub fn go_back(&self) {

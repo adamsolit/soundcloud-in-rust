@@ -518,7 +518,7 @@ impl SearchView {
 
         let icon = gtk::Image::builder()
             .icon_name("media-playlist-consecutive-symbolic")
-            .pixel_size(40)
+            .pixel_size(44)
             .css_classes(["track-card-artwork"])
             .valign(gtk::Align::Center)
             .build();
@@ -581,7 +581,7 @@ impl SearchView {
 
         let avatar = gtk::Image::builder()
             .icon_name("avatar-default-symbolic")
-            .pixel_size(40)
+            .pixel_size(44)
             .css_classes(["track-card-artwork", "avatar-round"])
             .valign(gtk::Align::Center)
             .build();

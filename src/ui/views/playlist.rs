@@ -186,7 +186,7 @@ impl PlaylistView {
 
         let detail_title = gtk::Label::builder()
             .label("Playlist Title")
-            .css_classes(["brand-label"])
+            .css_classes(["hero-title"])
             .xalign(0.0)
             .hexpand(true)
             .wrap(true)

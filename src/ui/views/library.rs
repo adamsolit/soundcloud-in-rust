@@ -67,21 +67,9 @@ impl LibraryView {
             .build();
 
         // 1. Header & Tab Switcher
-        let header_row = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(16)
-            .margin_end(14)
-            .build();
-
-        let title = gtk::Label::builder()
-            .label("Library")
-            .css_classes(["brand-label"])
-            .halign(gtk::Align::Start)
-            .build();
-
         let sync_spinner = gtk::Spinner::builder()
             .spinning(false)
-            .halign(gtk::Align::Start)
+            .halign(gtk::Align::End)
             .hexpand(true)
             .build();
 
@@ -91,11 +79,6 @@ impl LibraryView {
             .tooltip_text("Sync Likes & Playlists with SoundCloud")
             .valign(gtk::Align::Center)
             .build();
-
-        header_row.append(&title);
-        header_row.append(&sync_spinner);
-        header_row.append(&btn_refresh);
-        container.append(&header_row);
 
         // Tab buttons: Liked Tracks | Playlists | Listening History
         let tabs_box = gtk::Box::builder()
@@ -128,6 +111,8 @@ impl LibraryView {
         tabs_box.append(&tab_playlists_btn);
         tabs_box.append(&tab_history_btn);
         tabs_box.append(&tab_stash_btn);
+        tabs_box.append(&sync_spinner);
+        tabs_box.append(&btn_refresh);
         container.append(&tabs_box);
 
         // 2. Main Content Stack

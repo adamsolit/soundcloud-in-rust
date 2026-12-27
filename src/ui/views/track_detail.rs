@@ -15,7 +15,6 @@ pub struct TrackDetailView {
     title_label: gtk::Label,
     artist_label: gtk::Label,
     genre_label: gtk::Label,
-    btn_back: gtk::Button,
     btn_play: gtk::Button,
     btn_like: gtk::Button,
     btn_add_playlist: gtk::Button,
@@ -74,11 +73,6 @@ impl TrackDetailView {
 
         scrolled.set_child(Some(&container));
 
-        let btn_back =
-            crate::ui::icon_label_button("go-previous-symbolic", "Back", &["filter-chip"]);
-        btn_back.set_halign(gtk::Align::Start);
-        container.append(&btn_back);
-
         // 1. Hero Header
         let hero_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
@@ -86,9 +80,9 @@ impl TrackDetailView {
             .build();
 
         let artwork = gtk::Image::builder()
-            .pixel_size(120)
+            .pixel_size(148)
             .icon_name("audio-x-generic-symbolic")
-            .css_classes(["player-artwork"])
+            .css_classes(["player-artwork", "hero-artwork"])
             .build();
 
         let meta_box = gtk::Box::builder()
@@ -100,7 +94,7 @@ impl TrackDetailView {
 
         let title_label = gtk::Label::builder()
             .label("Track Title")
-            .css_classes(["brand-label"])
+            .css_classes(["hero-title"])
             .xalign(0.0)
             .hexpand(true)
             .wrap(true)
@@ -456,7 +450,6 @@ impl TrackDetailView {
             title_label,
             artist_label,
             genre_label,
-            btn_back,
             btn_play,
             btn_like,
             btn_add_playlist,
@@ -529,10 +522,6 @@ impl TrackDetailView {
             ("media-playback-start-symbolic", "Play")
         };
         crate::ui::set_icon_label(&self.btn_play, icon, label);
-    }
-
-    pub fn connect_back<F: Fn() + 'static>(&self, f: F) {
-        self.btn_back.connect_clicked(move |_| f());
     }
 
     pub fn set_liked(&self, liked: bool) {

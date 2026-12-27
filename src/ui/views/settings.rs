@@ -82,9 +82,9 @@ impl SettingsView {
     pub fn new() -> Self {
         let container = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(18)
-            .margin_top(18)
-            .margin_bottom(18)
+            .spacing(6)
+            .margin_top(6)
+            .margin_bottom(0)
             .margin_start(20)
             .margin_end(8)
             .hexpand(true)
@@ -97,18 +97,10 @@ impl SettingsView {
             .margin_end(16)
             .build();
 
-        let title = gtk::Label::builder()
-            .label("Settings")
-            .css_classes(["brand-label"])
-            .halign(gtk::Align::Start)
-            .build();
-
         let spinner = gtk::Spinner::builder()
             .spinning(false)
             .valign(gtk::Align::Center)
             .build();
-
-        header_row.append(&title);
         header_row.append(&spinner);
         container.append(&header_row);
 

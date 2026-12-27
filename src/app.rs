@@ -1090,11 +1090,6 @@ impl Application {
                 });
             });
 
-        let w_art_back = Rc::clone(&win_c);
-        self.window.artist_profile_view.connect_back(move || {
-            w_art_back.go_back();
-        });
-
         let s_art_up_next = Rc::clone(&state_c);
         let w_art_up_next = Rc::clone(&win_c);
         self.window
@@ -1505,10 +1500,8 @@ impl Application {
             });
 
         // 5. Track Detail View
-        let w_td_back = Rc::clone(&win_c);
-        self.window
-            .track_detail_view
-            .connect_back(move || w_td_back.go_back());
+        let w_back = Rc::clone(&win_c);
+        self.window.connect_back(move || w_back.go_back());
 
         let s_td_play = Rc::clone(&state_c);
         let w_td_play = Rc::clone(&win_c);
@@ -2314,6 +2307,7 @@ impl Application {
                     )
                 });
             self.window.set_now_playing(Some(saved.track.id));
+            self.window.follow_artwork(saved.track.thumbnail_url());
 
             self.window
                 .player_bar()

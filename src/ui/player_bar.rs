@@ -88,7 +88,7 @@ impl PlayerBar {
             .xalign(1.0)
             .build();
 
-        let waveform = Rc::new(WaveformWidget::new(40));
+        let waveform = Rc::new(WaveformWidget::new(44));
 
         let time_total = gtk::Label::builder()
             .label("0:00")
@@ -114,7 +114,7 @@ impl PlayerBar {
             .build();
 
         let artwork = gtk::Image::builder()
-            .pixel_size(44)
+            .pixel_size(52)
             .icon_name("audio-x-generic-symbolic")
             .css_classes(["player-artwork", "artwork-placeholder"])
             .build();
@@ -126,7 +126,7 @@ impl PlayerBar {
             .build();
 
         let title_label = gtk::Label::builder()
-            .label("No track selected")
+            .label("Nothing playing")
             .css_classes(["player-title"])
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
@@ -134,7 +134,7 @@ impl PlayerBar {
             .build();
 
         let artist_label = gtk::Label::builder()
-            .label("SoundCloud")
+            .label("Pick a track to start")
             .css_classes(["player-artist"])
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
@@ -1365,8 +1365,8 @@ fn disable_fine_tune(scale: &gtk::Scale) {
 mod tests {
     use super::*;
 
-    #[test]
-    #[ignore = "requires GTK main thread (--test-threads=1)"]
+    #[gtk::test]
+    #[ignore = "needs a display"]
     fn test_player_bar_sliders_have_no_fine_tune_gesture() {
         if gtk::init().is_err() {
             return;
@@ -1386,8 +1386,8 @@ mod tests {
     }
     use crate::models::track::Track;
 
-    #[test]
-    #[ignore = "requires GTK main thread (--test-threads=1)"]
+    #[gtk::test]
+    #[ignore = "needs a display"]
     fn test_player_bar_like_and_add_playlist_no_refcell_panic() {
         if gtk::init().is_err() {
             return;
