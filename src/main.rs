@@ -61,6 +61,8 @@ fn main() {
         let log_dir = cloudpulse::paths::data_dir();
         let _ = std::fs::create_dir_all(&log_dir);
         let log_path = log_dir.join("cloudpulse.log");
+        // After a crash the interesting log is the previous one
+        let _ = std::fs::rename(&log_path, log_dir.join("cloudpulse.previous.log"));
         let log_file = std::fs::File::create(&log_path)
             .ok()
             .map(std::sync::Mutex::new);
@@ -103,6 +105,10 @@ fn main() {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,cloudpulse=debug")),
         )
         .init();
+
+    cloudpulse::crash::begin();
+    #[cfg(target_os = "windows")]
+    cloudpulse::crash::log_gtk_messages();
 
     // Windows startup environment setup
     #[cfg(target_os = "windows")]
@@ -156,13 +162,6 @@ fn main() {
                         unsafe {
                             std::env::set_var("CURL_CA_BUNDLE", &ca_bundle);
                         }
-                    }
-                }
-
-                // High performance Next-Gen GL renderer
-                if std::env::var_os("GSK_RENDERER").is_none() {
-                    unsafe {
-                        std::env::set_var("GSK_RENDERER", "ngl");
                     }
                 }
 
@@ -280,6 +279,7 @@ fn main() {
 
     info!("Calling app.run()...");
     let exit_status = app.run();
+    cloudpulse::crash::end();
     info!("app.run() finished with status: {:?}", exit_status);
 }
 

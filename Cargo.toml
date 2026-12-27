@@ -56,5 +56,6 @@ souvlaki = "0.9.3"
 opt-level = 3
 lto = "thin"
 codegen-units = 1
-panic = "abort"
+# An error in a background task or thread must not take the whole app down
+panic = "unwind"
 strip = true

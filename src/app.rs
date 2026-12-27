@@ -2082,8 +2082,33 @@ impl Application {
         }
     }
 
+    /// After a crash, points the user to the report so it can be sent to the developer.
+    fn offer_crash_report(&self) {
+        if !crate::crash::last_run().crashed {
+            return;
+        }
+        let window = self.window.window().downgrade();
+        self.window.show_action_toast(
+            "SoundCloud closed unexpectedly last time",
+            "Show report",
+            move || {
+                let file = gtk4::gio::File::for_path(crate::crash::report_path());
+                gtk4::FileLauncher::new(Some(&file)).open_containing_folder(
+                    window.upgrade().as_ref(),
+                    gtk4::gio::Cancellable::NONE,
+                    |result| {
+                        if let Err(e) = result {
+                            warn!("Could not open the report's folder: {}", e);
+                        }
+                    },
+                );
+            },
+        );
+    }
+
     fn load_initial_data(&self) {
         self.run_startup_maintenance();
+        self.offer_crash_report();
 
         // Restore window geometry (width, height, maximized) across restarts
         let saved_w = self
@@ -2408,6 +2433,7 @@ fn shut_down(state: &AppState, window: &MainWindow) -> ! {
     state.discord.clear();
     state.audio.terminate();
     std::thread::sleep(Duration::from_millis(25)); // Let the Discord thread send its clear
+    crate::crash::end();
     std::process::exit(0)
 }
 

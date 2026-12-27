@@ -3,6 +3,7 @@
 pub mod api;
 pub mod app;
 pub mod audio;
+pub mod crash;
 pub mod db;
 pub mod discord_rpc;
 pub mod keyring;

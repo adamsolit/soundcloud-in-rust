@@ -25,6 +25,10 @@ mod win_pipe {
     const GENERIC_WRITE: u32 = 0x4000_0000;
     const OPEN_EXISTING: u32 = 3;
     const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000;
+    const WAIT_TIMEOUT: u32 = 258;
+    /// Commands are sent from the UI thread, so a hung mpv must not hang the window. Same limit as
+    /// the Unix socket.
+    const WRITE_TIMEOUT_MS: u32 = 2000;
     const ERROR_BROKEN_PIPE: u32 = 109;
     const ERROR_PIPE_BUSY: u32 = 231;
     const ERROR_NO_DATA: u32 = 232;
@@ -66,7 +70,7 @@ mod win_pipe {
             lp_buffer: *const u8,
             n_number_of_bytes_to_write: u32,
             lp_number_of_bytes_written: *mut u32,
-            lp_overlapped: *mut Overlapped,
+            lp_overlapped: *mut c_void,
         ) -> i32;
         fn CreateEventW(
             lp_event_attributes: *const c_void,
@@ -80,6 +84,13 @@ mod win_pipe {
             lp_overlapped: *mut Overlapped,
             lp_number_of_bytes_transferred: *mut u32,
             b_wait: i32,
+        ) -> i32;
+        fn GetOverlappedResultEx(
+            h_file: Handle,
+            lp_overlapped: *mut Overlapped,
+            lp_number_of_bytes_transferred: *mut u32,
+            dw_milliseconds: u32,
+            b_alertable: i32,
         ) -> i32;
         fn CancelIoEx(h_file: Handle, lp_overlapped: *mut Overlapped) -> i32;
         fn CloseHandle(h_object: Handle) -> i32;
@@ -199,6 +210,18 @@ mod win_pipe {
 
     fn finish_overlapped(handle: Handle, ov: &mut Overlapped, is_read: bool) -> io::Result<usize> {
         let mut transferred: u32 = 0;
+        if !is_read {
+            let done =
+                unsafe { GetOverlappedResultEx(handle, ov, &mut transferred, WRITE_TIMEOUT_MS, 0) };
+            if done == 0 && unsafe { GetLastError() } == WAIT_TIMEOUT {
+                unsafe {
+                    CancelIoEx(handle, ov);
+                    // The system still owns `ov` and the buffer until the cancellation completes
+                    GetOverlappedResult(handle, ov, &mut transferred, 1);
+                }
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+        }
         let ok = unsafe { GetOverlappedResult(handle, ov, &mut transferred, 1) };
         if ok != 0 {
             return Ok(transferred as usize);
@@ -281,8 +304,15 @@ mod win_pipe {
                 h_event: self.event,
             };
             let chunk = buf.len().min(u32::MAX as usize) as u32;
-            let ok =
-                unsafe { WriteFile(self.pipe.handle, buf.as_ptr(), chunk, null_mut(), &mut ov) };
+            let ok = unsafe {
+                WriteFile(
+                    self.pipe.handle,
+                    buf.as_ptr(),
+                    chunk,
+                    null_mut(),
+                    (&raw mut ov).cast(),
+                )
+            };
             if ok != 0 {
                 return finish_overlapped(self.pipe.handle, &mut ov, false);
             }

@@ -388,6 +388,17 @@ impl MainWindow {
         Rc::clone(&self.sidebar)
     }
 
+    /// A message with a button.
+    pub fn show_action_toast(&self, message: &str, button: &str, action: impl Fn() + 'static) {
+        let toast = adw::Toast::builder()
+            .title(message)
+            .button_label(button)
+            .timeout(0)
+            .build();
+        toast.connect_button_clicked(move |_| action());
+        self.toast_overlay.add_toast(toast);
+    }
+
     pub fn show_view(&self, name: &str) {
         if let Some(cur) = self.view_stack.visible_child_name() {
             let cur_str = cur.as_str();
