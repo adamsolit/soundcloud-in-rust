@@ -15,6 +15,7 @@ pub struct PlaylistView {
     view_stack: gtk::Stack,
     playlists_flow: gtk::Box,
     // Detail view widgets
+    detail_page: gtk::ScrolledWindow,
     detail_artwork: gtk::Image,
     detail_title: gtk::Label,
     detail_author: gtk::Label,
@@ -112,12 +113,21 @@ impl PlaylistView {
         // ==========================================
         // PAGE 2: PLAYLIST DETAIL VIEW
         // ==========================================
-        let detail_page = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(16)
+        // The header scrolls away with the tracks, so a long playlist gets the full height.
+        let detail_page = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vscrollbar_policy(gtk::PolicyType::Automatic)
             .hexpand(true)
             .vexpand(true)
             .build();
+
+        let detail_content = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(16)
+            .margin_end(14)
+            .hexpand(true)
+            .build();
+        detail_page.set_child(Some(&detail_content));
 
         // Top navigation bar: "← Back to Playlists"
         let detail_nav_bar = gtk::Box::builder()
@@ -139,20 +149,18 @@ impl PlaylistView {
             .icon_name("view-refresh-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Refresh tracks from SoundCloud")
-            .margin_end(14)
             .valign(gtk::Align::Center)
             .build();
 
         detail_nav_bar.append(&btn_back);
         detail_nav_bar.append(&detail_spinner);
         detail_nav_bar.append(&btn_refresh_detail);
-        detail_page.append(&detail_nav_bar);
+        detail_content.append(&detail_nav_bar);
 
         // Playlist Hero Card
         let hero_card = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .spacing(18)
-            .margin_end(14)
             .css_classes(["account-card"])
             .build();
 
@@ -318,25 +326,15 @@ impl PlaylistView {
 
         hero_card.append(&detail_artwork);
         hero_card.append(&hero_meta);
-        detail_page.append(&hero_card);
-
-        // Scrolled tracks list in playlist
-        let scrolled_tracks = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .vscrollbar_policy(gtk::PolicyType::Automatic)
-            .hexpand(true)
-            .vexpand(true)
-            .build();
+        detail_content.append(&hero_card);
 
         let detail_tracks_flow = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(2)
-            .margin_end(14)
             .hexpand(true)
             .build();
 
-        scrolled_tracks.set_child(Some(&detail_tracks_flow));
-        detail_page.append(&scrolled_tracks);
+        detail_content.append(&detail_tracks_flow);
 
         view_stack.add_named(&list_page, Some("list"));
         view_stack.add_named(&detail_page, Some("detail"));
@@ -360,6 +358,7 @@ impl PlaylistView {
             container,
             view_stack,
             playlists_flow,
+            detail_page,
             detail_artwork,
             detail_title,
             detail_author,
@@ -521,6 +520,7 @@ impl PlaylistView {
         if self.is_detail_visible() && self.current_detail_playlist_id() == Some(playlist_id) {
             return;
         }
+        self.detail_page.vadjustment().set_value(0.0);
         *self.current_detail_playlist.borrow_mut() = None;
         self.detail_tracks.borrow_mut().clear();
         self.detail_title.set_label("Loading…");
@@ -548,7 +548,10 @@ impl PlaylistView {
         let is_owned =
             playlist.owner_id().is_some() && playlist.owner_id() == self.current_user_id.get();
         let playlist_id = playlist.id;
-        *self.current_detail_playlist.borrow_mut() = Some(playlist.clone());
+        let previous = self.current_detail_playlist.replace(Some(playlist.clone()));
+        if previous.is_some_and(|p| p.id != playlist_id) {
+            self.detail_page.vadjustment().set_value(0.0);
+        }
         *self.detail_tracks.borrow_mut() = playlist.tracks.clone();
 
         self.detail_title.set_label(&playlist.title);
