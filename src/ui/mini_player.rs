@@ -5,6 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::models::track::{Track, format_milliseconds};
+use crate::ui::artist_link;
 use crate::ui::waveform_widget::WaveformWidget;
 
 pub struct MiniPlayerWindow {
@@ -94,12 +95,20 @@ impl MiniPlayerWindow {
         let artist_lbl = gtk::Label::builder()
             .label("SoundCloud")
             .css_classes(["mini-player-artist"])
+            .halign(gtk::Align::Start)
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
 
         meta_vbox.append(&title_row);
         meta_vbox.append(&artist_lbl);
+        let current_track: Rc<RefCell<Option<Track>>> = Rc::new(RefCell::new(None));
+        {
+            let current = Rc::clone(&current_track);
+            artist_link::attach_dynamic(&artist_lbl, move || {
+                current.borrow().as_ref().and_then(Track::user_id)
+            });
+        }
 
         let controls_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
@@ -188,7 +197,7 @@ impl MiniPlayerWindow {
             waveform,
             is_playing: Rc::new(Cell::new(false)),
             is_liked: Rc::new(Cell::new(false)),
-            current_track: Rc::new(RefCell::new(None)),
+            current_track,
         }
     }
 
@@ -206,6 +215,7 @@ impl MiniPlayerWindow {
         self.title_lbl.set_tooltip_text(Some(&track.title));
         let artist_str = track.artist_name();
         self.artist_lbl.set_label(artist_str);
+        artist_link::set_active(&self.artist_lbl, track.user_id().is_some());
         self.artist_lbl.set_tooltip_text(Some(artist_str));
         self.time_lbl
             .set_label(&format!("0:00 / {}", format_milliseconds(track.duration)));

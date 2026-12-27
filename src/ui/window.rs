@@ -3,6 +3,7 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use std::rc::Rc;
 
+use crate::ui::cover_viewer::CoverViewer;
 use crate::ui::player_bar::PlayerBar;
 use crate::ui::sidebar::{NavTarget, Sidebar};
 use crate::ui::views::{
@@ -13,6 +14,7 @@ use crate::ui::views::{
 pub struct MainWindow {
     window: adw::ApplicationWindow,
     toast_overlay: adw::ToastOverlay,
+    cover_viewer: CoverViewer,
     sidebar: Rc<Sidebar>,
     view_stack: gtk::Stack,
     player_bar: Rc<PlayerBar>,
@@ -229,7 +231,11 @@ impl MainWindow {
         body_box.append(&content);
         // Toasts appear above the player bar instead of covering its controls
         let toast_overlay = adw::ToastOverlay::new();
-        toast_overlay.set_child(Some(&body_box));
+        // The enlarged cover hides the page but leaves the player usable
+        let cover_viewer = CoverViewer::new();
+        let page = gtk::Overlay::builder().child(&body_box).build();
+        page.add_overlay(cover_viewer.widget());
+        toast_overlay.set_child(Some(&page));
         root_box.append(&toast_overlay);
 
         // Persistent bottom player bar
@@ -308,6 +314,7 @@ impl MainWindow {
         Self {
             window,
             toast_overlay,
+            cover_viewer,
             sidebar,
             view_stack,
             player_bar,
@@ -388,6 +395,28 @@ impl MainWindow {
         Rc::clone(&self.sidebar)
     }
 
+    /// Opens the playing track's cover, or closes it again.
+    pub fn toggle_cover(&self) {
+        if self.cover_viewer.is_open() {
+            self.cover_viewer.close();
+        } else if let Some(url) = self.player_bar.cover_url() {
+            self.cover_viewer.open(&url);
+        }
+    }
+
+    /// Returns whether there was an open cover to close.
+    pub fn close_cover(&self) -> bool {
+        let was_open = self.cover_viewer.is_open();
+        self.cover_viewer.close();
+        was_open
+    }
+
+    /// Call after the player switched tracks.
+    pub fn refresh_cover(&self) {
+        self.cover_viewer
+            .update(self.player_bar.cover_url().as_deref());
+    }
+
     /// A message with a button.
     pub fn show_action_toast(&self, message: &str, button: &str, action: impl Fn() + 'static) {
         let toast = adw::Toast::builder()
@@ -400,6 +429,7 @@ impl MainWindow {
     }
 
     pub fn show_view(&self, name: &str) {
+        self.close_cover();
         if let Some(cur) = self.view_stack.visible_child_name() {
             let cur_str = cur.as_str();
             if cur_str != name && cur_str != "artist_profile" {

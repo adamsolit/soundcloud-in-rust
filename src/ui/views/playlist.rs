@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use crate::models::playlist::{CreatePlaylistPayload, Playlist};
 use crate::models::track::Track;
+use crate::ui::artist_link;
 use crate::ui::cover_card;
 use crate::ui::status;
 use crate::ui::track_row::{self, TrackRowHandlers, TrackRowOptions, TrailingAction};
@@ -191,6 +192,7 @@ impl PlaylistView {
         let detail_author = gtk::Label::builder()
             .label("Curator")
             .css_classes(["track-card-artist"])
+            .halign(gtk::Align::Start)
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
@@ -220,6 +222,11 @@ impl PlaylistView {
         let on_artist_click: Callback<dyn Fn(u64)> = Rc::new(RefCell::new(None));
         let on_stash_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
         let is_stashed_fn: Callback<dyn Fn(u64) -> bool> = Rc::new(RefCell::new(None));
+
+        let owner = Rc::clone(&current_detail_playlist);
+        artist_link::attach_dynamic(&detail_author, move || {
+            owner.borrow().as_ref().and_then(Playlist::owner_id)
+        });
 
         let ref_det_cb = Rc::clone(&on_refresh_detail);
         let ref_det_pl = Rc::clone(&current_detail_playlist);
@@ -525,6 +532,7 @@ impl PlaylistView {
         self.detail_tracks.borrow_mut().clear();
         self.detail_title.set_label("Loading…");
         self.detail_author.set_label("");
+        artist_link::set_active(&self.detail_author, false);
         self.detail_meta.set_label("");
         crate::ui::image_loader::load_into_image(
             &self.detail_artwork,
@@ -557,6 +565,7 @@ impl PlaylistView {
         self.detail_title.set_label(&playlist.title);
         self.detail_author
             .set_label(&format!("By {}", playlist.author_name()));
+        artist_link::set_active(&self.detail_author, playlist.owner_id().is_some());
 
         let count = playlist.track_count.unwrap_or(playlist.tracks.len() as u64);
         let visibility = if playlist.is_public == Some(false) {

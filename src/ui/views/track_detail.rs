@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use crate::models::comment::Comment;
 use crate::models::track::{Track, format_milliseconds};
+use crate::ui::artist_link;
 use crate::ui::waveform_widget::WaveformWidget;
 
 pub struct TrackDetailView {
@@ -106,6 +107,7 @@ impl TrackDetailView {
         let artist_label = gtk::Label::builder()
             .label("Artist Name")
             .css_classes(["track-card-artist"])
+            .halign(gtk::Align::Start)
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
@@ -312,22 +314,10 @@ impl TrackDetailView {
         let on_stash_toggle: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
 
         // Click artist label to open their artist profile
-        let user_sel_cb = Rc::clone(&on_select_user);
         let track_user_c = Rc::clone(&current_track);
-        let artist_click = gtk::GestureClick::new();
-        artist_click.connect_pressed(move |_g, _n, _x, _y| {
-            let uid_opt = track_user_c
-                .borrow()
-                .as_ref()
-                .and_then(|t| t.user.as_ref().map(|u| u.id));
-            if let Some(uid) = uid_opt
-                && let Some(ref cb) = *user_sel_cb.borrow()
-            {
-                cb(uid);
-            }
+        artist_link::attach_dynamic(&artist_label, move || {
+            track_user_c.borrow().as_ref().and_then(Track::user_id)
         });
-        artist_label.add_controller(artist_click);
-        artist_label.set_tooltip_text(Some("Click to view artist profile"));
 
         // Connect play button
         let track_play = Rc::clone(&current_track);
@@ -491,6 +481,7 @@ impl TrackDetailView {
         *self.current_track.borrow_mut() = Some(track.clone());
         self.title_label.set_label(&track.title);
         self.artist_label.set_label(track.artist_name());
+        artist_link::set_active(&self.artist_label, track.user_id().is_some());
         self.genre_label
             .set_label(track.genre.as_deref().unwrap_or("SoundCloud"));
 
@@ -639,6 +630,7 @@ impl TrackDetailView {
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
+        artist_link::attach(&user_lbl, comment.user.as_ref().map(|u| u.id));
 
         let ts_lbl = gtk::Label::builder()
             .label(comment.timestamp_formatted())

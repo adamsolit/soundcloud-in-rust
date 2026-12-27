@@ -315,6 +315,7 @@ async fn load_and_play(
         generate_synthetic_waveform(track.id, SYNTHETIC_POINTS)
     });
     window.player_bar().set_track(&track, samples.clone());
+    window.refresh_cover();
     window.mini_player().set_track(&track, samples);
     window.set_now_playing(Some(track.id));
     show_position(window, Some(track.id), start_ms, track.duration);

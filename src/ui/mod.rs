@@ -1,5 +1,7 @@
+pub mod artist_link;
 pub mod context_menu;
 pub mod cover_card;
+pub mod cover_viewer;
 pub mod image_loader;
 pub mod mini_player;
 pub mod player_bar;

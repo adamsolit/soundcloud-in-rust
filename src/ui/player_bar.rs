@@ -1,4 +1,4 @@
-use crate::ui::Callback;
+use crate::ui::{Callback, artist_link};
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::{Cell, RefCell};
@@ -11,6 +11,7 @@ use crate::ui::waveform_widget::WaveformWidget;
 pub struct PlayerBar {
     container: gtk::Box,
     artwork: gtk::Image,
+    btn_cover: gtk::Button,
     title_label: gtk::Label,
     artist_label: gtk::Label,
     like_btn: gtk::Button,
@@ -154,7 +155,14 @@ impl PlayerBar {
             .halign(gtk::Align::Center)
             .build();
 
-        info_box.append(&artwork);
+        let btn_cover = gtk::Button::builder()
+            .child(&artwork)
+            .css_classes(["cover-open"])
+            .tooltip_text("Show cover")
+            .valign(gtk::Align::Center)
+            .can_target(false) // Until a track with a cover is loaded
+            .build();
+        info_box.append(&btn_cover);
         info_box.append(&titles_vbox);
         info_box.append(&like_btn);
 
@@ -728,6 +736,12 @@ impl PlayerBar {
         container.append(&right_box);
 
         let current_track: Rc<RefCell<Option<Track>>> = Rc::new(RefCell::new(None));
+        {
+            let current = Rc::clone(&current_track);
+            artist_link::attach_dynamic(&artist_label, move || {
+                current.borrow().as_ref().and_then(Track::user_id)
+            });
+        }
         let is_playing = Rc::new(RefCell::new(false));
         let is_liked = Rc::new(RefCell::new(false));
 
@@ -815,6 +829,7 @@ impl PlayerBar {
         Self {
             container,
             artwork,
+            btn_cover,
             title_label,
             artist_label,
             like_btn,
@@ -900,6 +915,8 @@ impl PlayerBar {
             art_url.as_deref(),
             "audio-x-generic-symbolic",
         );
+        self.btn_cover.set_can_target(self.cover_url().is_some());
+        artist_link::set_active(&self.artist_label, track.user_id().is_some());
 
         self.waveform.set_samples(samples);
         self.waveform.set_progress(0.0);
@@ -1120,6 +1137,19 @@ impl PlayerBar {
         });
     }
 
+    /// Full-size cover of the current track, if it has one.
+    pub fn cover_url(&self) -> Option<String> {
+        let track = self.current_track.borrow();
+        track
+            .as_ref()?
+            .best_artwork_url()
+            .filter(|url| crate::ui::image_loader::is_real(url))
+    }
+
+    pub fn connect_cover_clicked<F: Fn() + 'static>(&self, f: F) {
+        self.btn_cover.connect_clicked(move |_| f());
+    }
+
     pub fn waveform(&self) -> &WaveformWidget {
         &self.waveform
     }
@@ -1177,6 +1207,8 @@ impl PlayerBar {
                 .xalign(0.0)
                 .ellipsize(gtk::pango::EllipsizeMode::End)
                 .build();
+            a_lbl.set_halign(gtk::Align::Start);
+            artist_link::attach(&a_lbl, curr.user_id());
             meta.append(&t_lbl);
             meta.append(&a_lbl);
 
@@ -1248,6 +1280,8 @@ impl PlayerBar {
                 .xalign(0.0)
                 .ellipsize(gtk::pango::EllipsizeMode::End)
                 .build();
+            a_lbl.set_halign(gtk::Align::Start);
+            artist_link::attach(&a_lbl, trk.user_id());
             meta.append(&t_lbl);
             meta.append(&a_lbl);
 
@@ -1273,7 +1307,7 @@ impl PlayerBar {
 
             let jump_g = gtk::GestureClick::new();
             let jump_cb = Rc::clone(&self.on_queue_jump);
-            jump_g.connect_pressed(move |_g, _n, _x, _y| {
+            jump_g.connect_released(move |_g, _n, _x, _y| {
                 if let Some(ref cb) = *jump_cb.borrow() {
                     cb(idx);
                 }

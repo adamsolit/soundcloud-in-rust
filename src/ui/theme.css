@@ -231,6 +231,26 @@ popover .brand-label {
     color: @text_2;
 }
 
+.cover-open,
+.cover-open:hover,
+.cover-open:active {
+    background: none;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+    min-width: 0;
+    min-height: 0;
+    border-radius: 8px;
+}
+
+.cover-open:hover .player-artwork {
+    filter: brightness(0.8);
+}
+
+.cover-viewer {
+    background-color: rgba(0, 0, 0, 0.88);
+}
+
 /* Fallback icons sit inside the artwork tile instead of filling it */
 .artwork-placeholder {
     -gtk-icon-transform: scale(0.46);
@@ -456,7 +476,8 @@ window.mini-player-window {
     font-weight: 600;
 }
 
-.track-title-link:hover {
+.text-link:hover {
+    color: @text_1;
     text-decoration: underline;
 }
 

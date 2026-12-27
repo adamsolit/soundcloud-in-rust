@@ -23,7 +23,7 @@ pub struct TrackRowHandlers {
     pub add_to_playlist: Callback<dyn Fn(Track)>,
     pub queue_next: Callback<dyn Fn(Track)>,
     pub select: Callback<dyn Fn(Track)>,
-    /// `None` hides "Go to Artist Profile" (already on that page).
+    /// `None` hides "Go to Artist Profile" and leaves names unlinked (already on that page).
     pub artist: Option<Callback<dyn Fn(u64)>>,
     pub stash: Callback<dyn Fn(Track)>,
     pub is_stashed: Callback<dyn Fn(u64) -> bool>,
@@ -211,12 +211,17 @@ pub fn build(
         .build();
     info_box.append(&title_lbl);
     info_box.append(&artist_lbl);
+    if handlers.artist.is_some() {
+        // Only the name itself is a link; the space beside it still plays
+        artist_lbl.set_halign(gtk::Align::Start);
+        crate::ui::artist_link::attach(&artist_lbl, track.user_id());
+    }
     click_area.append(&info_box);
 
     if options.title_opens_details {
         // Only the text itself opens the page; the space beside it still plays
         title_lbl.set_halign(gtk::Align::Start);
-        title_lbl.add_css_class("track-title-link");
+        title_lbl.add_css_class("text-link");
         title_lbl.set_cursor_from_name(Some("pointer"));
         let click = gtk::GestureClick::new();
         // Claiming the press keeps the row's own click handler from also starting playback

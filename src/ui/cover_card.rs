@@ -9,6 +9,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::models::track::Track;
+use crate::ui::artist_link;
 use crate::ui::context_menu::attach_track_context_menu;
 use crate::ui::square::Square;
 use crate::ui::track_row::{self, SharedTracks, TrackRowHandlers, TrailingAction};
@@ -39,6 +40,7 @@ struct Parts {
     card: gtk::Box,
     overlay: gtk::Overlay,
     title: gtk::Label,
+    subtitle: gtk::Label,
 }
 
 fn build_parts(url: Option<&str>, icon: &'static str, title: &str, subtitle: &str) -> Parts {
@@ -80,12 +82,14 @@ fn build_parts(url: Option<&str>, icon: &'static str, title: &str, subtitle: &st
     let title_label = label(title, "cover-title");
     title_label.set_tooltip_text(Some(title));
     card.append(&title_label);
-    card.append(&label(subtitle, "cover-subtitle"));
+    let subtitle = label(subtitle, "cover-subtitle");
+    card.append(&subtitle);
 
     Parts {
         card,
         overlay,
         title: title_label,
+        subtitle,
     }
 }
 
@@ -168,12 +172,16 @@ pub fn track(
     {
         let select = Rc::clone(&handlers.select);
         let track = Rc::clone(&track_rc);
-        parts.title.add_css_class("track-title-link");
+        parts.title.add_css_class("text-link");
         on_click(&parts.title, move || {
             if let Some(ref cb) = *select.borrow() {
                 cb((*track).clone());
             }
         });
+    }
+
+    if handlers.artist.is_some() {
+        artist_link::attach(&parts.subtitle, track.user_id());
     }
 
     attach_track_context_menu(

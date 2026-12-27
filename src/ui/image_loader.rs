@@ -145,6 +145,12 @@ async fn fetch_texture(url: &str) -> Option<gdk::Texture> {
     .flatten()
 }
 
+/// SoundCloud's stand-in for a missing picture is a bright white silhouette, which glares on a black
+/// interface. Our own placeholder fits better.
+pub fn is_real(url: &str) -> bool {
+    !url.trim().is_empty() && !url.contains("/images/default_avatar")
+}
+
 /// Shows `url` in `widget` via `apply`; `None` means "show the fallback".
 fn load<W: IsA<gtk::Widget>>(
     widget: &W,
@@ -156,10 +162,7 @@ fn load<W: IsA<gtk::Widget>>(
     NEXT_LOAD.set(request);
     ACTIVE_LOADS.with_borrow_mut(|loads| loads.remove(&key));
 
-    // SoundCloud's stand-in for a missing picture is a bright white silhouette, which glares on a
-    // black interface. Our own placeholder fits better.
-    let is_real = |url: &&str| !url.trim().is_empty() && !url.contains("/images/default_avatar");
-    let Some(url) = url.filter(is_real) else {
+    let Some(url) = url.filter(|url| is_real(url)) else {
         apply(widget, None);
         return;
     };

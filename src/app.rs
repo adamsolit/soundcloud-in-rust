@@ -268,6 +268,7 @@ impl Application {
                         playback::seek_by(&state, &window, offset);
                     }
                 }
+                gdk4::Key::Escape if is_main_window && window.close_cover() => {}
                 gdk4::Key::Up => window.player_bar().adjust_volume(0.05),
                 gdk4::Key::Down => window.player_bar().adjust_volume(-0.05),
                 _ => return glib::Propagation::Proceed,
@@ -529,6 +530,17 @@ impl Application {
         let audio_c = Arc::clone(&self.state.audio);
         let win_c = Rc::clone(&self.window);
         let state_c = Rc::clone(&self.state);
+
+        let w = Rc::clone(&win_c);
+        player_bar.connect_cover_clicked(move || w.toggle_cover());
+
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
+        crate::ui::artist_link::set_opener(move |user_id| {
+            if w.is_mini_player.get() {
+                w.toggle_mini_player();
+            }
+            show_artist_profile_internal(&s, &w, user_id);
+        });
 
         let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
         player_bar.connect_play_pause(move || playback::toggle_play_pause(&s, &w));
