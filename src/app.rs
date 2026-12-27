@@ -1407,21 +1407,6 @@ impl Application {
             },
         );
 
-        let s_pl_ref_list = Rc::clone(&state_c);
-        let w_pl_ref_list = Rc::clone(&win_c);
-        self.window
-            .library_view
-            .playlist_view
-            .connect_refresh_list(move || {
-                let s = Rc::clone(&s_pl_ref_list);
-                let w = Rc::clone(&w_pl_ref_list);
-                glib::spawn_future_local(async move {
-                    if s.client.session.is_authenticated().await {
-                        refresh_playlists_live(&s, &w).await;
-                    }
-                });
-            });
-
         let s_pl_ref_det = Rc::clone(&state_c);
         let w_pl_ref_det = Rc::clone(&win_c);
         self.window
@@ -2307,7 +2292,6 @@ impl Application {
                     )
                 });
             self.window.set_now_playing(Some(saved.track.id));
-            self.window.follow_artwork(saved.track.thumbnail_url());
 
             self.window
                 .player_bar()

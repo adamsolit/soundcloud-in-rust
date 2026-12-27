@@ -11,7 +11,7 @@ const BAR_STEP: f64 = 5.0;
 /// How close (px) the pointer must be to a bookmark to show its name.
 const BOOKMARK_HOVER_PX: f64 = 7.0;
 
-/// White at a given opacity. Only the played part takes the artwork's colour.
+/// White at a given opacity; the whole widget is monochrome.
 fn ink(cr: &gtk::cairo::Context, alpha: f64) {
     cr.set_source_rgba(1.0, 1.0, 1.0, alpha);
 }
@@ -121,11 +121,10 @@ impl WaveformWidget {
             // Rounded bars around a centre line, leaving room for the comment dots
             let max_height = h - 8.0;
             let centre = (h / 2.0).round();
-            let tint = crate::ui::tint::ink();
-            let draw_bars = |from_x: f64, to_x: f64, [r, g, b]: [f64; 3], alpha: f64| {
+            let draw_bars = |from_x: f64, to_x: f64, alpha: f64| {
                 let first = (from_x / BAR_STEP).ceil().max(0.0) as usize;
                 let last = ((to_x / BAR_STEP).ceil().max(0.0) as usize).min(bars.len());
-                cr.set_source_rgba(r, g, b, alpha);
+                ink(cr, alpha);
                 for (i, value) in bars.iter().enumerate().take(last).skip(first) {
                     // An even height keeps both ends on whole pixels
                     let half = (value * max_height / 2.0).round().max(BAR_WIDTH / 2.0);
@@ -144,9 +143,9 @@ impl WaveformWidget {
             // Played, then what a click would play up to, then the rest
             let hover_x = hover.map(|f| f * w);
             let preview_end = hover_x.unwrap_or(progress_x).max(progress_x);
-            draw_bars(0.0, progress_x, tint, 1.0);
-            draw_bars(progress_x, preview_end, tint, 0.5);
-            draw_bars(preview_end, w, [1.0; 3], 0.2);
+            draw_bars(0.0, progress_x, 1.0);
+            draw_bars(progress_x, preview_end, 0.5);
+            draw_bars(preview_end, w, 0.22);
 
             // Comments: small dots along the bottom edge
             ink(cr, 0.55);

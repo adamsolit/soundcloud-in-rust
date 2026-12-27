@@ -19,7 +19,6 @@ pub struct MainWindow {
     pub mini_player: Rc<crate::ui::mini_player::MiniPlayerWindow>,
     pub header: adw::HeaderBar,
     btn_back: gtk::Button,
-    tint_request: Rc<std::cell::Cell<u64>>,
     pub body_box: gtk::Box,
     pub is_mini_player: Rc<std::cell::Cell<bool>>,
     pub normal_size: Rc<std::cell::Cell<(i32, i32)>>,
@@ -48,6 +47,8 @@ impl MainWindow {
             .icon_name("soundcloud")
             .default_width(1120)
             .default_height(760)
+            .width_request(660)
+            .height_request(420)
             .css_classes(["cloudpulse-main-window"])
             .build();
 
@@ -174,6 +175,7 @@ impl MainWindow {
 
         let view_stack = gtk::Stack::builder()
             .transition_type(gtk::StackTransitionType::Crossfade)
+            .hhomogeneous(false) // One wide page must not widen all the others
             .transition_duration(120)
             .hexpand(true)
             .vexpand(true)
@@ -219,7 +221,6 @@ impl MainWindow {
 
         let content = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .css_classes(["content-panel"])
             .overflow(gtk::Overflow::Hidden)
             .hexpand(true)
             .build();
@@ -236,6 +237,23 @@ impl MainWindow {
         root_box.append(player_bar.widget());
 
         window.set_content(Some(&root_box));
+
+        // Side-by-side tiling: the player sheds controls so the timeline always keeps some room
+        let secondary = player_bar.secondary_controls();
+        let optional = player_bar.optional_controls();
+        for (condition, hidden) in [
+            ("max-width: 1000px", secondary.to_vec()),
+            ("max-width: 780px", [&secondary[..], &optional[..]].concat()),
+        ] {
+            let Ok(condition) = adw::BreakpointCondition::parse(condition) else {
+                continue;
+            };
+            let breakpoint = adw::Breakpoint::new(condition);
+            for widget in &hidden {
+                breakpoint.add_setter(widget, "visible", Some(&false.to_value()));
+            }
+            window.add_breakpoint(breakpoint);
+        }
 
         let previous_view = Rc::new(std::cell::RefCell::new("discover".to_string()));
         let on_view_changed: crate::ui::Callback<dyn Fn(&str)> =
@@ -296,7 +314,6 @@ impl MainWindow {
             mini_player,
             header,
             btn_back,
-            tint_request: Rc::default(),
             body_box,
             is_mini_player,
             normal_size,
@@ -396,31 +413,6 @@ impl MainWindow {
     pub fn show_toast(&self, message: &str) {
         let toast = adw::Toast::builder().title(message).timeout(3).build();
         self.toast_overlay.add_toast(toast);
-    }
-
-    /// Colours the frame from a track's artwork.
-    pub fn follow_artwork(&self, url: Option<String>) {
-        let request = self.tint_request.get() + 1;
-        self.tint_request.set(request);
-        let latest = Rc::clone(&self.tint_request);
-        let waveforms = [
-            self.player_bar.waveform().widget().clone(),
-            self.mini_player.waveform().widget().clone(),
-            self.track_detail_view.waveform().widget().clone(),
-        ];
-        glib::spawn_future_local(async move {
-            let texture = match url {
-                Some(url) => crate::ui::image_loader::texture(&url).await,
-                None => None,
-            };
-            if latest.get() != request {
-                return; // Another track started meanwhile
-            }
-            crate::ui::tint::apply(texture.as_ref().and_then(crate::ui::tint::from_texture));
-            for waveform in waveforms {
-                waveform.queue_draw();
-            }
-        });
     }
 
     pub fn connect_back<F: Fn() + 'static>(&self, f: F) {

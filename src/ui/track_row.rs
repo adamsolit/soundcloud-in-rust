@@ -79,7 +79,7 @@ fn mark_playing(row: &gtk::Box, playing: bool) {
     }
 }
 
-fn register(row: &gtk::Box, track_id: u64) {
+pub(super) fn register(row: &gtk::Box, track_id: u64) {
     mark_playing(row, NOW_PLAYING.get() == Some(track_id));
     LIVE_ROWS.with_borrow_mut(|rows| {
         // Amortised cleanup of rows whose list was rebuilt
@@ -112,6 +112,22 @@ fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
         .build()
 }
 
+/// Plays the whole list starting at `index`.
+pub(super) fn play_action(
+    tracks: &SharedTracks,
+    index: usize,
+    handlers: &TrackRowHandlers,
+) -> Rc<dyn Fn()> {
+    let tracks = Rc::clone(tracks);
+    let play_queue = Rc::clone(&handlers.play_queue);
+    Rc::new(move || {
+        if let Some(ref cb) = *play_queue.borrow() {
+            let list = tracks.borrow().clone();
+            cb(list, index);
+        }
+    })
+}
+
 pub fn build(
     tracks: &SharedTracks,
     index: usize,
@@ -128,16 +144,7 @@ pub fn build(
     let row_weak = row.downgrade();
     let track_rc = Rc::new(track.clone());
 
-    let play: Rc<dyn Fn()> = {
-        let tracks = Rc::clone(tracks);
-        let play_queue = Rc::clone(&handlers.play_queue);
-        Rc::new(move || {
-            if let Some(ref cb) = *play_queue.borrow() {
-                let list = tracks.borrow().clone();
-                cb(list, index);
-            }
-        })
-    };
+    let play = play_action(tracks, index, handlers);
 
     let click_area = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
@@ -313,7 +320,7 @@ pub fn build(
     row
 }
 
-fn context_actions(play: Rc<dyn Fn()>, handlers: &TrackRowHandlers) -> TrackActions {
+pub(super) fn context_actions(play: Rc<dyn Fn()>, handlers: &TrackRowHandlers) -> TrackActions {
     fn forward(slot: &Callback<dyn Fn(Track)>) -> Option<Rc<dyn Fn(Track)>> {
         let slot = Rc::clone(slot);
         Some(Rc::new(move |track| {

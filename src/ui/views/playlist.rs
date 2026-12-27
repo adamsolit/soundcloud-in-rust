@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use crate::models::playlist::{CreatePlaylistPayload, Playlist};
 use crate::models::track::Track;
+use crate::ui::cover_card;
 use crate::ui::status;
 use crate::ui::track_row::{self, TrackRowHandlers, TrackRowOptions, TrailingAction};
 
@@ -35,7 +36,6 @@ pub struct PlaylistView {
     on_queue_track: Callback<dyn Fn(Track)>,
     on_add_to_playlist: Callback<dyn Fn(Track)>,
     on_remove_track: Callback<dyn Fn(u64, u64)>,
-    on_refresh_list: Callback<dyn Fn()>,
     on_refresh_detail: Callback<dyn Fn(u64)>,
     on_select_track: Callback<dyn Fn(Track)>,
     on_artist_click: Callback<dyn Fn(u64)>,
@@ -82,28 +82,13 @@ impl PlaylistView {
         let list_header = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .spacing(12)
+            .halign(gtk::Align::End)
             .margin_end(14)
-            .build();
-
-        let title = gtk::Label::builder()
-            .label("Playlists")
-            .css_classes(["brand-label"])
-            .halign(gtk::Align::Start)
-            .hexpand(true)
-            .build();
-
-        let btn_refresh_list = gtk::Button::builder()
-            .icon_name("view-refresh-symbolic")
-            .css_classes(["btn-transport"])
-            .tooltip_text("Refresh playlists from SoundCloud")
-            .valign(gtk::Align::Center)
             .build();
 
         let btn_new_playlist =
             crate::ui::icon_label_button("list-add-symbolic", "New Playlist", &["filter-chip"]);
 
-        list_header.append(&title);
-        list_header.append(&btn_refresh_list);
         list_header.append(&btn_new_playlist);
         list_page.append(&list_header);
 
@@ -222,19 +207,11 @@ impl PlaylistView {
         let on_queue_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
         let on_add_to_playlist: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
         let on_remove_track: Callback<dyn Fn(u64, u64)> = Rc::new(RefCell::new(None));
-        let on_refresh_list: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
         let on_refresh_detail: Callback<dyn Fn(u64)> = Rc::new(RefCell::new(None));
         let on_select_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
         let on_artist_click: Callback<dyn Fn(u64)> = Rc::new(RefCell::new(None));
         let on_stash_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
         let is_stashed_fn: Callback<dyn Fn(u64) -> bool> = Rc::new(RefCell::new(None));
-
-        let ref_list_cb = Rc::clone(&on_refresh_list);
-        btn_refresh_list.connect_clicked(move |_| {
-            if let Some(ref cb) = *ref_list_cb.borrow() {
-                cb();
-            }
-        });
 
         let ref_det_cb = Rc::clone(&on_refresh_detail);
         let ref_det_pl = Rc::clone(&current_detail_playlist);
@@ -403,7 +380,6 @@ impl PlaylistView {
             on_queue_track,
             on_add_to_playlist,
             on_remove_track,
-            on_refresh_list,
             on_refresh_detail,
             on_select_track,
             on_artist_click,
@@ -470,154 +446,73 @@ impl PlaylistView {
             return;
         }
 
-        for playlist in playlists {
-            let card = self.create_playlist_card(playlist);
-            self.playlists_flow.append(&card);
+        let grid = cover_card::grid();
+        for playlist in &playlists {
+            cover_card::append(&grid, &self.create_playlist_card(playlist));
         }
+        self.playlists_flow.append(&grid);
     }
 
-    fn create_playlist_card(&self, playlist: Playlist) -> gtk::Box {
-        let card = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(14)
-            .css_classes(["track-card"])
-            .hexpand(true)
-            .build();
-
-        // 1. Clickable area for opening the playlist
-        let click_area = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(14)
-            .hexpand(true)
-            .build();
-
-        // Cover artwork
-        let cover_img = gtk::Image::builder()
-            .pixel_size(56)
-            .icon_name("media-playlist-consecutive-symbolic")
-            .css_classes(["track-card-artwork"])
-            .valign(gtk::Align::Center)
-            .build();
-
-        let cover_url = playlist.cover_url();
-        crate::ui::image_loader::load_into_image(
-            &cover_img,
-            cover_url.as_deref(),
-            "media-playlist-consecutive-symbolic",
-        );
-
-        // Info box
-        let info_box = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(3)
-            .hexpand(true)
-            .valign(gtk::Align::Center)
-            .build();
-
-        let title_lbl = gtk::Label::builder()
-            .label(&playlist.title)
-            .css_classes(["track-card-title"])
-            .xalign(0.0)
-            .hexpand(true)
-            .wrap(true)
-            .wrap_mode(gtk::pango::WrapMode::WordChar)
-            .lines(2)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .tooltip_text(&playlist.title)
-            .build();
-
-        let count = playlist.track_count.unwrap_or(playlist.tracks.len() as u64);
-        let author_str = format!("{} • {} tracks", playlist.author_name(), count);
-        let author_lbl = gtk::Label::builder()
-            .label(&author_str)
-            .css_classes(["track-card-artist"])
-            .xalign(0.0)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .build();
-
-        info_box.append(&title_lbl);
-        info_box.append(&author_lbl);
-
-        click_area.append(&cover_img);
-        click_area.append(&info_box);
-
-        // Click on click_area opens detail view
-        let click_gesture = gtk::GestureClick::new();
-        let pl_id = playlist.id;
-        let select_cb = Rc::clone(&self.on_select_playlist);
-        click_gesture.connect_pressed(move |_g, _n, _x, _y| {
-            if let Some(ref cb) = *select_cb.borrow() {
-                cb(pl_id);
-            }
-        });
-        click_area.add_controller(click_gesture);
-
-        // 2. Delete (if owned) or Unlike (if saved) button & Open button indicator
+    fn create_playlist_card(&self, playlist: &Playlist) -> gtk::Box {
+        let id = playlist.id;
         let is_owned =
             playlist.owner_id().is_some() && playlist.owner_id() == self.current_user_id.get();
-        let unlike_btn = if is_owned {
-            gtk::Button::builder()
-                .icon_name("user-trash-symbolic")
-                .css_classes(["btn-card-like"])
-                .valign(gtk::Align::Center)
-                .tooltip_text("Delete playlist from SoundCloud")
-                .build()
+        let count = playlist.track_count.unwrap_or(playlist.tracks.len() as u64);
+        let subtitle = if is_owned {
+            format!("{count} tracks")
         } else {
-            gtk::Button::builder()
-                .icon_name("starred-symbolic")
-                .css_classes(["btn-card-like", "btn-heart-liked"])
-                .valign(gtk::Align::Center)
-                .tooltip_text("Unlike and remove playlist")
-                .build()
+            format!("{count} tracks by {}", playlist.author_name())
         };
 
-        let pl_id_unlike = playlist.id;
-        let pl_title_del = playlist.title.clone();
-        let unlike_cb = Rc::clone(&self.on_unlike_playlist);
-        let card_weak = card.downgrade();
-        let cont_card_del = self.container.clone();
-        unlike_btn.connect_clicked(move |_| {
-            if is_owned {
-                let cb_c = Rc::clone(&unlike_cb);
-                let cw = card_weak.clone();
-                show_confirm_delete_playlist_dialog(&cont_card_del, &pl_title_del, move || {
-                    if let Some(c) = cw.upgrade() {
-                        c.set_visible(false);
-                    }
-                    if let Some(ref cb) = *cb_c.borrow() {
-                        cb(pl_id_unlike, true);
-                    }
-                });
-            } else {
-                if let Some(c) = card_weak.upgrade() {
-                    c.set_visible(false);
-                }
-                if let Some(ref cb) = *unlike_cb.borrow() {
-                    cb(pl_id_unlike, false);
-                }
+        let select = Rc::clone(&self.on_select_playlist);
+        let open = move || {
+            if let Some(ref cb) = *select.borrow() {
+                cb(id);
             }
-        });
+        };
 
-        let open_btn = gtk::Button::builder()
-            .icon_name("go-next-symbolic")
-            .css_classes(["btn-transport"])
-            .valign(gtk::Align::Center)
-            .tooltip_text("Open playlist")
-            .build();
-
-        let pl_id2 = playlist.id;
-        let select_cb2 = Rc::clone(&self.on_select_playlist);
-        open_btn.connect_clicked(move |_| {
-            if let Some(ref cb) = *select_cb2.borrow() {
-                cb(pl_id2);
+        let title = playlist.title.clone();
+        let container = self.container.downgrade();
+        let unlike = Rc::clone(&self.on_unlike_playlist);
+        let remove = move |card: &gtk::Box| {
+            let run = {
+                let unlike = Rc::clone(&unlike);
+                let card = card.downgrade();
+                move || {
+                    if let Some(cell) = card.upgrade().and_then(|c| c.parent()) {
+                        cell.set_visible(false);
+                    }
+                    if let Some(ref cb) = *unlike.borrow() {
+                        cb(id, is_owned);
+                    }
+                }
+            };
+            if !is_owned {
+                run();
+            } else if let Some(container) = container.upgrade() {
+                show_confirm_delete_playlist_dialog(&container, &title, run);
             }
-        });
+        };
+        let (icon, tooltip) = if is_owned {
+            ("user-trash-symbolic", "Delete playlist from SoundCloud")
+        } else {
+            ("starred-symbolic", "Unlike and remove playlist")
+        };
 
-        card.append(&click_area);
-        card.append(&unlike_btn);
-        card.append(&open_btn);
-
-        card
+        cover_card::link(
+            playlist
+                .cover_url()
+                .map(|url| url.replace("-large.", "-t300x300."))
+                .as_deref(),
+            &playlist.title,
+            &subtitle,
+            open,
+            Some(TrailingAction {
+                icon,
+                tooltip,
+                on_click: Box::new(remove),
+            }),
+        )
     }
 
     /// Switches to the detail page with placeholders. Refreshing the open playlist keeps its rows.
@@ -783,10 +678,6 @@ impl PlaylistView {
 
     pub fn connect_remove_track<F: Fn(u64, u64) + 'static>(&self, f: F) {
         *self.on_remove_track.borrow_mut() = Some(Box::new(f));
-    }
-
-    pub fn connect_refresh_list<F: Fn() + 'static>(&self, f: F) {
-        *self.on_refresh_list.borrow_mut() = Some(Box::new(f));
     }
 
     pub fn connect_refresh_detail<F: Fn(u64) + 'static>(&self, f: F) {

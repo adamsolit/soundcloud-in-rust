@@ -76,18 +76,18 @@ impl TrackDetailView {
         // 1. Hero Header
         let hero_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
-            .spacing(20)
+            .spacing(26)
             .build();
 
         let artwork = gtk::Image::builder()
-            .pixel_size(148)
+            .pixel_size(200)
             .icon_name("audio-x-generic-symbolic")
             .css_classes(["player-artwork", "hero-artwork"])
             .build();
 
         let meta_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(6)
+            .spacing(10)
             .valign(gtk::Align::Center)
             .hexpand(true)
             .build();
@@ -167,7 +167,7 @@ impl TrackDetailView {
             .css_classes(["waveform-card"])
             .build();
 
-        let waveform = Rc::new(WaveformWidget::new(80));
+        let waveform = Rc::new(WaveformWidget::new(84));
         wave_frame.append(waveform.widget());
         container.append(&wave_frame);
 

@@ -66,9 +66,10 @@ impl Default for PlayerBar {
 
 impl PlayerBar {
     pub fn new() -> Self {
+        // One row: what is playing, transport, timeline, tools
         let container = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(6)
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(14)
             .css_classes(["player-bar"])
             .hexpand(true)
             .build();
@@ -76,7 +77,7 @@ impl PlayerBar {
         // Top row: waveform and time labels
         let wave_row = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
+            .spacing(10)
             .hexpand(true)
             .valign(gtk::Align::Center)
             .build();
@@ -84,16 +85,17 @@ impl PlayerBar {
         let time_current = gtk::Label::builder()
             .label("0:00")
             .css_classes(["time-label"])
-            .width_chars(5)
+            .width_chars(4)
             .xalign(1.0)
             .build();
 
-        let waveform = Rc::new(WaveformWidget::new(44));
+        let waveform = Rc::new(WaveformWidget::new(40));
+        waveform.widget().set_content_width(100);
 
         let time_total = gtk::Label::builder()
             .label("0:00")
             .css_classes(["time-label"])
-            .width_chars(5)
+            .width_chars(4)
             .xalign(0.0)
             .build();
 
@@ -102,8 +104,6 @@ impl PlayerBar {
         wave_row.append(&time_total);
 
         // Bottom row: Info, Controls, Volume/Extras
-        // CenterBox keeps the transport centred on the window whatever the title's length
-        let controls_row = gtk::CenterBox::builder().hexpand(true).build();
 
         // 1. Left section: Track info (ONLY artwork, title & artist, and like button)
         let info_box = gtk::Box::builder()
@@ -130,7 +130,8 @@ impl PlayerBar {
             .css_classes(["player-title"])
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
-            .max_width_chars(32)
+            .width_chars(8)
+            .max_width_chars(20)
             .build();
 
         let artist_label = gtk::Label::builder()
@@ -138,7 +139,8 @@ impl PlayerBar {
             .css_classes(["player-artist"])
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
-            .max_width_chars(32)
+            .width_chars(8)
+            .max_width_chars(20)
             .build();
 
         titles_vbox.append(&title_label);
@@ -159,8 +161,8 @@ impl PlayerBar {
         // 2. Center section: Transport Buttons
         let center_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
-            .spacing(8)
-            .hexpand(true)
+            .spacing(2)
+            .hexpand(false)
             .halign(gtk::Align::Center)
             .valign(gtk::Align::Center)
             .build();
@@ -216,7 +218,7 @@ impl PlayerBar {
         // 3. Right section: [ ... (More) ] [ Queue ] [ Mute ] [ Volume Slider ] [ Minimize ]
         let right_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
-            .spacing(10)
+            .spacing(2)
             .hexpand(false)
             .halign(gtk::Align::End)
             .valign(gtk::Align::Center)
@@ -637,7 +639,7 @@ impl PlayerBar {
         let volume_scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.05);
         disable_fine_tune(&volume_scale);
         volume_scale.set_value(1.0);
-        volume_scale.set_width_request(100);
+        volume_scale.set_width_request(92);
         volume_scale.add_css_class("volume-scale");
         volume_scale.set_tooltip_text(Some("Volume"));
 
@@ -720,12 +722,10 @@ impl PlayerBar {
         right_box.append(&btn_mini);
 
         // Assemble row
-        controls_row.set_start_widget(Some(&info_box));
-        controls_row.set_center_widget(Some(&center_box));
-        controls_row.set_end_widget(Some(&right_box));
-
+        container.append(&info_box);
+        container.append(&center_box);
         container.append(&wave_row);
-        container.append(&controls_row);
+        container.append(&right_box);
 
         let current_track: Rc<RefCell<Option<Track>>> = Rc::new(RefCell::new(None));
         let is_playing = Rc::new(RefCell::new(false));
@@ -861,6 +861,23 @@ impl PlayerBar {
             on_save_bookmark,
             on_add_to_playlist,
         }
+    }
+
+    /// Controls to hide first when the window gets narrow. Each has a keyboard shortcut.
+    pub fn secondary_controls(&self) -> [gtk::Widget; 2] {
+        [
+            self.volume_scale.clone().upcast(),
+            self.btn_mini.clone().upcast(),
+        ]
+    }
+
+    /// Controls to hide as well when it is very narrow.
+    pub fn optional_controls(&self) -> [gtk::Widget; 3] {
+        [
+            self.like_btn.clone().upcast(),
+            self.btn_shuffle.clone().upcast(),
+            self.btn_repeat.clone().upcast(),
+        ]
     }
 
     pub fn widget(&self) -> &gtk::Box {

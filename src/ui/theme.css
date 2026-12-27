@@ -1,23 +1,15 @@
 /* ==========================================================================
-   Lit by the record
+   Carbon Monochrome
 
-   The frame (sidebar + player) takes its colour from the artwork that is
-   playing; the content stays neutral black. `shell` and `tint` below are the
-   resting values, replaced at runtime by ui/tint.rs.
-
-     @shell      frame             @surface_2  cards, inputs
-     @surface_0  content           @surface_3  popovers
-     @tint       what is playing: waveform, play button, current row
+   Black, greys and white only. Cover art is the only colour on screen, so
+   nothing in the interface competes with it.
    ========================================================================== */
 
-@define-color shell #1b1b1b;
-@define-color tint #f4f4f4;
-
-@define-color surface_0 #0d0d0d;
-@define-color surface_1 #151515;
-@define-color surface_2 #1a1a1a;
-@define-color surface_3 #242424;
-@define-color surface_4 #2f2f2f;
+@define-color surface_0 #0a0a0a;
+@define-color surface_1 #141414;
+@define-color surface_2 #181818;
+@define-color surface_3 #222222;
+@define-color surface_4 #2e2e2e;
 @define-color hairline rgba(255, 255, 255, 0.07);
 @define-color hairline_strong rgba(255, 255, 255, 0.12);
 @define-color text_1 #f4f4f4;
@@ -53,16 +45,8 @@ scale {
    -------------------------------------------------------------------------- */
 
 window.cloudpulse-main-window {
-    background-color: @shell;
-    color: @text_1;
-    transition: background-color 700ms ease;
-}
-
-/* The content is set into the frame */
-.content-panel {
     background-color: @surface_0;
-    border-radius: 14px;
-    margin: 8px 8px 0 0;
+    color: @text_1;
 }
 
 headerbar {
@@ -84,7 +68,6 @@ headerbar {
 
 .page-title {
     font-size: 1.75rem;
-    margin-left: 6px;
 }
 
 .hero-title {
@@ -158,6 +141,7 @@ popover .brand-label {
 
 .sidebar-panel {
     background: none;
+    border-right: 1px solid @hairline;
     padding: 14px 10px;
     min-width: 164px;
 }
@@ -235,7 +219,8 @@ popover .brand-label {
 
 .player-bar {
     background: none;
-    padding: 10px 18px 12px 18px;
+    border-top: 1px solid @hairline;
+    padding: 12px 16px;
 }
 
 .player-artwork,
@@ -308,7 +293,7 @@ popover .brand-label {
 }
 
 .btn-transport.active {
-    color: @tint;
+    color: @text_1;
     background-color: rgba(255, 255, 255, 0.10);
 }
 
@@ -328,15 +313,8 @@ popover .brand-label {
     padding: 0;
 }
 
-.player-bar .btn-transport-play,
-.mini-player-card .btn-transport-play {
-    background: @tint;
-    transition: background-color 700ms ease;
-}
-
-.player-bar .btn-transport-play:hover,
-.mini-player-card .btn-transport-play:hover {
-    background: mix(@tint, #ffffff, 0.45);
+.player-bar .btn-transport-play {
+    margin: 0 6px;
 }
 
 .btn-pill-play {
@@ -382,9 +360,8 @@ popover .brand-label {
    -------------------------------------------------------------------------- */
 
 window.mini-player-window {
-    background-color: @shell;
+    background-color: @surface_1;
     color: @text_1;
-    transition: background-color 700ms ease;
 }
 
 .mini-player-title {
@@ -475,7 +452,7 @@ window.mini-player-window {
 }
 
 .track-row.playing .track-card-title {
-    color: @tint;
+    color: @text_1;
     font-weight: 600;
 }
 
@@ -529,6 +506,92 @@ window.mini-player-window {
 
 .bubble.mine {
     background-color: @surface_4;
+}
+
+/* --------------------------------------------------------------------------
+   Cover grid
+   -------------------------------------------------------------------------- */
+
+.cover-grid,
+.cover-grid > flowboxchild {
+    background: none;
+    padding: 0;
+}
+
+.cover {
+    border-radius: 10px;
+    background-color: @surface_3;
+}
+
+.cover-placeholder {
+    color: @text_3;
+}
+
+.cover-title {
+    margin-top: 10px;
+    font-size: 0.98rem;
+    font-weight: 600;
+    color: @text_1;
+}
+
+.cover-subtitle {
+    margin-top: 1px;
+    font-size: 0.86rem;
+    color: @text_2;
+}
+
+.cover-card picture {
+    transition: filter 160ms ease;
+}
+
+.cover-card:hover picture {
+    filter: brightness(0.72);
+}
+
+.cover-button {
+    margin: 10px;
+    padding: 0;
+    border: none;
+    border-radius: 9999px;
+    box-shadow: none;
+    opacity: 0;
+    transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.cover-card:hover .cover-button,
+.cover-button:focus-visible,
+.cover-like.btn-heart-liked {
+    opacity: 1;
+}
+
+.cover-play {
+    min-width: 42px;
+    min-height: 42px;
+    background: @text_1;
+    color: #111111;
+}
+
+.cover-play:hover {
+    background: #ffffff;
+}
+
+.cover-like {
+    min-width: 34px;
+    min-height: 34px;
+    margin: 14px 10px;
+    background: rgba(0, 0, 0, 0.6);
+    color: #ffffff;
+}
+
+.cover-like:hover {
+    background: rgba(0, 0, 0, 0.85);
+}
+
+/* The playing track: a white frame drawn over the edge of its cover, so the
+   scroll area can't clip it */
+.cover-card.playing .cover {
+    outline: 3px solid @text_1;
+    outline-offset: -3px;
 }
 
 /* --------------------------------------------------------------------------

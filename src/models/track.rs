@@ -124,6 +124,12 @@ impl Track {
             .or_else(|| self.user.as_ref().and_then(|u| u.avatar_url.clone()))
     }
 
+    /// Artwork sized for a grid cell: sharp at ~180px without the weight of the 500px version.
+    pub fn cover_url(&self) -> Option<String> {
+        self.thumbnail_url()
+            .map(|url| url.replace("-large.", "-t300x300."))
+    }
+
     pub fn best_transcoding(&self) -> Option<&Transcoding> {
         let trans = self.media.as_ref()?.transcodings.as_slice();
         if trans.is_empty() {

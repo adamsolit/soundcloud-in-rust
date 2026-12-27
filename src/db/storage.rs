@@ -572,7 +572,11 @@ impl Database {
             }
         }
 
-        let mut sorted_genres: Vec<(String, usize)> = genre_counts.into_iter().collect();
+        // A genre counts three points per track, a tag one: tags need to recur to become a category
+        let mut sorted_genres: Vec<(String, usize)> = genre_counts
+            .into_iter()
+            .filter(|(_, points)| *points >= 3)
+            .collect();
         sorted_genres.sort_by_key(|g| std::cmp::Reverse(g.1));
 
         let top: Vec<String> = sorted_genres

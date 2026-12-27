@@ -145,16 +145,6 @@ async fn fetch_texture(url: &str) -> Option<gdk::Texture> {
     .flatten()
 }
 
-/// Loads an image through the same caches as the widgets.
-pub async fn texture(url: &str) -> Option<gdk::Texture> {
-    if let Some(texture) = MEM_CACHE.with_borrow_mut(|cache| cache.get(url)) {
-        return Some(texture);
-    }
-    let texture = fetch_texture(url).await?;
-    MEM_CACHE.with_borrow_mut(|cache| cache.insert(url.to_string(), texture.clone()));
-    Some(texture)
-}
-
 /// Shows `url` in `widget` via `apply`; `None` means "show the fallback".
 fn load<W: IsA<gtk::Widget>>(
     widget: &W,
@@ -166,7 +156,10 @@ fn load<W: IsA<gtk::Widget>>(
     NEXT_LOAD.set(request);
     ACTIVE_LOADS.with_borrow_mut(|loads| loads.remove(&key));
 
-    let Some(url) = url.filter(|s| !s.trim().is_empty()) else {
+    // SoundCloud's stand-in for a missing picture is a bright white silhouette, which glares on a
+    // black interface. Our own placeholder fits better.
+    let is_real = |url: &&str| !url.trim().is_empty() && !url.contains("/images/default_avatar");
+    let Some(url) = url.filter(is_real) else {
         apply(widget, None);
         return;
     };
@@ -219,5 +212,12 @@ pub fn load_into_image(image: &gtk::Image, url: Option<&str>, fallback_icon: &'s
             image.add_css_class("artwork-placeholder");
             image.set_icon_name(Some(fallback_icon));
         }
+    });
+}
+
+/// Loads artwork asynchronously into a `gtk::Picture`, which stays transparent until it arrives.
+pub fn load_into_picture(picture: &gtk::Picture, url: Option<&str>) {
+    load(picture, url, |picture, texture| {
+        picture.set_paintable(texture);
     });
 }

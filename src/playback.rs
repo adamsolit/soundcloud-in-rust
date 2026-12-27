@@ -317,7 +317,6 @@ async fn load_and_play(
     window.player_bar().set_track(&track, samples.clone());
     window.mini_player().set_track(&track, samples);
     window.set_now_playing(Some(track.id));
-    window.follow_artwork(track.thumbnail_url());
     show_position(window, Some(track.id), start_ms, track.duration);
     show_playing(state, window, true);
     window.player_bar().set_stashed(local_file.is_some());

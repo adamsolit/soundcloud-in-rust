@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use crate::models::search::{SearchFilter, SearchResultItem, SearchResults};
 use crate::models::track::Track;
+use crate::ui::cover_card;
 use crate::ui::status;
 use crate::ui::track_row::{self, TrackRowHandlers, TrackRowOptions};
 use crate::ui::views::stream::format_count;
@@ -403,17 +404,21 @@ impl SearchView {
                     "No recommendations right now",
                     "Try a suggestion above.",
                 )
+                .upcast::<gtk::Widget>()
             } else {
-                status::skeleton_rows(7)
+                cover_card::skeleton(12).upcast()
             });
             return;
         }
 
         *self.current_tracks.borrow_mut() = tracks.clone();
-        for (idx, track) in tracks.into_iter().enumerate() {
-            let card = self.create_track_row(track, idx);
-            self.results_box.append(&card);
+        let handlers = self.row_handlers();
+        let grid = cover_card::grid();
+        for (index, track) in tracks.iter().enumerate() {
+            let card = cover_card::track(&self.current_tracks, index, track, &handlers);
+            cover_card::append(&grid, &card);
         }
+        self.results_box.append(&grid);
     }
 
     pub fn set_results(&self, results: SearchResults) {

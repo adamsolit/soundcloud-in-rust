@@ -1,12 +1,13 @@
 pub mod context_menu;
+pub mod cover_card;
 pub mod image_loader;
 pub mod mini_player;
 pub mod player_bar;
 pub mod shortcuts_dialog;
 pub mod sidebar;
+pub mod square;
 pub mod status;
 pub mod theme;
-pub mod tint;
 pub mod track_row;
 pub mod views;
 pub mod waveform_widget;

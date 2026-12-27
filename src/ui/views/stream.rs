@@ -5,8 +5,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::models::track::Track;
+use crate::ui::cover_card;
 use crate::ui::status;
-use crate::ui::track_row::{self, TrackRowHandlers, TrackRowOptions};
+use crate::ui::track_row::TrackRowHandlers;
 
 pub struct StreamView {
     container: gtk::Box,
@@ -129,6 +130,7 @@ impl StreamView {
             .orientation(gtk::Orientation::Vertical)
             .spacing(2)
             .margin_end(14)
+            .margin_bottom(20)
             .hexpand(true)
             .build();
 
@@ -288,7 +290,7 @@ impl StreamView {
     pub fn show_skeleton(&self) {
         self.current_tracks.borrow_mut().clear();
         status::clear(&self.tracks_flow);
-        self.tracks_flow.append(&status::skeleton_rows(9));
+        self.tracks_flow.append(&cover_card::skeleton(18));
     }
 
     pub fn set_tracks(&self, tracks: Vec<Track>) {
@@ -314,21 +316,12 @@ impl StreamView {
             stash: Rc::clone(&self.on_stash_track),
             is_stashed: Rc::clone(&self.is_stashed_fn),
         };
+        let grid = cover_card::grid();
         for (index, track) in tracks.iter().enumerate() {
-            let options = TrackRowOptions {
-                liked: track.user_favorite.unwrap_or(false),
-                title_opens_details: true,
-                detail: play_count(track),
-                ..Default::default()
-            };
-            self.tracks_flow.append(&track_row::build(
-                &self.current_tracks,
-                index,
-                track,
-                &handlers,
-                options,
-            ));
+            let card = cover_card::track(&self.current_tracks, index, track, &handlers);
+            cover_card::append(&grid, &card);
         }
+        self.tracks_flow.append(&grid);
     }
 
     pub fn connect_stash_track<F: Fn(Track) + 'static>(&self, f: F) {
@@ -378,12 +371,6 @@ impl StreamView {
     pub fn connect_open_settings<F: Fn() + 'static>(&self, f: F) {
         *self.on_open_settings.borrow_mut() = Some(Box::new(f));
     }
-}
-
-/// "669.3K plays", unless SoundCloud doesn't publish the count.
-fn play_count(track: &Track) -> Option<String> {
-    let plays = track.playback_count.filter(|count| *count > 0)?;
-    Some(format!("{} plays", format_count(plays)))
 }
 
 pub fn format_count(count: u64) -> String {
