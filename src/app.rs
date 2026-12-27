@@ -541,10 +541,18 @@ impl Application {
         let state_vol = Rc::clone(&state_c);
         let mpris_vol = Rc::clone(&self.state.mpris);
         let db_vol = self.state.db.clone();
+        let latest_change = Rc::new(LatestRequest::default());
         player_bar.connect_volume(move |vol| {
             audio_vol.set_volume(vol);
             state_vol.sleep_timer.user_changed_volume(vol);
-            let _ = db_vol.set_setting("playback_volume", &format!("{:.3}", vol));
+            // A drag emits dozens of changes: store the value once it settles
+            let change = latest_change.begin();
+            let (latest, db) = (Rc::clone(&latest_change), db_vol.clone());
+            glib::timeout_add_local_once(Duration::from_millis(400), move || {
+                if latest.is_latest(change) {
+                    save_volume(&db, vol);
+                }
+            });
             if let Some(m) = mpris_service(&mpris_vol) {
                 m.handler.set_volume(vol);
             }
@@ -2379,6 +2387,7 @@ fn repeat_mode_from_str(s: &str) -> crate::audio::types::RepeatMode {
 fn shut_down(state: &AppState, window: &MainWindow) -> ! {
     info!("Shutting down");
     save_window_geometry(&state.db, window);
+    save_volume(&state.db, window.player_bar().volume());
     playback::save_position(state);
     if let Some(gtk_app) = window.window().application() {
         gtk_app.withdraw_notification("now-playing");
@@ -2387,6 +2396,10 @@ fn shut_down(state: &AppState, window: &MainWindow) -> ! {
     state.audio.terminate();
     std::thread::sleep(Duration::from_millis(25)); // Let the Discord thread send its clear
     std::process::exit(0)
+}
+
+fn save_volume(db: &Database, volume: f64) {
+    let _ = db.set_setting("playback_volume", &format!("{:.3}", volume));
 }
 
 fn save_window_geometry(db: &Database, window: &MainWindow) {

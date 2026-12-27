@@ -332,6 +332,7 @@ impl PlayerBar {
             .build();
 
         let speed_slider = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.5, 2.5, 0.05);
+        disable_fine_tune(&speed_slider);
         speed_slider.set_value(1.0);
         speed_slider.set_hexpand(true);
         speed_slider.add_css_class("volume-scale");
@@ -634,6 +635,7 @@ impl PlayerBar {
             .build();
 
         let volume_scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.05);
+        disable_fine_tune(&volume_scale);
         volume_scale.set_value(1.0);
         volume_scale.set_width_request(100);
         volume_scale.add_css_class("volume-scale");
@@ -1070,6 +1072,11 @@ impl PlayerBar {
         }
     }
 
+    /// The volume the user picked, whatever the sleep timer's fade is doing to the engine.
+    pub fn volume(&self) -> f64 {
+        self.volume_scale.value()
+    }
+
     pub fn adjust_volume(&self, delta: f64) {
         let next = (self.volume_scale.value() + delta).clamp(0.0, 1.0);
         self.volume_scale.set_value(next);
@@ -1341,9 +1348,42 @@ impl PlayerBar {
     }
 }
 
+/// Turns off GtkRange's hidden "fine-tune" mode.
+///
+/// Holding the knob still for a moment enables it, and it then auto-scrolls while the pointer is
+/// within 15px of either end. On a slider this short that covers a third of the track, so a slow
+/// drag made the value run off on its own.
+fn disable_fine_tune(scale: &gtk::Scale) {
+    for controller in scale.observe_controllers().iter::<glib::Object>().flatten() {
+        if let Ok(long_press) = controller.downcast::<gtk::GestureLongPress>() {
+            long_press.set_propagation_phase(gtk::PropagationPhase::None);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires GTK main thread (--test-threads=1)"]
+    fn test_player_bar_sliders_have_no_fine_tune_gesture() {
+        if gtk::init().is_err() {
+            return;
+        }
+        let bar = PlayerBar::new();
+        for scale in [&bar.volume_scale, &bar.speed_slider] {
+            let phases: Vec<_> = scale
+                .observe_controllers()
+                .iter::<glib::Object>()
+                .flatten()
+                .filter_map(|c| c.downcast::<gtk::GestureLongPress>().ok())
+                .map(|g| g.propagation_phase())
+                .collect();
+            // If GTK ever drops or renames the gesture, this fails and the workaround can go
+            assert_eq!(phases, [gtk::PropagationPhase::None]);
+        }
+    }
     use crate::models::track::Track;
 
     #[test]
