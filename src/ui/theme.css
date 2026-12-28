@@ -32,12 +32,9 @@
     -gtk-icon-style: symbolic;
 }
 
-button,
-entry,
-switch,
-checkbutton,
-scale {
-    outline-color: rgba(255, 255, 255, 0.55);
+/* No ring around whatever was pressed last; text fields keep their own border */
+*:focus-visible {
+    outline: none;
 }
 
 /* --------------------------------------------------------------------------
