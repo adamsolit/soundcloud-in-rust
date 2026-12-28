@@ -58,6 +58,7 @@ fn build_menu(track: &Rc<Track>, actions: &TrackActions) -> gtk::Popover {
         .css_classes(["track-context-popover"])
         .child(&menu_box)
         .build();
+    crate::ui::play_key::attach(&popover);
 
     let add_item = |icon: &str, label: &str, action: Box<dyn Fn()>| {
         let content = gtk::Box::builder()

@@ -121,6 +121,7 @@ impl MainWindow {
             .has_arrow(true)
             .position(gtk::PositionType::Bottom)
             .build();
+        crate::ui::play_key::attach(&notif_popover);
         notif_popover.set_parent(&btn_notifications);
 
         let notif_box = gtk::Box::builder()
@@ -142,6 +143,7 @@ impl MainWindow {
             .has_arrow(true)
             .position(gtk::PositionType::Bottom)
             .build();
+        crate::ui::play_key::attach(&msg_popover);
         msg_popover.set_parent(&btn_messages);
 
         let msg_box = gtk::Box::builder()

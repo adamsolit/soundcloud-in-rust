@@ -196,6 +196,7 @@ impl Application {
 
         application.install_key_controller(application.window.window().upcast_ref(), true);
         application.install_key_controller(application.window.mini_player().window(), false);
+        crate::ui::play_key::release_text_on_click(application.window.window());
 
         // Persist collapse state on mouse click
         let db_col_persist = application.state.db.clone();
@@ -222,7 +223,7 @@ impl Application {
             let Some(target) = target_weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
-            if is_text_input_focused(&target) {
+            if crate::ui::play_key::is_typing(&target) {
                 return glib::Propagation::Proceed;
             }
             let pressed =
@@ -251,17 +252,8 @@ impl Application {
             }
 
             match key {
-                gdk4::Key::space => {
-                    // Space activates a focused button, as everywhere else in GTK. The mini player
-                    // always has a button focused, so there it always means play/pause.
-                    if is_main_window
-                        && gtk4::prelude::GtkWindowExt::focus(&target)
-                            .is_some_and(|w| w.is::<gtk4::Button>())
-                    {
-                        return glib::Propagation::Proceed;
-                    }
-                    playback::toggle_play_pause(&state, &window);
-                }
+                // Even when a button is focused, which would otherwise be pressed (Enter does that)
+                gdk4::Key::space => playback::toggle_play_pause(&state, &window),
                 gdk4::Key::Left | gdk4::Key::Right => {
                     if state.audio.is_loaded() && state.pending_resume_pos.borrow().is_none() {
                         let offset = if key == gdk4::Key::Left { -5000 } else { 5000 };
@@ -541,6 +533,9 @@ impl Application {
             }
             show_artist_profile_internal(&s, &w, user_id);
         });
+
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
+        crate::ui::play_key::set_handler(move || playback::toggle_play_pause(&s, &w));
 
         let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
         player_bar.connect_play_pause(move || playback::toggle_play_pause(&s, &w));
@@ -3265,16 +3260,6 @@ fn handle_add_bookmark_quick(state: &Rc<AppState>, window: &Rc<MainWindow>, note
         let _ = state.db.add_bookmark(track.id, pos, note);
         refresh_bookmarks_ui(state, window, track.id, track.duration);
     }
-}
-
-fn is_text_input_focused(window: &gtk4::Window) -> bool {
-    if let Some(focus) = gtk4::prelude::GtkWindowExt::focus(window) {
-        return focus.is::<gtk4::Editable>()
-            || focus.is::<gtk4::TextView>()
-            || focus.ancestor(gtk4::Editable::static_type()).is_some()
-            || focus.ancestor(gtk4::TextView::static_type()).is_some();
-    }
-    false
 }
 
 fn matches_shortcut_key(

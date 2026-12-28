@@ -6,6 +6,7 @@ pub fn show_shortcuts_dialog(parent: &impl IsA<gtk::Window>) {
         .modal(true)
         .transient_for(parent)
         .build();
+    crate::ui::play_key::attach(&dialog);
 
     let section = gtk::ShortcutsSection::builder()
         .section_name("shortcuts")

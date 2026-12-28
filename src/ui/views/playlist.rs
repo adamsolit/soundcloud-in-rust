@@ -738,6 +738,7 @@ fn show_create_playlist_dialog(
         .default_height(240)
         .css_classes(["account-card"])
         .build();
+    crate::ui::play_key::attach(&dialog);
 
     let vbox = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -833,6 +834,7 @@ fn show_confirm_delete_playlist_dialog<F: Fn() + 'static>(
         builder = builder.transient_for(win);
     }
     let dialog = builder.build();
+    crate::ui::play_key::attach(&dialog);
 
     let vbox = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -907,6 +909,7 @@ where
         .default_height(400)
         .css_classes(["account-card"])
         .build();
+    crate::ui::play_key::attach(&dialog);
 
     let vbox = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)

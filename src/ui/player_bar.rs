@@ -246,6 +246,7 @@ impl PlayerBar {
             .has_arrow(true)
             .position(gtk::PositionType::Top)
             .build();
+        crate::ui::play_key::attach(&more_popover);
         more_popover.set_parent(&btn_more);
 
         let more_box = gtk::Box::builder()
@@ -459,6 +460,7 @@ impl PlayerBar {
             .has_arrow(true)
             .position(gtk::PositionType::Top)
             .build();
+        crate::ui::play_key::attach(&bookmark_popover);
         bookmark_popover.set_parent(&wave_row);
 
         let bm_box = gtk::Box::builder()
@@ -579,6 +581,7 @@ impl PlayerBar {
             .has_arrow(true)
             .position(gtk::PositionType::Top)
             .build();
+        crate::ui::play_key::attach(&queue_popover);
         queue_popover.set_parent(&btn_queue);
 
         let queue_container = gtk::Box::builder()
