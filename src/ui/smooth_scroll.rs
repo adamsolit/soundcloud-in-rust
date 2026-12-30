@@ -10,9 +10,11 @@ use gtk4 as gtk;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// How quickly the page catches up with the wheel, per second. Lower floats longer: 11 settles in
-/// a little over half a second.
-const STIFFNESS: f64 = 11.0;
+/// How quickly the page catches up with the wheel, per second. Lower floats longer: 18 settles in
+/// about 0.4 seconds.
+const STIFFNESS: f64 = 18.0;
+/// How far a notch goes, compared with GTK's own step.
+const NOTCH_SCALE: f64 = 1.25;
 /// Frames further apart than this count as this long, so a stall doesn't become a jump.
 const MAX_FRAME_SECONDS: f64 = 0.05;
 const FIRST_FRAME_SECONDS: f64 = 1.0 / 60.0;
@@ -86,9 +88,9 @@ impl Axis {
         self.adjustment.upper() - self.adjustment.page_size()
     }
 
-    /// Scrolls by wheel notches, each as far as GTK itself would go.
+    /// Scrolls by wheel notches.
     fn scroll(&self, scroller: &gtk::ScrolledWindow, notches: f64) {
-        let distance = notches * self.adjustment.page_size().powf(2.0 / 3.0);
+        let distance = notches * NOTCH_SCALE * self.adjustment.page_size().powf(2.0 / 3.0);
         let (min, max) = (self.adjustment.lower(), self.max());
         let value = self.adjustment.value();
 
