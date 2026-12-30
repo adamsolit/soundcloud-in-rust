@@ -130,6 +130,7 @@ impl LibraryView {
             .hexpand(true)
             .vexpand(true)
             .build();
+        crate::ui::smooth_scroll::attach(&scrolled_tracks);
 
         let tracks_flow = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)

@@ -71,6 +71,7 @@ impl NotificationsView {
             .hexpand(true)
             .vexpand(true)
             .build();
+        crate::ui::smooth_scroll::attach(&scrolled);
 
         let list_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)

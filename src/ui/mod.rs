@@ -8,6 +8,7 @@ pub mod play_key;
 pub mod player_bar;
 pub mod shortcuts_dialog;
 pub mod sidebar;
+pub mod smooth_scroll;
 pub mod square;
 pub mod status;
 pub mod theme;

@@ -623,6 +623,7 @@ impl PlayerBar {
             .hexpand(true)
             .vexpand(true)
             .build();
+        crate::ui::smooth_scroll::attach(&q_scroller);
 
         let q_items_flow = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)

@@ -149,6 +149,7 @@ impl SearchView {
             .hexpand(true)
             .vexpand(true)
             .build();
+        crate::ui::smooth_scroll::attach(&scrolled);
 
         let results_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -338,6 +339,7 @@ impl SearchView {
             .margin_bottom(6)
             .child(&chips_flow)
             .build();
+        crate::ui::smooth_scroll::attach(&chips_scroller);
 
         let custom_suggestions = self.explore_suggestions.borrow().clone();
         let suggestions: Vec<String> = if !custom_suggestions.is_empty() {

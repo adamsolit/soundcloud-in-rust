@@ -77,6 +77,7 @@ impl StreamView {
             .hexpand(true)
             .min_content_height(34)
             .build();
+        crate::ui::smooth_scroll::attach(&genre_scroller);
 
         let genre_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
@@ -125,6 +126,7 @@ impl StreamView {
             .hexpand(true)
             .vexpand(true)
             .build();
+        crate::ui::smooth_scroll::attach(&scrolled);
 
         let tracks_flow = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)

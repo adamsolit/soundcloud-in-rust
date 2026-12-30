@@ -55,6 +55,7 @@ impl UploadView {
             .hexpand(true)
             .vexpand(true)
             .build();
+        crate::ui::smooth_scroll::attach(&scrolled);
 
         let form_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)

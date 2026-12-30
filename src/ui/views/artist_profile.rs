@@ -53,6 +53,7 @@ impl ArtistProfileView {
             .hexpand(true)
             .vexpand(true)
             .build();
+        crate::ui::smooth_scroll::attach(&scrolled);
 
         let container = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)

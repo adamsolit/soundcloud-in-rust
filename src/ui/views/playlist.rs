@@ -100,6 +100,7 @@ impl PlaylistView {
             .hexpand(true)
             .vexpand(true)
             .build();
+        crate::ui::smooth_scroll::attach(&scrolled_list);
 
         let playlists_flow = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -121,6 +122,7 @@ impl PlaylistView {
             .hexpand(true)
             .vexpand(true)
             .build();
+        crate::ui::smooth_scroll::attach(&detail_page);
 
         let detail_content = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -959,6 +961,7 @@ where
         .hexpand(true)
         .vexpand(true)
         .build();
+    crate::ui::smooth_scroll::attach(&scroller);
 
     let list_box = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)

@@ -86,6 +86,7 @@ impl MessagesView {
             .hexpand(true)
             .vexpand(true)
             .build();
+        crate::ui::smooth_scroll::attach(&conv_scrolled);
 
         let conversations_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -144,6 +145,7 @@ impl MessagesView {
             .hexpand(true)
             .vexpand(true)
             .build();
+        crate::ui::smooth_scroll::attach(&msg_scrolled);
 
         let msg_list = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
