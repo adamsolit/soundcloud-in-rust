@@ -1,4 +1,5 @@
 use crate::ui::Callback;
+use crate::ui::icons::{self, Icon};
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -70,10 +71,10 @@ impl MessagesView {
             .build();
 
         let refresh_btn = gtk::Button::builder()
-            .icon_name("view-refresh-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Refresh messages")
             .build();
+        icons::set_on_button(&refresh_btn, Icon::Refresh, false);
 
         left_header.append(&header_title);
         left_header.append(&spinner);

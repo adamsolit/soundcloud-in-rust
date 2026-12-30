@@ -1,5 +1,5 @@
 use crate::ui::Callback;
-use crate::ui::nav_icon::{self, NavIcon};
+use crate::ui::icons::{self, Icon};
 use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
@@ -23,7 +23,7 @@ pub enum NavTarget {
 pub struct Sidebar {
     container: gtk::Box,
     buttons: Vec<(NavTarget, gtk::Button)>,
-    icons: Vec<gtk::DrawingArea>,
+    icons: Vec<(Icon, gtk::Image)>,
     labels: Vec<gtk::Label>,
     btn_boxes: Vec<gtk::Box>,
     brand_box: gtk::Box,
@@ -92,7 +92,7 @@ impl Sidebar {
             .build();
         brand_label.set_hexpand_set(true);
 
-        let toggle_icon = nav_icon::new(NavIcon::Collapse, 18);
+        let toggle_icon = icons::image(Icon::Collapse, 18);
         let btn_toggle = gtk::Button::builder()
             .child(&toggle_icon)
             .css_classes(["btn-sidebar-toggle"])
@@ -109,15 +109,15 @@ impl Sidebar {
         container.append(&brand_box);
 
         let nav_items = [
-            (NavTarget::Discover, NavIcon::Discover, "Discover"),
-            (NavTarget::Search, NavIcon::Search, "Search"),
-            (NavTarget::Library, NavIcon::Library, "Library"),
-            (NavTarget::Upload, NavIcon::Upload, "Upload"),
-            (NavTarget::Settings, NavIcon::Settings, "Settings"),
+            (NavTarget::Discover, Icon::Discover, "Discover"),
+            (NavTarget::Search, Icon::Search, "Search"),
+            (NavTarget::Library, Icon::Library, "Library"),
+            (NavTarget::Upload, Icon::Upload, "Upload"),
+            (NavTarget::Settings, Icon::Settings, "Settings"),
         ];
 
         let mut buttons = Vec::new();
-        let mut icons = Vec::new();
+        let mut nav_icons = Vec::new();
         let mut labels = Vec::new();
         let mut btn_boxes = Vec::new();
         let on_navigate: Callback<dyn Fn(NavTarget)> = Rc::new(RefCell::new(None));
@@ -132,7 +132,7 @@ impl Sidebar {
                 .build();
             btn_box.set_hexpand_set(true);
 
-            let btn_icon = nav_icon::new(icon, 20);
+            let btn_icon = icons::image(icon, 20);
 
             let label = gtk::Label::builder()
                 .label(label_text)
@@ -159,12 +159,12 @@ impl Sidebar {
 
             if target == NavTarget::Discover {
                 btn.add_css_class("active");
-                nav_icon::set_active(&btn_icon, true);
+                icons::set_on_image(&btn_icon, icon, true);
             }
 
             container.append(&btn);
             buttons.push((target, btn));
-            icons.push(btn_icon);
+            nav_icons.push((icon, btn_icon));
             labels.push(label);
             btn_boxes.push(btn_box);
         }
@@ -205,7 +205,7 @@ impl Sidebar {
                 brand_icon_apply.set_visible(false);
                 brand_label_apply.set_visible(false);
                 brand_box_apply.set_halign(gtk::Align::Center);
-                nav_icon::set_icon(&toggle_icon, NavIcon::Expand);
+                icons::set_on_image(&toggle_icon, Icon::Expand, false);
                 btn_toggle_apply.set_tooltip_text(Some("Expand Sidebar (Ctrl+B)"));
                 for l in &labels_apply {
                     l.set_visible(false);
@@ -222,7 +222,7 @@ impl Sidebar {
                 brand_icon_apply.set_visible(true);
                 brand_label_apply.set_visible(true);
                 brand_box_apply.set_halign(gtk::Align::Fill);
-                nav_icon::set_icon(&toggle_icon, NavIcon::Collapse);
+                icons::set_on_image(&toggle_icon, Icon::Collapse, false);
                 btn_toggle_apply.set_tooltip_text(Some("Collapse Sidebar (Ctrl+B)"));
                 for l in &labels_apply {
                     l.set_visible(true);
@@ -254,7 +254,7 @@ impl Sidebar {
         Self {
             container,
             buttons,
-            icons,
+            icons: nav_icons,
             labels,
             btn_boxes,
             brand_box,
@@ -273,8 +273,8 @@ impl Sidebar {
     }
 
     pub fn set_active(&self, target: NavTarget) {
-        for ((t, btn), icon) in self.buttons.iter().zip(&self.icons) {
-            nav_icon::set_active(icon, *t == target);
+        for ((t, btn), (icon, image)) in self.buttons.iter().zip(&self.icons) {
+            icons::set_on_image(image, *icon, *t == target);
             if *t == target {
                 btn.add_css_class("active");
             } else {

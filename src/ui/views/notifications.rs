@@ -1,4 +1,5 @@
 use crate::ui::Callback;
+use crate::ui::icons::{self, Icon};
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -54,10 +55,10 @@ impl NotificationsView {
             .build();
 
         let refresh_btn = gtk::Button::builder()
-            .icon_name("view-refresh-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Refresh activities")
             .build();
+        icons::set_on_button(&refresh_btn, Icon::Refresh, false);
 
         header_row.append(&title);
         header_row.append(&loading_spinner);

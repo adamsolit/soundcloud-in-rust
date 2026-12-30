@@ -3,6 +3,7 @@ use gtk4 as gtk;
 use std::rc::Rc;
 
 use crate::models::track::Track;
+use crate::ui::icons::{self, Icon};
 
 #[derive(Clone, Default)]
 pub struct TrackActions {
@@ -60,12 +61,14 @@ fn build_menu(track: &Rc<Track>, actions: &TrackActions) -> gtk::Popover {
         .build();
     crate::ui::play_key::attach(&popover);
 
-    let add_item = |icon: &str, label: &str, action: Box<dyn Fn()>| {
+    let add_item = |icon: Icon, filled: bool, label: &str, action: Box<dyn Fn()>| {
         let content = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .spacing(10)
             .build();
-        content.append(&gtk::Image::builder().icon_name(icon).pixel_size(16).build());
+        let image = icons::image(icon, 18);
+        icons::set_on_image(&image, icon, filled);
+        content.append(&image);
         content.append(&gtk::Label::new(Some(label)));
         let button = gtk::Button::builder()
             .child(&content)
@@ -87,61 +90,56 @@ fn build_menu(track: &Rc<Track>, actions: &TrackActions) -> gtk::Popover {
     };
 
     if let Some(ref cb) = actions.on_play {
-        add_item("media-playback-start-symbolic", "Play Now", with_track(cb));
+        add_item(Icon::Play, false, "Play Now", with_track(cb));
     }
     if let Some(ref cb) = actions.on_add_to_queue {
-        add_item(
-            "media-playlist-consecutive-symbolic",
-            "Add to Up Next",
-            with_track(cb),
-        );
+        add_item(Icon::Queue, false, "Add to Up Next", with_track(cb));
     }
     if let Some(ref cb) = actions.on_add_to_playlist {
-        add_item("list-add-symbolic", "Add to Playlist…", with_track(cb));
+        add_item(Icon::Add, false, "Add to Playlist…", with_track(cb));
     }
     if let Some(ref cb) = actions.on_view_details {
-        add_item(
-            "format-justify-left-symbolic",
-            "View Details",
-            with_track(cb),
-        );
+        add_item(Icon::Details, false, "View Details", with_track(cb));
     }
     if let Some(ref cb) = actions.on_artist_profile
         && let Some(user_id) = track.user_id()
     {
         let cb = Rc::clone(cb);
         add_item(
-            "avatar-default-symbolic",
+            Icon::Person,
+            false,
             "Go to Artist Profile",
             Box::new(move || cb(user_id)),
         );
     }
     if let Some(ref cb) = actions.on_toggle_like {
         let liked = track.user_favorite.unwrap_or(false);
-        let (icon, label) = if liked {
-            ("starred-symbolic", "Unlike Track")
-        } else {
-            ("non-starred-symbolic", "Like Track")
-        };
+        let label = if liked { "Unlike Track" } else { "Like Track" };
         let cb = Rc::clone(cb);
         let track = Rc::clone(track);
-        add_item(icon, label, Box::new(move || cb((*track).clone(), !liked)));
+        add_item(
+            Icon::Star,
+            liked,
+            label,
+            Box::new(move || cb((*track).clone(), !liked)),
+        );
     }
     if let Some(ref cb) = actions.on_stash_toggle {
         let stashed = actions.is_stashed.as_ref().is_some_and(|f| f(track.id));
         let (icon, label) = if stashed {
-            ("user-trash-symbolic", "Remove Download")
+            (Icon::Trash, "Remove Download")
         } else {
-            ("folder-download-symbolic", "Download for Offline")
+            (Icon::Download, "Download for Offline")
         };
-        add_item(icon, label, with_track(cb));
+        add_item(icon, false, label, with_track(cb));
     }
 
     menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
 
     if let Some(url) = track.permalink_url.clone() {
         add_item(
-            "edit-copy-symbolic",
+            Icon::Copy,
+            false,
             "Copy Track Link",
             Box::new(move || {
                 if let Some(display) = gdk4::Display::default() {

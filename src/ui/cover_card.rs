@@ -11,6 +11,7 @@ use std::rc::Rc;
 use crate::models::track::Track;
 use crate::ui::artist_link;
 use crate::ui::context_menu::attach_track_context_menu;
+use crate::ui::icons::{self, Icon};
 use crate::ui::square::Square;
 use crate::ui::track_row::{self, SharedTracks, TrackRowHandlers, TrailingAction};
 
@@ -43,18 +44,15 @@ struct Parts {
     subtitle: gtk::Label,
 }
 
-fn build_parts(url: Option<&str>, icon: &'static str, title: &str, subtitle: &str) -> Parts {
+fn build_parts(url: Option<&str>, icon: Icon, title: &str, subtitle: &str) -> Parts {
     let card = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(0)
         .css_classes(["cover-card"])
         .build();
 
-    let placeholder = gtk::Image::builder()
-        .icon_name(icon)
-        .pixel_size(40)
-        .css_classes(["cover-placeholder"])
-        .build();
+    let placeholder = icons::image(icon, 40);
+    placeholder.add_css_class("cover-placeholder");
     let picture = gtk::Picture::builder()
         .content_fit(gtk::ContentFit::Cover)
         .can_shrink(true)
@@ -93,14 +91,21 @@ fn build_parts(url: Option<&str>, icon: &'static str, title: &str, subtitle: &st
     }
 }
 
-fn corner_button(icon: &str, tooltip: &str, class: &str, align: gtk::Align) -> gtk::Button {
-    gtk::Button::builder()
-        .icon_name(icon)
+fn corner_button(
+    icon: Icon,
+    filled: bool,
+    tooltip: &str,
+    class: &str,
+    align: gtk::Align,
+) -> gtk::Button {
+    let button = gtk::Button::builder()
         .tooltip_text(tooltip)
         .css_classes(["cover-button", class])
         .halign(align)
         .valign(gtk::Align::End)
-        .build()
+        .build();
+    icons::set_on_button(&button, icon, filled);
+    button
 }
 
 /// Runs `action` on a single click anywhere on `widget` that no button handled.
@@ -124,19 +129,14 @@ pub fn track(
 ) -> gtk::Box {
     let parts = build_parts(
         track.cover_url().as_deref(),
-        "audio-x-generic-symbolic",
+        Icon::Note,
         &track.title,
         track.artist_name(),
     );
     let track_rc = Rc::new(track.clone());
     let play = track_row::play_action(tracks, index, handlers);
 
-    let play_btn = corner_button(
-        "media-playback-start-symbolic",
-        "Play",
-        "cover-play",
-        gtk::Align::End,
-    );
+    let play_btn = corner_button(Icon::Play, true, "Play", "cover-play", gtk::Align::End);
     {
         let play = Rc::clone(&play);
         play_btn.connect_clicked(move |_| play());
@@ -145,7 +145,8 @@ pub fn track(
 
     let liked = Cell::new(track.user_favorite.unwrap_or(false));
     let like_btn = corner_button(
-        "non-starred-symbolic",
+        Icon::Star,
+        false,
         "Like track",
         "cover-like",
         gtk::Align::Start,
@@ -201,9 +202,15 @@ pub fn link(
     open: impl Fn() + 'static,
     action: Option<TrailingAction>,
 ) -> gtk::Box {
-    let parts = build_parts(url, "media-playlist-consecutive-symbolic", title, subtitle);
+    let parts = build_parts(url, Icon::Playlist, title, subtitle);
     if let Some(action) = action {
-        let button = corner_button(action.icon, action.tooltip, "cover-like", gtk::Align::End);
+        let button = corner_button(
+            action.icon,
+            action.filled,
+            action.tooltip,
+            "cover-like",
+            gtk::Align::End,
+        );
         let card = parts.card.downgrade();
         button.connect_clicked(move |_| {
             if let Some(card) = card.upgrade() {

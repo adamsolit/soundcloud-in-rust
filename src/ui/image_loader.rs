@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use std::sync::LazyLock;
 use tracing::debug;
 
+use crate::ui::icons::{self, Icon};
+
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
@@ -198,13 +200,35 @@ fn load<W: IsA<gtk::Widget>>(
 
 /// Loads artwork asynchronously into an `adw::Avatar` (strict fixed-size circle).
 pub fn load_into_avatar(avatar: &adw::Avatar, url: Option<&str>) {
-    load(avatar, url, |avatar, texture| {
-        avatar.set_custom_image(texture)
+    load(avatar, url, |avatar, texture| match texture {
+        Some(texture) => avatar.set_custom_image(Some(texture)),
+        None => avatar.set_custom_image(Some(&icons::paintable(Icon::Avatar, false))),
     });
 }
 
-/// Loads artwork asynchronously into a `gtk::Image`, showing `fallback_icon` until it arrives.
-pub fn load_into_image(image: &gtk::Image, url: Option<&str>, fallback_icon: &'static str) {
+/// What an image shows until its artwork arrives.
+#[derive(Clone, Copy)]
+pub enum Fallback {
+    /// An icon from the computer's icon theme.
+    Named(&'static str),
+    Own(Icon),
+}
+
+impl From<&'static str> for Fallback {
+    fn from(name: &'static str) -> Self {
+        Self::Named(name)
+    }
+}
+
+impl From<Icon> for Fallback {
+    fn from(icon: Icon) -> Self {
+        Self::Own(icon)
+    }
+}
+
+/// Loads artwork asynchronously into a `gtk::Image`, showing `fallback` until it arrives.
+pub fn load_into_image(image: &gtk::Image, url: Option<&str>, fallback: impl Into<Fallback>) {
+    let fallback = fallback.into();
     image.set_overflow(gtk::Overflow::Hidden); // Clips artwork to the CSS corner radius
     load(image, url, move |image, texture| match texture {
         Some(texture) => {
@@ -213,7 +237,10 @@ pub fn load_into_image(image: &gtk::Image, url: Option<&str>, fallback_icon: &'s
         }
         None => {
             image.add_css_class("artwork-placeholder");
-            image.set_icon_name(Some(fallback_icon));
+            match fallback {
+                Fallback::Named(name) => image.set_icon_name(Some(name)),
+                Fallback::Own(icon) => icons::set_on_image(image, icon, false),
+            }
         }
     });
 }

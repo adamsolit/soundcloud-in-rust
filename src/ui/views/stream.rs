@@ -1,4 +1,5 @@
 use crate::ui::Callback;
+use crate::ui::icons::{self, Icon};
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -64,11 +65,11 @@ impl StreamView {
             .build();
 
         let btn_refresh = gtk::Button::builder()
-            .icon_name("view-refresh-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Refresh Stream")
             .valign(gtk::Align::Center)
             .build();
+        icons::set_on_button(&btn_refresh, Icon::Refresh, false);
 
         // Genre pills bar
         let genre_scroller = gtk::ScrolledWindow::builder()

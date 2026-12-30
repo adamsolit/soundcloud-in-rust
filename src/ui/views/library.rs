@@ -1,4 +1,5 @@
 use crate::ui::Callback;
+use crate::ui::icons::{self, Icon};
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -74,11 +75,11 @@ impl LibraryView {
             .build();
 
         let btn_refresh = gtk::Button::builder()
-            .icon_name("view-refresh-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Sync Likes & Playlists with SoundCloud")
             .valign(gtk::Align::Center)
             .build();
+        icons::set_on_button(&btn_refresh, Icon::Refresh, false);
 
         // Tab buttons: Liked Tracks | Playlists | Listening History
         let tabs_box = gtk::Box::builder()
@@ -479,7 +480,8 @@ impl LibraryView {
                 liked: track.user_favorite.unwrap_or(false),
                 detail: Some(format!("{:.1} MB", megabytes(*size))),
                 trailing: Some(TrailingAction {
-                    icon: "user-trash-symbolic",
+                    icon: Icon::Trash,
+                    filled: false,
                     tooltip: "Remove download",
                     on_click: Box::new(move |_| {
                         if let Some(ref cb) = *remove.borrow() {

@@ -4,6 +4,7 @@ use libadwaita::prelude::*;
 use std::rc::Rc;
 
 use crate::ui::cover_viewer::CoverViewer;
+use crate::ui::icons::{self, Icon};
 use crate::ui::player_bar::PlayerBar;
 use crate::ui::sidebar::{NavTarget, Sidebar};
 use crate::ui::views::{
@@ -70,8 +71,14 @@ impl MainWindow {
             .label("Discover")
             .css_classes(["page-title"])
             .build();
-        let btn_back =
-            crate::ui::icon_label_button("go-previous-symbolic", "Back", &["filter-chip"]);
+        let back_content = gtk::Box::builder().spacing(6).build();
+        back_content.append(&icons::image(Icon::Back, 16));
+        back_content.append(&gtk::Label::new(Some("Back")));
+        let btn_back = gtk::Button::builder()
+            .child(&back_content)
+            .css_classes(["filter-chip"])
+            .valign(gtk::Align::Center)
+            .build();
         btn_back.set_visible(false);
 
         let header = adw::HeaderBar::builder()
@@ -85,7 +92,7 @@ impl MainWindow {
         // Top-right header buttons for Profile, Notifications & Messages
         let profile_avatar = adw::Avatar::builder()
             .size(28)
-            .icon_name("avatar-default-symbolic")
+            .custom_image(&icons::paintable(Icon::Avatar, false))
             .show_initials(false)
             .css_classes(["header-profile-avatar"])
             .build();
@@ -99,18 +106,19 @@ impl MainWindow {
             .build();
 
         let btn_messages = gtk::Button::builder()
-            .icon_name("mail-unread-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Messages")
             .valign(gtk::Align::Center)
             .build();
 
         let btn_notifications = gtk::Button::builder()
-            .icon_name("preferences-system-notifications-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Notifications")
             .valign(gtk::Align::Center)
             .build();
+
+        icons::set_on_button(&btn_messages, Icon::Mail, false);
+        icons::set_on_button(&btn_notifications, Icon::Bell, false);
 
         let notifications_view = Rc::new(NotificationsView::new());
         let messages_view = Rc::new(MessagesView::new());

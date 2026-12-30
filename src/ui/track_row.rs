@@ -11,6 +11,7 @@ use std::rc::Rc;
 use crate::models::track::Track;
 use crate::ui::Callback;
 use crate::ui::context_menu::{TrackActions, attach_track_context_menu};
+use crate::ui::icons::{self, Icon};
 
 /// Tracks shown by a list; rows share it instead of each keeping a copy.
 pub type SharedTracks = Rc<RefCell<Vec<Track>>>;
@@ -47,7 +48,8 @@ pub struct TrackRowOptions {
 
 /// A list-specific button at the end of the row.
 pub struct TrailingAction {
-    pub icon: &'static str,
+    pub icon: Icon,
+    pub filled: bool,
     pub tooltip: &'static str,
     pub on_click: Box<dyn Fn(&gtk::Box)>,
 }
@@ -94,22 +96,23 @@ pub(super) fn register(row: &gtk::Box, track_id: u64) {
 pub fn style_like_button(button: &gtk::Button, liked: bool) {
     if liked {
         button.add_css_class("btn-heart-liked");
-        button.set_icon_name("starred-symbolic");
+        icons::set_on_button(button, Icon::Star, true);
         button.set_tooltip_text(Some("Unlike track"));
     } else {
         button.remove_css_class("btn-heart-liked");
-        button.set_icon_name("non-starred-symbolic");
+        icons::set_on_button(button, Icon::Star, false);
         button.set_tooltip_text(Some("Like track"));
     }
 }
 
-fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
-    gtk::Button::builder()
-        .icon_name(icon)
+fn icon_button(icon: Icon, tooltip: &str) -> gtk::Button {
+    let button = gtk::Button::builder()
         .css_classes(["btn-card-like"])
         .tooltip_text(tooltip)
         .valign(gtk::Align::Center)
-        .build()
+        .build();
+    icons::set_on_button(&button, icon, false);
+    button
 }
 
 /// Plays the whole list starting at `index`.
@@ -172,13 +175,13 @@ pub fn build(
     crate::ui::image_loader::load_into_image(
         &artwork,
         track.thumbnail_url().as_deref(),
-        "audio-x-generic-symbolic",
+        Icon::Note,
     );
     let play_btn = gtk::Button::builder()
-        .icon_name("media-playback-start-symbolic")
         .css_classes(["row-play"])
         .tooltip_text("Play")
         .build();
+    icons::set_on_button(&play_btn, Icon::Play, true);
     {
         let play = Rc::clone(&play);
         play_btn.connect_clicked(move |_| play());
@@ -263,7 +266,7 @@ pub fn build(
     }
     row.append(&click_area);
 
-    let like_btn = icon_button("non-starred-symbolic", "Like track");
+    let like_btn = icon_button(Icon::Star, "Like track");
     style_like_button(&like_btn, options.liked);
     {
         let liked = Cell::new(options.liked);
@@ -287,7 +290,7 @@ pub fn build(
     }
     row.append(&like_btn);
 
-    let add_btn = icon_button("list-add-symbolic", "Add to Playlist");
+    let add_btn = icon_button(Icon::Add, "Add to Playlist");
     {
         let add = Rc::clone(&handlers.add_to_playlist);
         let track = Rc::clone(&track_rc);

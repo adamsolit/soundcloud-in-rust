@@ -1,4 +1,5 @@
 use crate::ui::Callback;
+use crate::ui::icons::{self, Icon};
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -149,11 +150,11 @@ impl PlaylistView {
             .build();
 
         let btn_refresh_detail = gtk::Button::builder()
-            .icon_name("view-refresh-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Refresh tracks from SoundCloud")
             .valign(gtk::Align::Center)
             .build();
+        icons::set_on_button(&btn_refresh_detail, Icon::Refresh, false);
 
         detail_nav_bar.append(&btn_back);
         detail_nav_bar.append(&detail_spinner);
@@ -502,9 +503,9 @@ impl PlaylistView {
             }
         };
         let (icon, tooltip) = if is_owned {
-            ("user-trash-symbolic", "Delete playlist from SoundCloud")
+            (Icon::Trash, "Delete playlist from SoundCloud")
         } else {
-            ("starred-symbolic", "Unlike and remove playlist")
+            (Icon::Star, "Unlike and remove playlist")
         };
 
         cover_card::link(
@@ -517,6 +518,7 @@ impl PlaylistView {
             open,
             Some(TrailingAction {
                 icon,
+                filled: !is_owned,
                 tooltip,
                 on_click: Box::new(remove),
             }),
@@ -617,7 +619,8 @@ impl PlaylistView {
                     liked: track.user_favorite.unwrap_or(false),
                     numbered: true,
                     trailing: is_owned.then(|| TrailingAction {
-                        icon: "list-remove-symbolic",
+                        icon: Icon::Remove,
+                        filled: false,
                         tooltip: "Remove from playlist",
                         on_click: Box::new(move |row: &gtk::Box| {
                             row.set_visible(false);
