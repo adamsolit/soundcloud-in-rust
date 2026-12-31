@@ -513,6 +513,7 @@ window.mini-player-window {
 .waveform-card {
     background: none;
     padding: 0;
+    margin: -4px 0; /* The timeline keeps room of its own to grow */
 }
 
 .account-card {

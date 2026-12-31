@@ -13,6 +13,10 @@ const BAR_STEP: f64 = 5.0;
 const BOOKMARK_HOVER_PX: f64 = 7.0;
 /// How long the timeline takes to grow under the pointer.
 const GROW_MS: u32 = 160;
+/// How much bigger the timeline is under the pointer.
+const GROWN_SCALE: f64 = 1.25;
+/// Free space above and below the bars together, for the comment dots.
+const BAR_MARGIN: f64 = 8.0;
 
 /// White at a given opacity; the whole widget is monochrome.
 fn ink(cr: &gtk::cairo::Context, alpha: f64) {
@@ -65,10 +69,11 @@ pub struct WaveformWidget {
 }
 
 impl WaveformWidget {
-    /// `height` is the timeline at rest. It grows by `growth` under the pointer, and that room is
-    /// kept free all the time so nothing around it moves.
-    pub fn new(height: i32, growth: i32) -> Self {
-        let growth = f64::from(growth);
+    /// `height` is the timeline at rest. The room it needs to grow under the pointer is kept free
+    /// all the time, so nothing around it moves.
+    pub fn new(height: i32) -> Self {
+        // Even, so that both sides get whole pixels
+        let growth = ((f64::from(height) - BAR_MARGIN) * (GROWN_SCALE - 1.0) / 2.0).round() * 2.0;
         let drawing_area = gtk::DrawingArea::builder()
             .content_height(height + growth as i32)
             .hexpand(true)
@@ -118,6 +123,8 @@ impl WaveformWidget {
             }
             let grown = grown_draw.get();
             let h = full - growth * (1.0 - grown);
+            let scale = 1.0 + (GROWN_SCALE - 1.0) * grown;
+            let bar_width = BAR_WIDTH * scale;
             let top = ((full - h) / 2.0).round();
             cr.translate(0.0, top);
 
@@ -131,7 +138,7 @@ impl WaveformWidget {
             }
 
             // Rounded bars around a centre line, leaving room for the comment dots
-            let max_height = h - 8.0;
+            let max_height = h - BAR_MARGIN;
             let centre = (full / 2.0).round() - top;
             let moving = grown > 0.0 && grown < 1.0;
             let draw_bars = |from_x: f64, to_x: f64, alpha: f64| {
@@ -141,14 +148,15 @@ impl WaveformWidget {
                 for (i, value) in bars.iter().enumerate().take(last).skip(first) {
                     // An even height keeps both ends on whole pixels; while growing, that would jump
                     let half = value * max_height / 2.0;
-                    let half = if moving { half } else { half.round() }.max(BAR_WIDTH / 2.0);
+                    let half = if moving { half } else { half.round() }.max(bar_width / 2.0);
                     rounded_rect(
                         cr,
-                        i as f64 * BAR_STEP,
+                        // Thicker around its own middle, so it still marks the same moment
+                        i as f64 * BAR_STEP - (bar_width - BAR_WIDTH) / 2.0,
                         centre - half,
-                        BAR_WIDTH,
+                        bar_width,
                         half * 2.0,
-                        BAR_WIDTH / 2.0,
+                        bar_width / 2.0,
                     );
                 }
                 let _ = cr.fill();
@@ -164,7 +172,7 @@ impl WaveformWidget {
             // Comments: small dots along the bottom edge
             ink(cr, 0.55);
             for (fraction, _) in comments_clone.borrow().iter() {
-                cr.arc(fraction * w, h - 2.0, 1.5, 0.0, 2.0 * PI);
+                cr.arc(fraction * w, h - 2.0, 1.5 * scale, 0.0, 2.0 * PI);
                 let _ = cr.fill();
             }
 
@@ -181,10 +189,11 @@ impl WaveformWidget {
                 cr.rectangle(x, 0.0, 1.0, h);
                 let _ = cr.fill();
                 cr.set_source_rgba(0.0, 0.0, 0.0, 0.75);
-                cr.arc(x + 0.5, 4.0, if active { 5.0 } else { 4.0 }, 0.0, 2.0 * PI);
+                let radius = if active { 4.0 } else { 3.0 } * scale;
+                cr.arc(x + 0.5, 4.0, radius + 1.0, 0.0, 2.0 * PI);
                 let _ = cr.fill();
                 ink(cr, 1.0);
-                cr.arc(x + 0.5, 4.0, if active { 4.0 } else { 3.0 }, 0.0, 2.0 * PI);
+                cr.arc(x + 0.5, 4.0, radius, 0.0, 2.0 * PI);
                 let _ = cr.fill();
             }
 

@@ -168,7 +168,7 @@ impl TrackDetailView {
             .css_classes(["waveform-card"])
             .build();
 
-        let waveform = Rc::new(WaveformWidget::new(84, 12));
+        let waveform = Rc::new(WaveformWidget::new(84));
         wave_frame.append(waveform.widget());
         container.append(&wave_frame);
 

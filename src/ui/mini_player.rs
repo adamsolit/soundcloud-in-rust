@@ -40,9 +40,9 @@ impl MiniPlayerWindow {
 
         let root_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(2) // The timeline brings 4 px of its own above and below
+            .spacing(4) // The timeline brings 2 px of its own above and below
             .margin_top(8)
-            .margin_bottom(4)
+            .margin_bottom(6)
             .margin_start(12)
             .margin_end(12)
             .css_classes(["mini-player-card"])
@@ -167,7 +167,7 @@ impl MiniPlayerWindow {
         top_row.append(&controls_box);
 
         // Bottom Row: Seekable Waveform
-        let waveform = Rc::new(WaveformWidget::new(26, 8));
+        let waveform = Rc::new(WaveformWidget::new(26));
 
         // The time sits beside the waveform, leaving the full width of the top row to the title
         let wave_row = gtk::Box::builder()

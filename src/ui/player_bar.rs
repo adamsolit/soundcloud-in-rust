@@ -102,7 +102,7 @@ impl PlayerBar {
             .xalign(1.0)
             .build();
 
-        let waveform = Rc::new(WaveformWidget::new(40, 12));
+        let waveform = Rc::new(WaveformWidget::new(40));
         waveform.widget().set_content_width(100);
 
         let time_total = gtk::Label::builder()
