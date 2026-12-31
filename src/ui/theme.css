@@ -25,6 +25,21 @@
     --accent-bg-color: #f4f4f4;
     --accent-fg-color: #111111;
     --accent-color: #f4f4f4;
+
+    /* Desktop themes change these on Linux. Set here, every system gets the same
+       greys. */
+    --window-bg-color: #0a0a0a;
+    --window-fg-color: #f4f4f4;
+    --view-bg-color: #141414;
+    --view-fg-color: #f4f4f4;
+    --headerbar-bg-color: #141414;
+    --headerbar-fg-color: #f4f4f4;
+    --dialog-bg-color: #181818;
+    --dialog-fg-color: #f4f4f4;
+    --popover-bg-color: #222222;
+    --popover-fg-color: #f4f4f4;
+    --card-bg-color: #181818;
+    --card-fg-color: #f4f4f4;
 }
 
 * {

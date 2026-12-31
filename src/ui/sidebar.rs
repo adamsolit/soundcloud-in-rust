@@ -62,7 +62,7 @@ impl Sidebar {
             .margin_top(4)
             .margin_bottom(14)
             .margin_start(2)
-            .margin_end(2)
+            .margin_end(5)
             .hexpand(false)
             .build();
         brand_box.set_hexpand_set(true);
@@ -86,11 +86,10 @@ impl Sidebar {
         let brand_label = gtk::Label::builder()
             .label("SoundCloud")
             .css_classes(["brand-label"])
-            .halign(gtk::Align::Start)
+            .xalign(0.0)
             .valign(gtk::Align::Center)
-            .hexpand(false)
+            .hexpand(true) // Keeps the button at the edge, however wide the text turns out
             .build();
-        brand_label.set_hexpand_set(true);
 
         let toggle_icon = icons::image(Icon::Collapse, 18);
         let btn_toggle = gtk::Button::builder()
@@ -205,6 +204,7 @@ impl Sidebar {
                 brand_icon_apply.set_visible(false);
                 brand_label_apply.set_visible(false);
                 brand_box_apply.set_halign(gtk::Align::Center);
+                brand_box_apply.set_margin_end(2);
                 icons::set_on_image(&toggle_icon, Icon::Expand, false);
                 btn_toggle_apply.set_tooltip_text(Some("Expand Sidebar (Ctrl+B)"));
                 for l in &labels_apply {
@@ -222,6 +222,7 @@ impl Sidebar {
                 brand_icon_apply.set_visible(true);
                 brand_label_apply.set_visible(true);
                 brand_box_apply.set_halign(gtk::Align::Fill);
+                brand_box_apply.set_margin_end(5);
                 icons::set_on_image(&toggle_icon, Icon::Collapse, false);
                 btn_toggle_apply.set_tooltip_text(Some("Collapse Sidebar (Ctrl+B)"));
                 for l in &labels_apply {

@@ -67,9 +67,12 @@ pub fn icon_label_button(
 }
 
 pub fn load_css() {
-    // GTK rings the desktop's alert sound when there is nothing left to erase in a text field
     if let Some(settings) = gtk4::Settings::default() {
+        // GTK rings the desktop's alert sound when there is nothing left to erase in a text field
         settings.set_gtk_error_bell(false);
+        // Every text size is relative to this one, and systems disagree on it: Windows has 9 pt
+        settings.set_gtk_font_name(Some("Adwaita Sans 11"));
+        settings.set_gtk_overlay_scrolling(true);
     }
     theme::apply_theme(theme::current_theme());
 }
