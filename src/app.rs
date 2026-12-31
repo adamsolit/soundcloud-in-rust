@@ -16,6 +16,7 @@ use crate::db::Database;
 use crate::models::track::Track;
 use crate::mpris::{MprisCommand, MprisService};
 use crate::playback::{self, jump_to_track_position, spawn_play};
+use crate::ui::context_menu::QueuePlace;
 use crate::ui::window::MainWindow;
 
 pub(crate) type MprisSlot = Rc<RefCell<Option<Rc<MprisService>>>>;
@@ -63,6 +64,10 @@ pub struct AppState {
     pub stream_request: LatestRequest,
     pub playlist_request: LatestRequest,
     pub messages_request: LatestRequest,
+    pub queue_save: LatestRequest,
+    pub prepared: RefCell<Option<playback::PreparedTrack>>,
+    /// Which track is being prepared, or was.
+    pub preparing: Cell<Option<u64>>,
     /// The "session expired" notice is shown once per launch.
     pub session_notice_shown: Cell<bool>,
 }
@@ -99,6 +104,9 @@ impl Application {
             stream_request: Default::default(),
             playlist_request: Default::default(),
             messages_request: Default::default(),
+            queue_save: Default::default(),
+            prepared: Default::default(),
+            preparing: Default::default(),
             session_notice_shown: Cell::new(false),
         });
 
@@ -350,8 +358,6 @@ impl Application {
                         let q_arc = audio_clone.get_queue();
                         let mut q = q_arc.lock().unwrap();
                         q.set_shuffle(shuffle);
-                        let curr = q.current.clone();
-                        let items = q.items.clone();
                         drop(q);
                         let _ = state_clone.db.set_bool_setting("playback_shuffle", shuffle);
                         app_win
@@ -359,7 +365,7 @@ impl Application {
                             .playlist_view
                             .set_shuffle_active(shuffle);
                         app_win.player_bar().set_shuffle(shuffle);
-                        app_win.player_bar().update_queue(curr.as_ref(), &items);
+                        playback::refresh_queue(&state_clone, &app_win);
                         let mpris_holder = Rc::clone(&state_clone.mpris);
                         glib::spawn_future_local(async move {
                             if let Some(m) = mpris_service(&mpris_holder) {
@@ -418,6 +424,7 @@ impl Application {
                 playback::show_position(&win_c, track_id, pos, dur);
                 if pos > 0 {
                     state_sync.last_position.set(pos);
+                    playback::prepare_next(&state_sync, pos, dur);
                 }
 
                 if let Some(m) = mpris_service(&state_sync.mpris) {
@@ -471,6 +478,9 @@ impl Application {
                         // The user already picked another track: don't skip past it
                         if state_c.loading_track.get() {
                             continue;
+                        }
+                        if let Some(ref track) = *state_c.current_track.borrow() {
+                            let _ = state_c.db.forget_track_position(track.id);
                         }
                         if state_c.sleep_timer.take_track_end() {
                             win_c.player_bar().update_sleep_timer_status(None, false);
@@ -580,8 +590,6 @@ impl Application {
             let q_arc = audio_shuf.get_queue();
             let mut q = q_arc.lock().unwrap();
             let active = q.toggle_shuffle();
-            let curr = q.current.clone();
-            let items = q.items.clone();
             drop(q);
             let _ = state_shuf.db.set_bool_setting("playback_shuffle", active);
             win_shuf
@@ -589,7 +597,7 @@ impl Application {
                 .playlist_view
                 .set_shuffle_active(active);
             win_shuf.player_bar().set_shuffle(active);
-            win_shuf.player_bar().update_queue(curr.as_ref(), &items);
+            playback::refresh_queue(&state_shuf, &win_shuf);
             let m_c = Rc::clone(&state_shuf.mpris);
             glib::spawn_future_local(async move {
                 if let Some(m) = mpris_service(&m_c) {
@@ -651,28 +659,24 @@ impl Application {
         });
 
         // Queue remove
-        let audio_q_rem = Arc::clone(&audio_c);
-        let win_q_rem = Rc::clone(&win_c);
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
         player_bar.connect_queue_remove(move |idx| {
-            let q_arc = audio_q_rem.get_queue();
-            let mut q = q_arc.lock().unwrap();
-            q.remove_at(idx);
-            let curr = q.current.clone();
-            let items = q.items.clone();
-            drop(q);
-            win_q_rem.player_bar().update_queue(curr.as_ref(), &items);
+            s.audio.get_queue().lock().unwrap().remove_at(idx);
+            playback::refresh_queue(&s, &w);
+        });
+
+        // Queue reorder
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
+        player_bar.connect_queue_move(move |from, to| {
+            s.audio.get_queue().lock().unwrap().move_item(from, to);
+            playback::refresh_queue(&s, &w);
         });
 
         // Queue clear
-        let audio_q_clr = Arc::clone(&audio_c);
-        let win_q_clr = Rc::clone(&win_c);
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
         player_bar.connect_queue_clear(move || {
-            let q_arc = audio_q_clr.get_queue();
-            let mut q = q_arc.lock().unwrap();
-            q.clear();
-            let curr = q.current.clone();
-            drop(q);
-            win_q_clr.player_bar().update_queue(curr.as_ref(), &[]);
+            s.audio.get_queue().lock().unwrap().clear();
+            playback::refresh_queue(&s, &w);
         });
 
         // Pitch-Preserving Speed Control (0.5x - 2.5x)
@@ -847,9 +851,11 @@ impl Application {
 
         let s_stm_up_next = Rc::clone(&state_c);
         let w_stm_up_next = Rc::clone(&win_c);
-        self.window.stream_view.connect_queue_track(move |track| {
-            handle_add_to_up_next(&s_stm_up_next, &w_stm_up_next, track);
-        });
+        self.window
+            .stream_view
+            .connect_queue_track(move |track, place| {
+                handle_add_to_up_next(&s_stm_up_next, &w_stm_up_next, track, place);
+            });
 
         let s_stm_art = Rc::clone(&state_c);
         let w_stm_art = Rc::clone(&win_c);
@@ -995,9 +1001,11 @@ impl Application {
 
         let s_srch_up_next = Rc::clone(&state_c);
         let w_srch_up_next = Rc::clone(&win_c);
-        self.window.search_view.connect_queue_track(move |track| {
-            handle_add_to_up_next(&s_srch_up_next, &w_srch_up_next, track);
-        });
+        self.window
+            .search_view
+            .connect_queue_track(move |track, place| {
+                handle_add_to_up_next(&s_srch_up_next, &w_srch_up_next, track, place);
+            });
 
         let s_srch_stash = Rc::clone(&state_c);
         let w_srch_stash = Rc::clone(&win_c);
@@ -1101,8 +1109,8 @@ impl Application {
         let w_art_up_next = Rc::clone(&win_c);
         self.window
             .artist_profile_view
-            .connect_queue_track(move |track| {
-                handle_add_to_up_next(&s_art_up_next, &w_art_up_next, track);
+            .connect_queue_track(move |track, place| {
+                handle_add_to_up_next(&s_art_up_next, &w_art_up_next, track, place);
             });
 
         let s_art_stash = Rc::clone(&state_c);
@@ -1258,9 +1266,11 @@ impl Application {
 
         let s_lib_up_next = Rc::clone(&state_c);
         let w_lib_up_next = Rc::clone(&win_c);
-        self.window.library_view.connect_queue_track(move |track| {
-            handle_add_to_up_next(&s_lib_up_next, &w_lib_up_next, track);
-        });
+        self.window
+            .library_view
+            .connect_queue_track(move |track, place| {
+                handle_add_to_up_next(&s_lib_up_next, &w_lib_up_next, track, place);
+            });
 
         let s_lib_stash = Rc::clone(&state_c);
         let w_lib_stash = Rc::clone(&win_c);
@@ -1323,8 +1333,8 @@ impl Application {
         self.window
             .library_view
             .playlist_view
-            .connect_queue_track(move |track| {
-                handle_add_to_up_next(&s_pl_up_next, &w_pl_up_next, track);
+            .connect_queue_track(move |track, place| {
+                handle_add_to_up_next(&s_pl_up_next, &w_pl_up_next, track, place);
             });
 
         let s_pl_stash = Rc::clone(&state_c);
@@ -1437,14 +1447,12 @@ impl Application {
                 let q_arc = audio_pl_shuf.get_queue();
                 let mut q = q_arc.lock().unwrap();
                 q.set_shuffle(active);
-                let curr = q.current.clone();
-                let items = q.items.clone();
                 drop(q);
                 let _ = state_pl_shuf
                     .db
                     .set_bool_setting("playback_shuffle", active);
                 win_pl_shuf.player_bar().set_shuffle(active);
-                win_pl_shuf.player_bar().update_queue(curr.as_ref(), &items);
+                playback::refresh_queue(&state_pl_shuf, &win_pl_shuf);
                 let m_c = Rc::clone(&state_pl_shuf.mpris);
                 glib::spawn_future_local(async move {
                     if let Some(m) = mpris_service(&m_c) {
@@ -2399,9 +2407,18 @@ impl Application {
 
         // Fill the queue popover, so it isn't blank before the first track plays
         let restored = self.state.current_track.borrow().clone();
+        let queue = self.state.audio.get_queue();
+        let mut queue = queue.lock().unwrap();
+        if restored.is_some()
+            && let Some(saved) = self.state.db.get_queue()
+        {
+            queue.items = saved.items;
+            queue.original_pool = saved.pool;
+        }
         self.window
             .player_bar()
-            .update_queue(restored.as_ref(), &[]);
+            .update_queue(restored.as_ref(), &queue.items);
+        drop(queue);
 
         // Initialize dynamic personalized genre tabs based on the user's algorithm and listening history
         refresh_personalized_genres(&self.state, &self.window);
@@ -2434,6 +2451,7 @@ fn shut_down(state: &AppState, window: &MainWindow) -> ! {
     save_window_geometry(&state.db, window);
     save_volume(&state.db, window.player_bar().volume());
     playback::save_position(state);
+    playback::save_queue(&state.db, &state.audio.get_queue());
     if let Some(gtk_app) = window.window().application() {
         gtk_app.withdraw_notification("now-playing");
     }
@@ -3001,13 +3019,9 @@ fn handle_play_queue_internal(
     let first_track = {
         let q_arc = state.audio.get_queue();
         let mut q = q_arc.lock().unwrap();
-        let track = q.set_queue(tracks, start_idx);
-        let curr = q.current.clone();
-        let items = q.items.clone();
-        drop(q);
-        window.player_bar().update_queue(curr.as_ref(), &items);
-        track
+        q.set_queue(tracks, start_idx)
     };
+    playback::refresh_queue(state, window);
 
     if let Some(track) = first_track {
         let s = Rc::clone(state);
@@ -3018,29 +3032,33 @@ fn handle_play_queue_internal(
     }
 }
 
-fn handle_add_to_up_next(state: &Rc<AppState>, window: &Rc<MainWindow>, track: Track) {
-    let is_idle = {
-        let q_arc = state.audio.get_queue();
-        let mut q = q_arc.lock().unwrap();
-        let idle =
-            q.current.is_none() || state.audio.get_state() != crate::audio::PlaybackState::Playing;
-        if !idle {
-            q.add_next(track.clone());
-            let curr = q.current.clone();
-            let items = q.items.clone();
-            drop(q);
-            window.player_bar().update_queue(curr.as_ref(), &items);
-        }
-        idle
-    };
-
-    if is_idle {
-        let s = Rc::clone(state);
-        let w = Rc::clone(window);
-        glib::spawn_future_local(async move {
-            playback::play_track(&s, &w, track, 0).await;
-        });
+/// Queues a track. With nothing to play yet it starts right away instead.
+fn handle_add_to_up_next(
+    state: &Rc<AppState>,
+    window: &Rc<MainWindow>,
+    track: Track,
+    place: QueuePlace,
+) {
+    if state.current_track.borrow().is_none() {
+        spawn_play(state, window, track, 0);
+        return;
     }
+    let message = {
+        let queue = state.audio.get_queue();
+        let mut queue = queue.lock().unwrap();
+        match place {
+            QueuePlace::Next => {
+                queue.add_next(track);
+                "Playing next"
+            }
+            QueuePlace::End => {
+                queue.add_tail(track);
+                "Added to the end of the queue"
+            }
+        }
+    };
+    playback::refresh_queue(state, window);
+    window.show_toast(message);
 }
 
 pub(crate) fn refresh_bookmarks_ui(

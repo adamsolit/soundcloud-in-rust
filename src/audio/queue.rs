@@ -122,6 +122,23 @@ impl PlaybackQueue {
         }
     }
 
+    /// The track `next_track` will return, when that is already decided.
+    pub fn peek_next(&self) -> Option<&Track> {
+        match self.repeat_mode {
+            RepeatMode::One => self.current.as_ref(),
+            RepeatMode::All if self.items.is_empty() && !self.shuffle => self.original_pool.first(),
+            _ => self.items.first(),
+        }
+    }
+
+    /// Moves an upcoming track to another position.
+    pub fn move_item(&mut self, from: usize, to: usize) {
+        if from < self.items.len() && to < self.items.len() {
+            let track = self.items.remove(from);
+            self.items.insert(to, track);
+        }
+    }
+
     pub fn toggle_shuffle(&mut self) -> bool {
         self.set_shuffle(!self.shuffle)
     }
@@ -235,6 +252,28 @@ mod tests {
         assert_eq!(q.current.as_ref().unwrap().id, 1);
         q.repeat_mode = RepeatMode::One;
         assert_eq!(q.next_track().unwrap().id, 1);
+    }
+
+    #[test]
+    fn peek_matches_what_plays_next() {
+        let mut q = PlaybackQueue::new();
+        q.set_queue((0..3).map(track).collect(), 1);
+        assert_eq!(q.peek_next().unwrap().id, 2);
+        q.next_track();
+        assert!(q.peek_next().is_none());
+        q.repeat_mode = RepeatMode::All;
+        assert_eq!(q.peek_next().unwrap().id, 0);
+        q.repeat_mode = RepeatMode::One;
+        assert_eq!(q.peek_next().unwrap().id, 2);
+    }
+
+    #[test]
+    fn upcoming_tracks_can_be_moved() {
+        let mut q = PlaybackQueue::new();
+        q.set_queue((0..5).map(track).collect(), 0);
+        q.move_item(0, 3);
+        assert_eq!(ids(&mut q, 4), vec![2, 3, 4, 1]);
+        q.move_item(7, 0); // Out of range: ignored
     }
 
     #[test]

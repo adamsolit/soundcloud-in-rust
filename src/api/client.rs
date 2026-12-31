@@ -25,6 +25,18 @@ pub struct Synced<T> {
     pub complete: bool,
 }
 
+#[derive(serde::Deserialize)]
+struct TrackPage {
+    #[serde(default, deserialize_with = "crate::models::lenient_vec")]
+    collection: Vec<Track>,
+    next_href: Option<String>,
+}
+
+/// `next_href` values are full URLs, while `get_public_api` takes the part after the host.
+fn relative_path(path_or_url: &str) -> &str {
+    path_or_url.strip_prefix(API_V2_BASE).unwrap_or(path_or_url)
+}
+
 /// Whether an error means "no connection" rather than "SoundCloud said no".
 pub fn is_network_error(err: &anyhow::Error) -> bool {
     err.chain().any(|cause| {
@@ -253,8 +265,14 @@ impl SoundCloudClient {
 
         let encoded_query = urlencoding::encode(query);
         let path_q = format!("{}?q={}&limit={}", endpoint, encoded_query, limit);
+        self.search_page(&path_q, filter).await
+    }
+
+    /// Loads one page of search results: the first, or one named by an earlier `next_href`.
+    pub async fn search_page(&self, path_q: &str, filter: SearchFilter) -> Result<SearchResults> {
+        let path_q = relative_path(path_q);
         let resp = self
-            .get_public_api(&path_q, true)
+            .get_public_api(path_q, true)
             .await
             .context("Executing search")?;
 
@@ -268,6 +286,7 @@ impl SoundCloudClient {
                 struct TrackSearchResp {
                     #[serde(default, deserialize_with = "crate::models::lenient_vec")]
                     collection: Vec<Track>,
+                    next_href: Option<String>,
                 }
                 let body: TrackSearchResp =
                     resp.json().await.context("Parsing track search JSON")?;
@@ -278,7 +297,7 @@ impl SoundCloudClient {
                     .collect();
                 Ok(SearchResults {
                     collection,
-                    next_href: None,
+                    next_href: body.next_href,
                     total_results: None,
                 })
             }
@@ -287,6 +306,7 @@ impl SoundCloudClient {
                 struct PlaylistSearchResp {
                     #[serde(default, deserialize_with = "crate::models::lenient_vec")]
                     collection: Vec<Playlist>,
+                    next_href: Option<String>,
                 }
                 let body: PlaylistSearchResp =
                     resp.json().await.context("Parsing playlist search JSON")?;
@@ -297,7 +317,7 @@ impl SoundCloudClient {
                     .collect();
                 Ok(SearchResults {
                     collection,
-                    next_href: None,
+                    next_href: body.next_href,
                     total_results: None,
                 })
             }
@@ -306,6 +326,7 @@ impl SoundCloudClient {
                 struct UserSearchResp {
                     #[serde(default, deserialize_with = "crate::models::lenient_vec")]
                     collection: Vec<UserProfile>,
+                    next_href: Option<String>,
                 }
                 let body: UserSearchResp = resp.json().await.context("Parsing user search JSON")?;
                 let collection = body
@@ -315,7 +336,7 @@ impl SoundCloudClient {
                     .collect();
                 Ok(SearchResults {
                     collection,
-                    next_href: None,
+                    next_href: body.next_href,
                     total_results: None,
                 })
             }
@@ -1470,6 +1491,38 @@ impl SoundCloudClient {
         }
         let body: UserTracksResp = resp.json().await.context("Parsing user tracks JSON")?;
         Ok(body.collection)
+    }
+
+    /// One page of everything an artist uploaded, newest first, and where the next page is.
+    /// `next` is the value returned with the previous page.
+    pub async fn get_user_tracks_page(
+        &self,
+        user_id: u64,
+        next: Option<&str>,
+    ) -> Result<(Vec<Track>, Option<String>)> {
+        let first = format!("users/{user_id}/tracks?limit=40&linked_partitioning=1");
+        let resp = self
+            .get_public_api(relative_path(next.unwrap_or(&first)), true)
+            .await
+            .context("Fetching more of an artist's tracks")?;
+        if !resp.status().is_success() {
+            bail!("Failed to get user tracks: HTTP {}", resp.status());
+        }
+        let page: TrackPage = resp.json().await.context("Parsing user tracks JSON")?;
+        Ok((page.collection, page.next_href))
+    }
+
+    /// Tracks SoundCloud considers similar.
+    pub async fn get_related_tracks(&self, track_id: u64, limit: usize) -> Result<Vec<Track>> {
+        let resp = self
+            .get_public_api(&format!("tracks/{track_id}/related?limit={limit}"), true)
+            .await
+            .context("Fetching similar tracks")?;
+        if !resp.status().is_success() {
+            bail!("Failed to get similar tracks: HTTP {}", resp.status());
+        }
+        let page: TrackPage = resp.json().await.context("Parsing similar tracks JSON")?;
+        Ok(page.collection)
     }
 
     /// Fetches top tracks or falls back to recent tracks

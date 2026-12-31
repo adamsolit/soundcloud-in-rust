@@ -7,6 +7,7 @@ pub mod image_loader;
 pub mod mini_player;
 pub mod play_key;
 pub mod player_bar;
+pub mod reorder;
 pub mod shortcuts_dialog;
 pub mod sidebar;
 pub mod smooth_scroll;

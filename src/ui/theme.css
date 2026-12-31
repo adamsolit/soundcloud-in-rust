@@ -671,6 +671,19 @@ popover .filter-chip.active {
     font-weight: bold;
 }
 
+/* Rows being dragged into another order */
+.dragging {
+    opacity: 0.35;
+}
+
+.drop-before {
+    box-shadow: inset 0 2px 0 0 @text_1;
+}
+
+.drop-after {
+    box-shadow: inset 0 -2px 0 0 @text_1;
+}
+
 /* Non-interactive metadata: genre, timestamps */
 .tag {
     background-color: rgba(255, 255, 255, 0.09);

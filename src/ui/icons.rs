@@ -66,6 +66,8 @@ pub enum Icon {
     VolumeLow,
     VolumeMedium,
     VolumeHigh,
+    PlayNext,
+    Sort,
     /// Shrinks the window to the mini player.
     Shrink,
     /// Brings the full window back.
@@ -531,6 +533,21 @@ fn draw(cr: &Context, icon: Icon, filled: bool) -> Result<(), Error> {
                 cr.new_sub_path();
                 cr.arc(11.4, 12.0, 9.0, -0.8, 0.8);
             }
+            cr.stroke()
+        }
+        Icon::PlayNext => {
+            line(cr, &[(3.5, 6.0), (11.0, 6.0)]);
+            line(cr, &[(3.5, 12.0), (20.5, 12.0)]);
+            line(cr, &[(3.5, 18.0), (20.5, 18.0)]);
+            polygon(cr, &[(15.0, 2.8), (20.5, 6.0), (15.0, 9.2)]);
+            cr.stroke()
+        }
+        Icon::Sort => {
+            line(cr, &[(3.5, 7.0), (12.5, 7.0)]);
+            line(cr, &[(3.5, 12.0), (10.0, 12.0)]);
+            line(cr, &[(3.5, 17.0), (7.5, 17.0)]);
+            line(cr, &[(17.2, 5.0), (17.2, 19.0)]);
+            line(cr, &[(13.8, 15.6), (17.2, 19.0), (20.6, 15.6)]);
             cr.stroke()
         }
         Icon::Shrink => {

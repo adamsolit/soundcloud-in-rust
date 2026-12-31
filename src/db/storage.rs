@@ -6,6 +6,9 @@ use tracing::{debug, info};
 
 use crate::models::track::Track;
 
+/// Longest queue that is restored after a restart.
+const MAX_SAVED_QUEUE: usize = 1000;
+
 #[derive(Clone)]
 pub struct Database {
     conn: Arc<Mutex<Connection>>,
@@ -100,6 +103,12 @@ impl Database {
                 file_size INTEGER NOT NULL,
                 json_payload TEXT NOT NULL,
                 stashed_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS track_positions (
+                track_id INTEGER PRIMARY KEY,
+                position_ms INTEGER NOT NULL,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
 
             CREATE TABLE IF NOT EXISTS pending_likes (
@@ -302,6 +311,8 @@ impl Database {
                 SELECT id FROM playback_history ORDER BY id DESC LIMIT 2000);
             DELETE FROM waveform_cache WHERE track_id NOT IN (
                 SELECT track_id FROM waveform_cache ORDER BY updated_at DESC LIMIT 500);
+            DELETE FROM track_positions WHERE track_id NOT IN (
+                SELECT track_id FROM track_positions ORDER BY updated_at DESC LIMIT 500);
             DELETE FROM cached_tracks WHERE is_liked = 0
                 AND id NOT IN (SELECT track_id FROM playback_history)
                 AND id NOT IN (SELECT track_id FROM bookmarks)
@@ -533,6 +544,59 @@ impl Database {
         Ok(None)
     }
 
+    /// Remembers where a long track was left.
+    pub fn save_track_position(&self, track_id: u64, position_ms: u64) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO track_positions (track_id, position_ms) VALUES (?1, ?2)
+             ON CONFLICT(track_id) DO UPDATE SET
+                position_ms = excluded.position_ms, updated_at = CURRENT_TIMESTAMP",
+            params![track_id as i64, position_ms as i64],
+        )?;
+        Ok(())
+    }
+
+    pub fn track_position(&self, track_id: u64) -> Option<u64> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT position_ms FROM track_positions WHERE track_id = ?1",
+            params![track_id as i64],
+            |row| row.get::<_, i64>(0),
+        )
+        .ok()
+        .map(|ms| ms.max(0) as u64)
+    }
+
+    pub fn forget_track_position(&self, track_id: u64) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM track_positions WHERE track_id = ?1",
+            params![track_id as i64],
+        )?;
+        Ok(())
+    }
+
+    /// Stores what plays next, so the queue survives a restart.
+    pub fn save_queue(&self, items: &[Track], pool: &[Track]) -> Result<()> {
+        let slim = |tracks: &[Track]| -> Vec<Track> {
+            tracks
+                .iter()
+                .take(MAX_SAVED_QUEUE)
+                .map(Track::slim)
+                .collect()
+        };
+        let saved = SavedQueue {
+            items: slim(items),
+            pool: slim(pool),
+        };
+        self.set_setting("playback_queue", &serde_json::to_string(&saved)?)
+    }
+
+    pub fn get_queue(&self) -> Option<SavedQueue> {
+        let json = self.get_setting("playback_queue").ok()??;
+        serde_json::from_str(&json).ok()
+    }
+
     pub fn get_user_top_genres(&self, limit: usize) -> Result<Vec<String>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
@@ -752,6 +816,13 @@ pub struct Bookmark {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SavedQueue {
+    pub items: Vec<Track>,
+    /// The list playback started from, for Repeat All and for turning shuffle off.
+    pub pool: Vec<Track>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SavedPlaybackState {
     pub track: Track,
     pub position_ms: u64,
@@ -846,6 +917,23 @@ mod tests {
             .map(|p| p.id)
             .collect();
         assert_eq!(ids, vec![3, 2, 1]);
+    }
+
+    #[test]
+    fn queue_and_positions_survive_a_restart() {
+        let db = Database::new_in_memory().unwrap();
+        assert!(db.get_queue().is_none());
+        db.save_queue(&tracks([3, 4]), &tracks([1, 2, 3, 4]))
+            .unwrap();
+        let saved = db.get_queue().unwrap();
+        assert_eq!(saved.items.iter().map(|t| t.id).collect::<Vec<_>>(), [3, 4]);
+        assert_eq!(saved.pool.len(), 4);
+
+        db.save_track_position(7, 60_000).unwrap();
+        db.save_track_position(7, 90_000).unwrap();
+        assert_eq!(db.track_position(7), Some(90_000));
+        db.forget_track_position(7).unwrap();
+        assert_eq!(db.track_position(7), None);
     }
 
     #[test]

@@ -77,6 +77,17 @@ pub struct StreamResolutionResponse {
 }
 
 impl Track {
+    /// A copy without the bulky fields, for storing long lists. Playing it fetches them again.
+    pub fn slim(&self) -> Self {
+        Self {
+            description: None,
+            tag_list: None,
+            track_authorization: None,
+            media: None,
+            ..self.clone()
+        }
+    }
+
     pub fn duration_formatted(&self) -> String {
         format_milliseconds(self.duration)
     }

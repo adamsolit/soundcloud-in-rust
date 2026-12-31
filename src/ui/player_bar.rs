@@ -50,6 +50,7 @@ pub struct PlayerBar {
     is_muted: Rc<Cell<bool>>,
     on_queue_jump: Callback<dyn Fn(usize)>,
     on_queue_remove: Callback<dyn Fn(usize)>,
+    on_queue_move: Callback<dyn Fn(usize, usize)>,
     on_queue_clear: Callback<dyn Fn()>,
     on_toggle_mini: Callback<dyn Fn()>,
     on_speed_change: Callback<dyn Fn(f64)>,
@@ -873,6 +874,7 @@ impl PlayerBar {
             is_muted,
             on_queue_jump,
             on_queue_remove,
+            on_queue_move: Default::default(),
             on_queue_clear,
             on_toggle_mini,
             on_speed_change,
@@ -1312,15 +1314,29 @@ impl PlayerBar {
                 }
             });
             meta.add_controller(jump_g);
-            meta.set_tooltip_text(Some("Click to jump to this track"));
+            meta.set_tooltip_text(Some("Click to play, drag to reorder"));
 
             row.append(&art);
             row.append(&meta);
             row.append(&d_lbl);
             row.append(&remove_btn);
 
+            let move_cb = Rc::clone(&self.on_queue_move);
+            crate::ui::reorder::attach(
+                &row,
+                idx,
+                Rc::new(move |from, to| {
+                    if let Some(ref cb) = *move_cb.borrow() {
+                        cb(from, to);
+                    }
+                }),
+            );
             self.q_items_flow.append(&row);
         }
+    }
+
+    pub fn connect_queue_move<F: Fn(usize, usize) + 'static>(&self, f: F) {
+        *self.on_queue_move.borrow_mut() = Some(Box::new(f));
     }
 
     pub fn connect_queue_jump<F: Fn(usize) + 'static>(&self, f: F) {

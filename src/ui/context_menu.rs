@@ -5,10 +5,17 @@ use std::rc::Rc;
 use crate::models::track::Track;
 use crate::ui::icons::{self, Icon};
 
+/// Where a queued track goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueuePlace {
+    Next,
+    End,
+}
+
 #[derive(Clone, Default)]
 pub struct TrackActions {
     pub on_play: Option<Rc<dyn Fn(Track)>>,
-    pub on_add_to_queue: Option<Rc<dyn Fn(Track)>>,
+    pub on_add_to_queue: Option<Rc<dyn Fn(Track, QueuePlace)>>,
     pub on_add_to_playlist: Option<Rc<dyn Fn(Track)>>,
     pub on_view_details: Option<Rc<dyn Fn(Track)>>,
     pub on_artist_profile: Option<Rc<dyn Fn(u64)>>,
@@ -93,7 +100,18 @@ fn build_menu(track: &Rc<Track>, actions: &TrackActions) -> gtk::Popover {
         add_item(Icon::Play, false, "Play Now", with_track(cb));
     }
     if let Some(ref cb) = actions.on_add_to_queue {
-        add_item(Icon::Queue, false, "Add to Up Next", with_track(cb));
+        for (icon, label, place) in [
+            (Icon::PlayNext, "Play Next", QueuePlace::Next),
+            (Icon::Queue, "Add to Queue", QueuePlace::End),
+        ] {
+            let (cb, track) = (Rc::clone(cb), Rc::clone(track));
+            add_item(
+                icon,
+                false,
+                label,
+                Box::new(move || cb((*track).clone(), place)),
+            );
+        }
     }
     if let Some(ref cb) = actions.on_add_to_playlist {
         add_item(Icon::Add, false, "Add to Playlist…", with_track(cb));

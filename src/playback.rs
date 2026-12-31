@@ -14,6 +14,19 @@ use crate::ui::window::MainWindow;
 /// Seeks stop this far before the end, so a bookmark or click at the very end of a track plays its
 /// last moment instead of instantly skipping to the next one.
 const END_GUARD_MS: u64 = 750;
+/// Setting: keep going with similar tracks when the queue ends.
+pub const AUTOPLAY_SETTING: &str = "autoplay_related";
+/// Tracks at least this long continue where they were left.
+const LONG_TRACK_MS: u64 = 15 * 60 * 1000;
+/// Leaving a long track before this point, or this close to its end, means starting it over.
+const RESUME_AFTER_MS: u64 = 30 * 1000;
+const FINISHED_WITHIN_MS: u64 = 60 * 1000;
+/// The next track's stream is looked up this long before the current one ends.
+const PREPARE_AHEAD_MS: u64 = 30 * 1000;
+/// Stream addresses expire, so a prepared one is only used while it is fresh.
+const PREPARED_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(150);
+/// Similar tracks added when the queue runs out.
+const RELATED_TRACKS: usize = 20;
 /// Unplayable tracks auto-advance may skip in a row before giving up.
 const MAX_AUTO_SKIPS: usize = 5;
 
@@ -26,6 +39,31 @@ pub enum PlayOutcome {
     Unplayable,
     /// No connection or no audio output: trying other tracks would not help.
     Unavailable,
+}
+
+/// The next track, looked up before the current one ends so there is no wait in between.
+pub struct PreparedTrack {
+    track: Track,
+    url: String,
+    at: std::time::Instant,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Progress {
+    /// Too short, or barely started: leave what is stored alone.
+    Ignore,
+    Remember,
+    Finished,
+}
+
+fn progress_of(position_ms: u64, duration_ms: u64) -> Progress {
+    if duration_ms < LONG_TRACK_MS || position_ms < RESUME_AFTER_MS {
+        Progress::Ignore
+    } else if position_ms + FINISHED_WITHIN_MS >= duration_ms {
+        Progress::Finished
+    } else {
+        Progress::Remember
+    }
 }
 
 pub fn clamp_seek(target_ms: u64, duration_ms: u64) -> u64 {
@@ -52,10 +90,50 @@ pub fn save_position(state: &AppState) {
     if state.loading_track.get() {
         return; // The engine still reports the previous track's position
     }
-    if let Some(ref track) = *state.current_track.borrow() {
-        let _ = state
-            .db
-            .save_playback_state(track, effective_position_ms(state));
+    let Some(track) = state.current_track.borrow().clone() else {
+        return;
+    };
+    let position = effective_position_ms(state);
+    let _ = state.db.save_playback_state(&track, position);
+    let _ = match progress_of(position, current_duration_ms(state)) {
+        Progress::Ignore => Ok(()),
+        Progress::Remember => state.db.save_track_position(track.id, position),
+        Progress::Finished => state.db.forget_track_position(track.id),
+    };
+}
+
+/// Shows the queue as it is now and stores it for the next launch.
+pub fn refresh_queue(state: &Rc<AppState>, window: &MainWindow) {
+    let (current, items) = {
+        let queue = state.audio.get_queue();
+        let queue = queue.lock().unwrap();
+        (queue.current.clone(), queue.items.clone())
+    };
+    window.player_bar().update_queue(current.as_ref(), &items);
+
+    // Several changes in a row are stored once
+    let change = state.queue_save.begin();
+    let state = Rc::clone(state);
+    glib::timeout_add_local_once(std::time::Duration::from_millis(800), move || {
+        if state.queue_save.is_latest(change) {
+            let (db, queue) = (state.db.clone(), state.audio.get_queue());
+            glib::spawn_future_local(async move {
+                let _ = tokio::task::spawn_blocking(move || save_queue(&db, &queue)).await;
+            });
+        }
+    });
+}
+
+pub fn save_queue(
+    db: &crate::db::Database,
+    queue: &std::sync::Mutex<crate::audio::queue::PlaybackQueue>,
+) {
+    let (items, pool) = {
+        let queue = queue.lock().unwrap();
+        (queue.items.clone(), queue.original_pool.clone())
+    };
+    if let Err(e) = db.save_queue(&items, &pool) {
+        warn!("Could not store the queue: {:#}", e);
     }
 }
 
@@ -138,7 +216,102 @@ pub fn skip(state: &Rc<AppState>, window: &Rc<MainWindow>, forward: bool) {
     };
     if let Some(track) = track {
         spawn_play(state, window, track, 0);
+    } else if forward {
+        let (state, window) = (Rc::clone(state), Rc::clone(window));
+        glib::spawn_future_local(async move {
+            if extend_with_related(&state, &window).await {
+                advance_queue(&state, &window).await;
+            }
+        });
     }
+}
+
+/// Fills an ended queue with tracks similar to the last one, when the user turned that on.
+async fn extend_with_related(state: &Rc<AppState>, window: &Rc<MainWindow>) -> bool {
+    if !state.db.get_bool_setting(AUTOPLAY_SETTING, false) {
+        return false;
+    }
+    let Some(seed) = state.current_track.borrow().as_ref().map(|t| t.id) else {
+        return false;
+    };
+    let request = state.play_request_counter.load(Ordering::SeqCst);
+    let related = match state.client.get_related_tracks(seed, RELATED_TRACKS).await {
+        Ok(tracks) => tracks,
+        Err(e) => {
+            warn!("No similar tracks for {}: {:#}", seed, e);
+            return false;
+        }
+    };
+    // The user picked something else, or queued a track, while this was loading
+    if !is_latest(state, request) {
+        return false;
+    }
+    let added = {
+        let queue = state.audio.get_queue();
+        let mut queue = queue.lock().unwrap();
+        let queue = &mut *queue;
+        if !queue.items.is_empty() {
+            return true;
+        }
+        let fresh: Vec<Track> = related
+            .into_iter()
+            .filter(|t| t.id != seed && !queue.history.iter().any(|played| played.id == t.id))
+            .collect();
+        queue.items.extend(fresh);
+        !queue.items.is_empty()
+    };
+    if added {
+        refresh_queue(state, window);
+        window.show_toast("Playing similar tracks");
+    }
+    added
+}
+
+/// Looks up the next track's stream shortly before the current one ends.
+pub fn prepare_next(state: &Rc<AppState>, position_ms: u64, duration_ms: u64) {
+    if duration_ms == 0 || position_ms + PREPARE_AHEAD_MS < duration_ms {
+        return;
+    }
+    let next = {
+        let queue = state.audio.get_queue();
+        let queue = queue.lock().unwrap();
+        let next = queue.peek_next();
+        if next.map(|t| t.id) == state.preparing.get() {
+            return; // Already done, or nothing follows
+        }
+        next.cloned()
+    };
+    state.preparing.set(next.as_ref().map(|t| t.id));
+    let Some(mut track) = next else { return };
+    if state.db.is_track_stashed(track.id) {
+        return; // Downloaded tracks start at once anyway
+    }
+    let state = Rc::clone(state);
+    glib::spawn_future_local(async move {
+        if is_stub(&track)
+            && let Ok(full) = state.client.get_track(track.id).await
+        {
+            track = full;
+        }
+        if let Ok(url) = state.client.get_stream_url(&track).await
+            && state.preparing.get() == Some(track.id)
+        {
+            *state.prepared.borrow_mut() = Some(PreparedTrack {
+                track,
+                url,
+                at: std::time::Instant::now(),
+            });
+        }
+    });
+}
+
+/// Stubs lack the stream list; a downloaded track doesn't need it.
+fn is_stub(track: &Track) -> bool {
+    track
+        .media
+        .as_ref()
+        .is_none_or(|m| m.transcodings.is_empty())
+        || track.title == "SoundCloud Track"
 }
 
 pub fn current_duration_ms(state: &AppState) -> u64 {
@@ -166,6 +339,10 @@ pub fn seek_to(state: &Rc<AppState>, window: &Rc<MainWindow>, target_ms: u64) {
     let dur = current_duration_ms(state);
     let target_ms = clamp_seek(target_ms, dur);
     show_position(window, track_id, target_ms, dur);
+    if target_ms < RESUME_AFTER_MS {
+        // Going back to the start on purpose
+        let _ = state.db.forget_track_position(track.id);
+    }
 
     if !state.audio.is_loaded() || state.pending_resume_pos.borrow().is_some() {
         spawn_play(state, window, track, target_ms);
@@ -242,7 +419,11 @@ pub async fn advance_queue(state: &Rc<AppState>, window: &Rc<MainWindow>) {
             // Repeat One would retry the same unplayable track forever, so it only applies once
             queue.next_track()
         };
-        let Some(track) = next else { break };
+        let track = match next {
+            Some(track) => track,
+            None if extend_with_related(state, window).await => continue,
+            None => break,
+        };
         match play_track(state, window, track, 0).await {
             PlayOutcome::Unplayable
                 if state.audio.get_queue().lock().unwrap().repeat_mode
@@ -259,15 +440,45 @@ pub async fn play_track(
     track: Track,
     start_ms: u64,
 ) -> PlayOutcome {
+    save_position(state); // Of the track being left
+    let resume_at = if start_ms == 0 {
+        state.db.track_position(track.id)
+    } else {
+        None
+    };
+    let track_id = track.id;
     let req_id = state.play_request_counter.fetch_add(1, Ordering::SeqCst) + 1;
     // A leftover resume position belongs to whichever track was current before this request
     state.pending_resume_pos.borrow_mut().take();
     state.loading_track.set(true);
+    let start_ms = resume_at.unwrap_or(start_ms);
     let outcome = load_and_play(state, window, track, start_ms, req_id).await;
     if is_latest(state, req_id) {
         state.loading_track.set(false);
+        if resume_at.is_some() && outcome == PlayOutcome::Started {
+            offer_start_over(state, window, track_id, start_ms);
+        }
     }
     outcome
+}
+
+fn offer_start_over(
+    state: &Rc<AppState>,
+    window: &Rc<MainWindow>,
+    track_id: u64,
+    position_ms: u64,
+) {
+    let message = format!(
+        "Continuing from {}",
+        crate::models::track::format_milliseconds(position_ms)
+    );
+    let (state, weak) = (Rc::clone(state), Rc::downgrade(window));
+    window.show_brief_action_toast(&message, "Start over", move || {
+        let is_current = state.current_track.borrow().as_ref().map(|t| t.id) == Some(track_id);
+        if is_current && let Some(window) = weak.upgrade() {
+            seek_to(&state, &window, 0);
+        }
+    });
 }
 
 fn is_latest(state: &AppState, req_id: u64) -> bool {
@@ -287,14 +498,17 @@ async fn load_and_play(
     );
     let local_file = state.db.get_stashed_file_path(track.id);
 
-    // Stubs lack transcodings; a downloaded track doesn't need them
-    let is_stub = track
-        .media
-        .as_ref()
-        .is_none_or(|m| m.transcodings.is_empty())
-        || track.title == "SoundCloud Track";
-    if is_stub
-        && local_file.is_none()
+    state.preparing.set(None);
+    let mut prepared_url = None;
+    if let Some(prepared) = state.prepared.borrow_mut().take()
+        && prepared.track.id == track.id
+        && prepared.at.elapsed() < PREPARED_MAX_AGE
+    {
+        track = prepared.track;
+        prepared_url = Some(prepared.url);
+    }
+    if local_file.is_none()
+        && is_stub(&track)
         && let Ok(full) = state.client.get_track(track.id).await
     {
         track = full;
@@ -326,7 +540,10 @@ async fn load_and_play(
     let stream = match local_file {
         // A plain path works on every platform; a file:// URL would need percent-encoding
         Some(path) => Ok(path),
-        None => state.client.get_stream_url(&track).await,
+        None => match prepared_url {
+            Some(url) => Ok(url),
+            None => state.client.get_stream_url(&track).await,
+        },
     };
     if !is_latest(state, req_id) {
         return PlayOutcome::Superseded;
@@ -372,12 +589,7 @@ async fn load_and_play(
     state.discord.update(Some(track.clone()), true, start_ms);
     send_now_playing_notification(state, window, &track);
 
-    let (current, items) = {
-        let queue = state.audio.get_queue();
-        let queue = queue.lock().unwrap();
-        (queue.current.clone(), queue.items.clone())
-    };
-    window.player_bar().update_queue(current.as_ref(), &items);
+    refresh_queue(state, window);
 
     if let Some(m) = mpris_service(&state.mpris) {
         m.handler.set_position_micros(start_ms * 1000);
@@ -435,6 +647,18 @@ pub fn spawn_waveform_fetch(state: &Rc<AppState>, window: &Rc<MainWindow>, track
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_long_tracks_are_continued() {
+        let minutes = |m: u64| m * 60_000;
+        assert_eq!(progress_of(minutes(2), minutes(4)), Progress::Ignore);
+        assert_eq!(progress_of(10_000, minutes(60)), Progress::Ignore);
+        assert_eq!(progress_of(minutes(20), minutes(60)), Progress::Remember);
+        assert_eq!(
+            progress_of(minutes(60) - 5_000, minutes(60)),
+            Progress::Finished
+        );
+    }
 
     #[test]
     fn seeks_never_land_on_the_exact_end() {

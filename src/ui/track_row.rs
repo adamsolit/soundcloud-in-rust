@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use crate::models::track::Track;
 use crate::ui::Callback;
-use crate::ui::context_menu::{TrackActions, attach_track_context_menu};
+use crate::ui::context_menu::{QueuePlace, TrackActions, attach_track_context_menu};
 use crate::ui::icons::{self, Icon};
 
 /// Tracks shown by a list; rows share it instead of each keeping a copy.
@@ -22,7 +22,7 @@ pub struct TrackRowHandlers {
     pub play_queue: Callback<dyn Fn(Vec<Track>, usize)>,
     pub like: Callback<dyn Fn(Track, bool)>,
     pub add_to_playlist: Callback<dyn Fn(Track)>,
-    pub queue_next: Callback<dyn Fn(Track)>,
+    pub queue: Callback<dyn Fn(Track, QueuePlace)>,
     pub select: Callback<dyn Fn(Track)>,
     /// `None` hides "Go to Artist Profile" and leaves names unlinked (already on that page).
     pub artist: Option<Callback<dyn Fn(u64)>>,
@@ -341,7 +341,14 @@ pub(super) fn context_actions(play: Rc<dyn Fn()>, handlers: &TrackRowHandlers) -
     let is_stashed = Rc::clone(&handlers.is_stashed);
     TrackActions {
         on_play: Some(Rc::new(move |_| play())),
-        on_add_to_queue: forward(&handlers.queue_next),
+        on_add_to_queue: {
+            let slot = Rc::clone(&handlers.queue);
+            Some(Rc::new(move |track, place| {
+                if let Some(ref cb) = *slot.borrow() {
+                    cb(track, place);
+                }
+            }))
+        },
         on_add_to_playlist: forward(&handlers.add_to_playlist),
         on_view_details: forward(&handlers.select),
         on_artist_profile: handlers.artist.as_ref().map(|slot| {

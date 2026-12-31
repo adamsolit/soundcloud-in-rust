@@ -1,4 +1,5 @@
 use crate::ui::Callback;
+use crate::ui::context_menu::QueuePlace;
 use crate::ui::icons::{self, Icon};
 use gtk::prelude::*;
 use gtk4 as gtk;
@@ -22,7 +23,7 @@ pub struct StreamView {
     on_like_track: Callback<dyn Fn(Track, bool)>,
     on_select_track: Callback<dyn Fn(Track)>,
     on_genre_change: Callback<dyn Fn(String)>,
-    on_queue_track: Callback<dyn Fn(Track)>,
+    on_queue_track: Callback<dyn Fn(Track, QueuePlace)>,
     on_add_to_playlist: Callback<dyn Fn(Track)>,
     on_artist_click: Callback<dyn Fn(u64)>,
     on_stash_track: Callback<dyn Fn(Track)>,
@@ -313,7 +314,7 @@ impl StreamView {
             play_queue: Rc::clone(&self.on_play_queue),
             like: Rc::clone(&self.on_like_track),
             add_to_playlist: Rc::clone(&self.on_add_to_playlist),
-            queue_next: Rc::clone(&self.on_queue_track),
+            queue: Rc::clone(&self.on_queue_track),
             select: Rc::clone(&self.on_select_track),
             artist: Some(Rc::clone(&self.on_artist_click)),
             stash: Rc::clone(&self.on_stash_track),
@@ -351,7 +352,7 @@ impl StreamView {
         *self.on_select_track.borrow_mut() = Some(Box::new(f));
     }
 
-    pub fn connect_queue_track<F: Fn(Track) + 'static>(&self, f: F) {
+    pub fn connect_queue_track<F: Fn(Track, QueuePlace) + 'static>(&self, f: F) {
         *self.on_queue_track.borrow_mut() = Some(Box::new(f));
     }
 

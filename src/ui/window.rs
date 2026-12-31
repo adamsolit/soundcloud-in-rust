@@ -438,6 +438,22 @@ impl MainWindow {
         self.toast_overlay.add_toast(toast);
     }
 
+    /// Like `show_action_toast`, but goes away by itself.
+    pub fn show_brief_action_toast(
+        &self,
+        message: &str,
+        button: &str,
+        action: impl Fn() + 'static,
+    ) {
+        let toast = adw::Toast::builder()
+            .title(message)
+            .button_label(button)
+            .timeout(6)
+            .build();
+        toast.connect_button_clicked(move |_| action());
+        self.toast_overlay.add_toast(toast);
+    }
+
     pub fn show_view(&self, name: &str) {
         self.close_cover();
         if let Some(cur) = self.view_stack.visible_child_name() {

@@ -1,4 +1,5 @@
 use crate::ui::Callback;
+use crate::ui::context_menu::QueuePlace;
 use crate::ui::icons::{self, Icon};
 use gtk::prelude::*;
 use gtk4 as gtk;
@@ -34,7 +35,7 @@ pub struct ArtistProfileView {
     on_play_all: Callback<dyn Fn(Vec<Track>)>,
     on_select_track: Callback<dyn Fn(Track)>,
     on_toggle_follow: Callback<dyn Fn(u64, bool)>,
-    on_queue_track: Callback<dyn Fn(Track)>,
+    on_queue_track: Callback<dyn Fn(Track, QueuePlace)>,
     on_add_to_playlist: Callback<dyn Fn(Track)>,
     on_stash_track: Callback<dyn Fn(Track)>,
     is_stashed_fn: Callback<dyn Fn(u64) -> bool>,
@@ -211,7 +212,7 @@ impl ArtistProfileView {
         let on_play_all: Callback<dyn Fn(Vec<Track>)> = Rc::new(RefCell::new(None));
         let on_select_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
         let on_toggle_follow: Callback<dyn Fn(u64, bool)> = Rc::new(RefCell::new(None));
-        let on_queue_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
+        let on_queue_track: Callback<dyn Fn(Track, QueuePlace)> = Rc::new(RefCell::new(None));
         let on_add_to_playlist: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
         let on_stash_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));
         let is_stashed_fn: Callback<dyn Fn(u64) -> bool> = Rc::new(RefCell::new(None));
@@ -414,7 +415,7 @@ impl ArtistProfileView {
             play_queue: Rc::clone(&self.on_play_queue),
             like: Rc::clone(&self.on_like_track),
             add_to_playlist: Rc::clone(&self.on_add_to_playlist),
-            queue_next: Rc::clone(&self.on_queue_track),
+            queue: Rc::clone(&self.on_queue_track),
             select: Rc::clone(&self.on_select_track),
             artist: None,
             stash: Rc::clone(&self.on_stash_track),
@@ -446,7 +447,7 @@ impl ArtistProfileView {
         *self.on_toggle_follow.borrow_mut() = Some(Box::new(f));
     }
 
-    pub fn connect_queue_track<F: Fn(Track) + 'static>(&self, f: F) {
+    pub fn connect_queue_track<F: Fn(Track, QueuePlace) + 'static>(&self, f: F) {
         *self.on_queue_track.borrow_mut() = Some(Box::new(f));
     }
 
