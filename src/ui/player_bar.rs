@@ -911,6 +911,7 @@ impl PlayerBar {
         *self.current_track.borrow_mut() = Some(track.clone());
         self.title_label.set_label(&track.title);
         self.title_label.set_tooltip_text(Some(&track.title));
+        artist_link::set_active(&self.title_label, true);
         let artist_str = track.artist_name();
         self.artist_label.set_label(artist_str);
         self.artist_label.set_tooltip_text(Some(artist_str));
@@ -1143,6 +1144,19 @@ impl PlayerBar {
             .as_ref()?
             .best_artwork_url()
             .filter(|url| crate::ui::image_loader::is_real(url))
+    }
+
+    /// Clicking the track's name. Nothing happens while no track is shown.
+    pub fn connect_title_clicked<F: Fn(Track) + 'static>(&self, f: F) {
+        let click = gtk::GestureClick::new();
+        let current = Rc::clone(&self.current_track);
+        click.connect_released(move |_, _, _, _| {
+            let track = current.borrow().clone();
+            if let Some(track) = track {
+                f(track);
+            }
+        });
+        self.title_label.add_controller(click);
     }
 
     pub fn connect_cover_clicked<F: Fn() + 'static>(&self, f: F) {

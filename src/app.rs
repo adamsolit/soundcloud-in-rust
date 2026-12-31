@@ -565,6 +565,9 @@ impl Application {
         player_bar.connect_cover_clicked(move || w.toggle_cover());
 
         let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
+        player_bar.connect_title_clicked(move |track| show_track_detail_internal(&s, &w, track));
+
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
         crate::ui::artist_link::set_opener(move |user_id| {
             if w.is_mini_player.get() {
                 w.toggle_mini_player();

@@ -669,12 +669,20 @@ impl SettingsView {
 
         // Status Feedback Banner
         let status_label = gtk::Label::builder()
-            .label(concat!("Version ", env!("CARGO_PKG_VERSION")))
+            .visible(false)
             .css_classes(["player-artist"])
             .halign(gtk::Align::Start)
             .wrap(true)
             .build();
         form_box.append(&status_label);
+        form_box.append(
+            &gtk::Label::builder()
+                .label(concat!("SoundCloud version ", env!("CARGO_PKG_VERSION")))
+                .css_classes(["player-artist"])
+                .halign(gtk::Align::Start)
+                .margin_bottom(14)
+                .build(),
+        );
 
         scrolled.set_child(Some(&form_box));
         container.append(&scrolled);
@@ -979,6 +987,7 @@ impl SettingsView {
 
     pub fn set_status(&self, status: &str, is_error: bool) {
         self.status_label.set_label(status);
+        self.status_label.set_visible(!status.is_empty());
         if is_error {
             self.status_label.add_css_class("brand-accent");
         } else {
