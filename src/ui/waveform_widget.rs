@@ -96,9 +96,7 @@ impl WaveformWidget {
         let comments_clone = Rc::clone(&comments);
         let bookmarks_clone = Rc::clone(&bookmarks);
 
-        let mut pill_font_desc = gtk::pango::FontDescription::from_string(
-            "Inter, Adwaita Sans, Noto Sans Arabic, Cairo, Segoe UI, Tahoma, sans-serif",
-        );
+        let mut pill_font_desc = gtk::pango::FontDescription::from_string(crate::fonts::FAMILIES);
         pill_font_desc.set_weight(gtk::pango::Weight::Semibold);
         pill_font_desc.set_absolute_size(11.0 * gtk::pango::SCALE as f64);
 

@@ -28,7 +28,7 @@
 }
 
 * {
-    font-family: 'Inter', 'Adwaita Sans', 'Cantarell', 'Noto Sans Arabic', 'Cairo', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+    font-family: 'Adwaita Sans', 'Noto Sans Arabic', sans-serif;
     -gtk-icon-style: symbolic;
 }
 
@@ -54,7 +54,7 @@ headerbar {
     min-height: 46px;
 }
 
-/* Inter's Display cut: tighter and sharper at large sizes. Letter-spacing is
+/* The font's Display cut: tighter and sharper at large sizes. Letter-spacing is
    left alone because it would break the joins in Arabic titles. */
 .page-title,
 .hero-title {

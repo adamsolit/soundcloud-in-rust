@@ -164,16 +164,11 @@ fn main() {
                         }
                     }
                 }
-
-                // Register bundled fonts and configure Fontconfig for Linux-identical text & Arabic shaping
-                let fonts_dir = dir.join("share").join("fonts");
-                if fonts_dir.exists() {
-                    load_bundled_fonts(&fonts_dir);
-                    configure_windows_fontconfig(dir, &fonts_dir);
-                }
             }
         }
     }
+
+    cloudpulse::fonts::load();
 
     // Create and enter Tokio multi-threaded runtime context
     let tokio_rt = tokio::runtime::Builder::new_multi_thread()
@@ -281,97 +276,6 @@ fn main() {
     let exit_status = app.run();
     cloudpulse::crash::end();
     info!("app.run() finished with status: {:?}", exit_status);
-}
-
-#[cfg(target_os = "windows")]
-fn load_bundled_fonts(fonts_dir: &std::path::Path) {
-    use std::os::windows::ffi::OsStrExt;
-    unsafe extern "system" {
-        fn AddFontResourceExW(lpszFilename: *const u16, fl: u32, pdv: *mut std::ffi::c_void)
-        -> i32;
-    }
-    const FR_PRIVATE: u32 = 0x10;
-
-    if let Ok(entries) = std::fs::read_dir(fonts_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
-            if ext.eq_ignore_ascii_case("ttf")
-                || ext.eq_ignore_ascii_case("otf")
-                || ext.eq_ignore_ascii_case("ttc")
-            {
-                let wide: Vec<u16> = path
-                    .as_os_str()
-                    .encode_wide()
-                    .chain(std::iter::once(0))
-                    .collect();
-                unsafe {
-                    let ret = AddFontResourceExW(wide.as_ptr(), FR_PRIVATE, std::ptr::null_mut());
-                    if ret > 0 {
-                        info!(
-                            "Loaded bundled font: {:?}",
-                            path.file_name().unwrap_or_default()
-                        );
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn configure_windows_fontconfig(exe_dir: &std::path::Path, fonts_dir: &std::path::Path) {
-    let etc_fonts_dir = exe_dir.join("etc").join("fonts");
-    if !etc_fonts_dir.exists() {
-        return;
-    }
-
-    let fc_dir = cloudpulse::paths::data_dir().join("fontconfig");
-    if std::fs::create_dir_all(&fc_dir).is_err() {
-        return;
-    }
-
-    let escape_xml = |s: &str| {
-        s.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-    };
-
-    let mut conf = String::from(
-        "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\">\n<fontconfig>\n",
-    );
-    conf.push_str(&format!(
-        "  <dir>{}</dir>\n",
-        escape_xml(&fonts_dir.to_string_lossy())
-    ));
-
-    let main_conf = etc_fonts_dir.join("fonts.conf");
-    if main_conf.exists() {
-        conf.push_str(&format!(
-            "  <include ignore_missing=\"yes\">{}</include>\n",
-            escape_xml(&main_conf.to_string_lossy())
-        ));
-    }
-    let conf_d = etc_fonts_dir.join("conf.d");
-    if conf_d.exists() {
-        conf.push_str(&format!(
-            "  <include ignore_missing=\"yes\">{}</include>\n",
-            escape_xml(&conf_d.to_string_lossy())
-        ));
-    }
-    conf.push_str("</fontconfig>\n");
-
-    if std::fs::write(fc_dir.join("fonts.conf"), conf).is_ok() {
-        unsafe {
-            if std::env::var_os("FONTCONFIG_PATH").is_none() {
-                std::env::set_var("FONTCONFIG_PATH", &fc_dir);
-            }
-            if std::env::var_os("PANGOCAIRO_BACKEND").is_none() {
-                std::env::set_var("PANGOCAIRO_BACKEND", "fc");
-            }
-        }
-        info!("Configured Fontconfig PangoCairo backend at {:?}", fc_dir);
-    }
 }
 
 #[cfg(target_os = "windows")]

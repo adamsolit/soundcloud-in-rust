@@ -27,15 +27,6 @@ mkdir -p "$DIST_DIR/share/icons"
 cp -r "$SYSROOT/share/icons/Adwaita" "$DIST_DIR/share/icons/" 2>/dev/null || true
 cp -r "$SYSROOT/share/icons/hicolor" "$DIST_DIR/share/icons/" 2>/dev/null || true
 
-mkdir -p "$DIST_DIR/share/fonts"
-if [ -d /tmp/bundled-fonts ]; then
-  cp /tmp/bundled-fonts/* "$DIST_DIR/share/fonts/" 2>/dev/null || true
-fi
-
-if [ -d "$SYSROOT/etc/fonts" ]; then
-  mkdir -p "$DIST_DIR/etc"
-  cp -r "$SYSROOT/etc/fonts" "$DIST_DIR/etc/"
-fi
 if [ -f "$SYSROOT/etc/ssl/certs/ca-bundle.crt" ]; then
   mkdir -p "$DIST_DIR/etc/ssl/certs"
   cp "$SYSROOT/etc/ssl/certs/ca-bundle.crt" "$DIST_DIR/etc/ssl/certs/"
