@@ -392,6 +392,15 @@ impl MainWindow {
         }
     }
 
+    /// Brings the app to the front, whether it is hidden, minimized or a mini player.
+    pub fn reveal(&self) {
+        if self.is_mini_player.get() {
+            self.mini_player.window().present();
+        } else {
+            self.window.present();
+        }
+    }
+
     pub fn present(&self) {
         self.window.present();
     }

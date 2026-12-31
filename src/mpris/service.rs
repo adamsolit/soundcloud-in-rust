@@ -48,6 +48,7 @@ pub enum MprisCommand {
     SetVolume(f64),
     SetShuffle(bool),
     SetLoopStatus(LoopStatus),
+    Quit,
 }
 
 #[cfg(target_os = "linux")]

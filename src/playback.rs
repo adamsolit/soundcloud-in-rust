@@ -590,6 +590,8 @@ async fn load_and_play(
     send_now_playing_notification(state, window, &track);
 
     refresh_queue(state, window);
+    #[cfg(target_os = "linux")]
+    crate::app::update_tray_text(state);
 
     if let Some(m) = mpris_service(&state.mpris) {
         m.handler.set_position_micros(start_ms * 1000);

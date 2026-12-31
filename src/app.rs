@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tracing::{error, info, warn};
 
 use crate::api::client::{Synced, is_network_error, is_unauthorized};
@@ -45,6 +45,8 @@ impl LatestRequest {
 /// A playlist being downloaded. Removing it from the state stops the download.
 #[derive(Debug, Clone, Copy)]
 pub struct PlaylistJob {
+    /// Tells a restarted download apart from the one that was stopped.
+    pub run: u64,
     pub done: usize,
     pub total: usize,
 }
@@ -72,9 +74,13 @@ pub struct AppState {
     pub playlist_request: LatestRequest,
     pub messages_request: LatestRequest,
     pub queue_save: LatestRequest,
+    #[cfg(target_os = "linux")]
+    pub tray: Rc<RefCell<Option<Rc<crate::tray::Tray>>>>,
+    pub commands: UnboundedSender<MprisCommand>,
     /// Playlist orders waiting to be saved, and playlists being saved right now.
     pub pending_orders: RefCell<std::collections::HashMap<u64, Vec<u64>>>,
     pub saving_orders: RefCell<std::collections::HashSet<u64>>,
+    pub download_runs: LatestRequest,
     pub playlist_downloads: RefCell<std::collections::HashMap<u64, PlaylistJob>>,
     pub prepared: RefCell<Option<playback::PreparedTrack>>,
     /// Which track is being prepared, or was.
@@ -96,6 +102,7 @@ impl Application {
         let discord_enabled = db.get_bool_setting("discord_rpc", true);
         let discord = crate::discord_rpc::DiscordRpc::start(discord_enabled);
 
+        let (commands, command_rx) = unbounded_channel();
         let state = Rc::new(AppState {
             client,
             audio,
@@ -116,8 +123,12 @@ impl Application {
             playlist_request: Default::default(),
             messages_request: Default::default(),
             queue_save: Default::default(),
+            #[cfg(target_os = "linux")]
+            tray: Default::default(),
+            commands,
             pending_orders: Default::default(),
             saving_orders: Default::default(),
+            download_runs: Default::default(),
             playlist_downloads: Default::default(),
             prepared: Default::default(),
             preparing: Default::default(),
@@ -127,7 +138,7 @@ impl Application {
         let window = Rc::new(MainWindow::new(app));
         let application = Self { state, window };
 
-        application.setup_mpris();
+        application.setup_mpris(command_rx);
         application.setup_playback_sync();
         application.setup_audio_events();
         application.wire_player_bar();
@@ -136,10 +147,14 @@ impl Application {
 
         let state_close = Rc::clone(&application.state);
         let win_close_req = Rc::clone(&application.window);
-        application
-            .window
-            .window()
-            .connect_close_request(move |_| shut_down(&state_close, &win_close_req));
+        application.window.window().connect_close_request(move |_| {
+            if state_close.db.get_bool_setting(BACKGROUND_SETTING, false) {
+                continue_in_background(&state_close, &win_close_req);
+                glib::Propagation::Stop
+            } else {
+                shut_down(&state_close, &win_close_req)
+            }
+        });
 
         // Register Ctrl+Q global accelerator to terminate completely
         use gtk4::gio::prelude::ActionMapExt;
@@ -292,8 +307,8 @@ impl Application {
         target.add_controller(controller);
     }
 
-    fn setup_mpris(&self) {
-        let (cmd_tx, mut cmd_rx): (_, UnboundedReceiver<MprisCommand>) = unbounded_channel();
+    fn setup_mpris(&self, mut cmd_rx: UnboundedReceiver<MprisCommand>) {
+        let cmd_tx = self.state.commands.clone();
         let mpris_holder = Rc::clone(&self.state.mpris);
         let audio_clone = Arc::clone(&self.state.audio);
         let state_clone = Rc::clone(&self.state);
@@ -340,9 +355,8 @@ impl Application {
         glib::spawn_future_local(async move {
             while let Some(cmd) = cmd_rx.recv().await {
                 match cmd {
-                    MprisCommand::Raise => {
-                        app_win.window().present();
-                    }
+                    MprisCommand::Raise => app_win.reveal(),
+                    MprisCommand::Quit => shut_down(&state_clone, &app_win),
                     MprisCommand::Play => playback::play(&state_clone, &app_win),
                     MprisCommand::PlayPause => {
                         playback::toggle_play_pause(&state_clone, &app_win);
@@ -1918,6 +1932,18 @@ impl Application {
                 }
             });
 
+        // Preferences without further effects, or with effects in one place
+        let s_pref = Rc::clone(&state_c);
+        self.window
+            .settings_view
+            .connect_preference(move |key, enabled| {
+                let _ = s_pref.db.set_bool_setting(key, enabled);
+                #[cfg(target_os = "linux")]
+                if key == BACKGROUND_SETTING {
+                    update_tray(&s_pref);
+                }
+            });
+
         // Open SoundCloud Links in App toggle (Linux XDG URL router)
         let win_links = Rc::clone(&win_c);
         #[cfg(target_os = "linux")]
@@ -2276,6 +2302,14 @@ impl Application {
         let discord_enabled = self.state.db.get_bool_setting("discord_rpc", true);
         self.window.settings_view.set_discord_rpc(discord_enabled);
 
+        for (key, default) in crate::ui::views::settings::PREFERENCES {
+            let enabled = self.state.db.get_bool_setting(key, default);
+            self.window.settings_view.set_preference(key, enabled);
+        }
+        #[cfg(target_os = "linux")]
+        update_tray(&self.state);
+        check_for_updates(&self.state, &self.window);
+
         // Restore SoundCloud link handling
         #[cfg(target_os = "linux")]
         self.restore_link_handling();
@@ -2515,13 +2549,105 @@ fn repeat_mode_from_str(s: &str) -> crate::audio::types::RepeatMode {
     }
 }
 
-/// Saves everything the next launch restores, then exits.
-fn shut_down(state: &AppState, window: &MainWindow) -> ! {
-    info!("Shutting down");
+/// Setting: closing the window doesn't stop the music.
+pub const BACKGROUND_SETTING: &str = "keep_playing_when_closed";
+
+/// Saves everything the next launch restores.
+fn save_session(state: &AppState, window: &MainWindow) {
     save_window_geometry(&state.db, window);
     save_volume(&state.db, window.player_bar().volume());
     playback::save_position(state);
     playback::save_queue(&state.db, &state.audio.get_queue());
+}
+
+/// Takes the window away and lets the music play on.
+fn continue_in_background(state: &AppState, window: &MainWindow) {
+    save_session(state, window);
+    // There is no tray icon to click on Windows, so the taskbar keeps the window reachable
+    #[cfg(not(target_os = "linux"))]
+    window.window().minimize();
+    #[cfg(target_os = "linux")]
+    {
+        window.window().set_visible(false);
+        let in_tray = state.tray.borrow().as_ref().is_some_and(|t| t.is_shown());
+        if !in_tray && let Some(app) = window.window().application() {
+            let note = gtk4::gio::Notification::new("SoundCloud is still running");
+            note.set_body(Some("Open it again to bring the window back."));
+            app.send_notification(Some("now-playing"), &note);
+        }
+    }
+}
+
+/// Adds or removes the tray icon, to match the setting.
+#[cfg(target_os = "linux")]
+fn update_tray(state: &Rc<AppState>) {
+    if !state.db.get_bool_setting(BACKGROUND_SETTING, false) {
+        state.tray.borrow_mut().take();
+        return;
+    }
+    if state.tray.borrow().is_some() {
+        return;
+    }
+    let state = Rc::clone(state);
+    glib::spawn_future_local(async move {
+        match crate::tray::Tray::start(state.commands.clone()).await {
+            // The switch may have been turned off again meanwhile
+            Ok(tray) if state.db.get_bool_setting(BACKGROUND_SETTING, false) => {
+                *state.tray.borrow_mut() = Some(Rc::new(tray));
+                update_tray_text(&state);
+            }
+            Ok(_) => {}
+            Err(e) => warn!("Could not create the tray icon: {}", e),
+        }
+    });
+}
+
+/// Shows the current track when pointing at the tray icon.
+#[cfg(target_os = "linux")]
+pub(crate) fn update_tray_text(state: &AppState) {
+    let Some(tray) = state.tray.borrow().clone() else {
+        return;
+    };
+    let text = state
+        .current_track
+        .borrow()
+        .as_ref()
+        .map(|t| format!("{} by {}", t.title, t.artist_name()))
+        .unwrap_or_default();
+    glib::spawn_future_local(async move { tray.set_playing(text).await });
+}
+
+/// Tells the user about a new version, at most once a day.
+fn check_for_updates(state: &Rc<AppState>, window: &Rc<MainWindow>) {
+    let (state, window) = (Rc::clone(state), Rc::clone(window));
+    // After the start is over, so it never competes with loading music
+    glib::timeout_add_local_once(Duration::from_secs(15), move || {
+        if !crate::updates::begin_check(&state.db) {
+            return;
+        }
+        glib::spawn_future_local(async move {
+            match crate::updates::newer_version().await {
+                Ok(Some(version)) => window.show_action_toast(
+                    &format!("Version {version} is available"),
+                    "Download",
+                    || {
+                        let _ = gtk4::gio::AppInfo::launch_default_for_uri(
+                            crate::updates::DOWNLOAD_PAGE,
+                            None::<&gtk4::gio::AppLaunchContext>,
+                        );
+                    },
+                ),
+                Ok(None) => {}
+                Err(e) => warn!("Could not look for updates: {:#}", e),
+            }
+        });
+    });
+}
+
+/// Saves the session, then exits.
+fn shut_down(state: &AppState, window: &MainWindow) -> ! {
+    info!("Shutting down");
+    save_session(state, window);
     if let Some(gtk_app) = window.window().application() {
         gtk_app.withdraw_notification("now-playing");
     }
@@ -2547,6 +2673,9 @@ fn save_window_geometry(db: &Database, window: &MainWindow) {
         return;
     }
     let win = window.window();
+    if !win.is_visible() {
+        return; // Saved when it was hidden
+    }
     let maximized = win.is_maximized();
     let _ = db.set_bool_setting("window_maximized", maximized);
     if !maximized {
@@ -3646,16 +3775,25 @@ fn toggle_playlist_download(
         return;
     }
     let total = missing.len();
-    let job = PlaylistJob { done: 0, total };
+    let run = state.download_runs.begin();
+    let job = PlaylistJob {
+        run,
+        done: 0,
+        total,
+    };
     state.playlist_downloads.borrow_mut().insert(id, job);
     refresh_playlist_download(state, window);
 
     let (state, window) = (Rc::clone(state), Rc::clone(window));
     glib::spawn_future_local(async move {
+        let is_running = || {
+            let jobs = state.playlist_downloads.borrow();
+            jobs.get(&id).is_some_and(|job| job.run == run)
+        };
         let (mut saved, mut failed, mut failed_in_a_row) = (0, 0, 0);
         let mut problem = None;
         for track in missing {
-            if !state.playlist_downloads.borrow().contains_key(&id) {
+            if !is_running() {
                 return; // Stopped by the user
             }
             // Skips a track that is being downloaded on its own
@@ -3679,13 +3817,18 @@ fn toggle_playlist_download(
                     }
                 }
             }
-            if let Some(job) = state.playlist_downloads.borrow_mut().get_mut(&id) {
+            if is_running()
+                && let Some(job) = state.playlist_downloads.borrow_mut().get_mut(&id)
+            {
                 job.done += 1;
             }
             refresh_download_ui(&state, &window, track.id);
             if problem.is_some() {
                 break;
             }
+        }
+        if !is_running() {
+            return;
         }
         state.playlist_downloads.borrow_mut().remove(&id);
         refresh_playlist_download(&state, &window);

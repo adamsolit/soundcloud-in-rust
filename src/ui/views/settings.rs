@@ -17,6 +17,45 @@ pub struct ProfileEdit {
     pub avatar_path: Option<String>,
 }
 
+/// Switches that only store a setting, with their defaults.
+pub const PREFERENCES: [(&str, bool); 3] = [
+    (crate::app::BACKGROUND_SETTING, false),
+    (crate::playback::AUTOPLAY_SETTING, false),
+    (crate::updates::SETTING, true),
+];
+
+fn switch_row(title: &str, description: &str) -> (gtk::Box, gtk::Switch) {
+    let row = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(12)
+        .build();
+    let text = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(2)
+        .hexpand(true)
+        .build();
+    text.append(
+        &gtk::Label::builder()
+            .label(title)
+            .css_classes(["track-card-title"])
+            .halign(gtk::Align::Start)
+            .build(),
+    );
+    text.append(
+        &gtk::Label::builder()
+            .label(description)
+            .css_classes(["player-artist"])
+            .halign(gtk::Align::Start)
+            .xalign(0.0)
+            .wrap(true)
+            .build(),
+    );
+    let switch = gtk::Switch::builder().valign(gtk::Align::Center).build();
+    row.append(&text);
+    row.append(&switch);
+    (row, switch)
+}
+
 pub struct SettingsView {
     container: gtk::Box,
     // Account section widgets
@@ -54,6 +93,7 @@ pub struct SettingsView {
     switch_notifications: gtk::Switch,
     switch_discord_rpc: gtk::Switch,
     switch_intercept_links: gtk::Switch,
+    preference_switches: Vec<(&'static str, gtk::Switch)>,
     // Status
     status_label: gtk::Label,
     spinner: gtk::Spinner,
@@ -70,6 +110,7 @@ pub struct SettingsView {
     on_toggle_notifications: Callback<dyn Fn(bool)>,
     on_toggle_discord_rpc: Callback<dyn Fn(bool)>,
     on_toggle_intercept_links: Callback<dyn Fn(bool)>,
+    on_preference: Callback<dyn Fn(&'static str, bool)>,
     on_update_profile: Callback<dyn Fn(ProfileEdit)>,
 }
 
@@ -455,7 +496,77 @@ impl SettingsView {
         account_stack.set_visible_child_name("guest");
         form_box.append(&account_stack);
 
-        // 2. CLIENT-ID & API SETTINGS CARD
+        // 2. PREFERENCES CARD
+        let prefs_group = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(14)
+            .css_classes(["account-card"])
+            .build();
+        prefs_group.append(
+            &gtk::Label::builder()
+                .label("Preferences")
+                .css_classes(["player-title"])
+                .halign(gtk::Align::Start)
+                .build(),
+        );
+        let add_switch = |title: &str, description: &str| -> gtk::Switch {
+            let (row, switch) = switch_row(title, description);
+            prefs_group.append(&row);
+            switch
+        };
+
+        let mut preference_switches = Vec::new();
+        preference_switches.push((
+            crate::app::BACKGROUND_SETTING,
+            if cfg!(target_os = "linux") {
+                add_switch(
+                    "Keep playing when the window is closed",
+                    "The app moves to the system tray. Quit from there or with Ctrl+Q.",
+                )
+            } else {
+                add_switch(
+                    "Keep playing when the window is closed",
+                    "Closing minimizes the window instead. Quit with Ctrl+Q.",
+                )
+            },
+        ));
+        preference_switches.push((
+            crate::playback::AUTOPLAY_SETTING,
+            add_switch(
+                "Continue with similar tracks",
+                "When the queue ends, SoundCloud picks tracks like the last one.",
+            ),
+        ));
+        let switch_normalization = add_switch(
+            "Even out loudness",
+            "Makes quiet and loud tracks play at a similar volume.",
+        );
+        let switch_notifications = add_switch(
+            "Notifications",
+            "Shows the track when it changes while the app is in the background.",
+        );
+        let switch_discord_rpc = add_switch(
+            "Show on Discord",
+            "Your Discord profile shows what you are listening to.",
+        );
+        let (link_row, switch_intercept_links) = switch_row(
+            "Open SoundCloud links here",
+            "Links to soundcloud.com open in this app. Other links still open in your browser.",
+        );
+        #[cfg(target_os = "linux")]
+        prefs_group.append(&link_row);
+        #[cfg(not(target_os = "linux"))]
+        let _ = link_row;
+        preference_switches.push((
+            crate::updates::SETTING,
+            add_switch(
+                "Tell me about new versions",
+                "Asks GitHub once a day whether there is a newer release.",
+            ),
+        ));
+        form_box.append(&prefs_group);
+
+        // 3. ADVANCED: CLIENT ID & API SETTINGS CARD
         let cid_group = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(10)
@@ -463,19 +574,19 @@ impl SettingsView {
             .build();
 
         let cid_title = gtk::Label::builder()
-            .label("SoundCloud Public Client ID")
+            .label("SoundCloud client ID")
             .css_classes(["player-title"])
             .halign(gtk::Align::Start)
             .build();
 
         let cid_desc = gtk::Label::builder()
-            .label("Used by the native engine to query public charts, tracks, and streams. Auto-discovered dynamically.")
+            .label("Identifies the app to SoundCloud. It is found automatically; only change it if nothing loads.")
             .css_classes(["player-artist"])
             .xalign(0.0)
             .wrap(true).build();
 
         let client_id_entry = gtk::Entry::builder()
-            .placeholder_text("Active Client ID")
+            .placeholder_text("Client ID")
             .css_classes(["sc-search-entry"])
             .build();
 
@@ -485,12 +596,12 @@ impl SettingsView {
             .build();
 
         let btn_save_cid = gtk::Button::builder()
-            .label("Save Client ID")
+            .label("Save")
             .css_classes(["filter-chip"])
             .build();
 
         let btn_discover_cid = gtk::Button::builder()
-            .label("Auto-Discover Client ID from soundcloud.com")
+            .label("Find it again")
             .css_classes(["filter-chip"])
             .build();
 
@@ -501,9 +612,8 @@ impl SettingsView {
         cid_group.append(&cid_desc);
         cid_group.append(&client_id_entry);
         cid_group.append(&cid_btn_row);
-        form_box.append(&cid_group);
 
-        // 3. STORAGE & CACHE CARD
+        // STORAGE & CACHE CARD
         let cache_group = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(10)
@@ -511,19 +621,19 @@ impl SettingsView {
             .build();
 
         let cache_title = gtk::Label::builder()
-            .label("Local Database & Artwork Cache")
+            .label("Saved covers")
             .css_classes(["player-title"])
             .halign(gtk::Align::Start)
             .build();
 
         let cache_desc = gtk::Label::builder()
-            .label("High-speed SQLite WAL cache stores track metadata and waveforms. Downloaded artwork is cached locally on disk.")
+            .label("Covers are kept on this computer so lists open faster. Clearing them frees space; they load again when needed.")
             .css_classes(["player-artist"])
             .xalign(0.0)
             .wrap(true).build();
 
         let btn_clear_cache = gtk::Button::builder()
-            .label("Clear Artwork & Metadata Cache")
+            .label("Clear covers")
             .css_classes(["filter-chip"])
             .halign(gtk::Align::Start)
             .build();
@@ -531,161 +641,35 @@ impl SettingsView {
         cache_group.append(&cache_title);
         cache_group.append(&cache_desc);
         cache_group.append(&btn_clear_cache);
-        form_box.append(&cache_group);
 
-        // 4. AUDIO & DESKTOP PREFERENCES CARD
-        let prefs_group = gtk::Box::builder()
+        let advanced_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(14)
-            .css_classes(["account-card"])
+            .spacing(18)
             .build();
-
-        let prefs_title = gtk::Label::builder()
-            .label("Audio & System Preferences")
-            .css_classes(["player-title"])
-            .halign(gtk::Align::Start)
+        advanced_box.append(&cid_group);
+        advanced_box.append(&cache_group);
+        let advanced = gtk::Revealer::builder()
+            .transition_type(gtk::RevealerTransitionType::SlideDown)
+            .child(&advanced_box)
             .build();
-
-        // Row 1: Loudness Normalization
-        let norm_row = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .build();
-
-        let norm_text_box = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(2)
-            .hexpand(true)
-            .build();
-
-        let norm_lbl = gtk::Label::builder()
-            .label("Loudness Normalization (dynaudnorm)")
-            .css_classes(["track-card-title"])
-            .halign(gtk::Align::Start)
-            .build();
-
-        let norm_sub = gtk::Label::builder()
-            .label("Real-time EBU R128 dynamic normalization to eliminate jarring volume discrepancies between tracks.")
-            .css_classes(["player-artist"])
-            .halign(gtk::Align::Start)
-            .wrap(true)
-            .build();
-
-        norm_text_box.append(&norm_lbl);
-        norm_text_box.append(&norm_sub);
-
-        let switch_normalization = gtk::Switch::builder().valign(gtk::Align::Center).build();
-
-        norm_row.append(&norm_text_box);
-        norm_row.append(&switch_normalization);
-
-        // Row 2: Desktop Notifications
-        let notif_row = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .build();
-
-        let notif_text_box = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(2)
-            .hexpand(true)
-            .build();
-
-        let notif_lbl = gtk::Label::builder()
-            .label("Desktop Notifications")
-            .css_classes(["track-card-title"])
-            .halign(gtk::Align::Start)
-            .build();
-
-        let notif_sub = gtk::Label::builder()
-            .label("Display native FreeDesktop notifications when tracks change while running in the background.")
-            .css_classes(["player-artist"])
-            .halign(gtk::Align::Start)
-            .wrap(true)
-            .build();
-
-        notif_text_box.append(&notif_lbl);
-        notif_text_box.append(&notif_sub);
-
-        let switch_notifications = gtk::Switch::builder()
-            .valign(gtk::Align::Center)
-            .active(true)
-            .build();
-
-        notif_row.append(&notif_text_box);
-        notif_row.append(&switch_notifications);
-
-        // Row 3: Discord Rich Presence
-        let rpc_row = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .build();
-        let rpc_text_box = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(2)
-            .hexpand(true)
-            .build();
-        let rpc_lbl = gtk::Label::builder()
-            .label("Discord Rich Presence")
-            .css_classes(["track-card-title"])
-            .halign(gtk::Align::Start)
-            .build();
-        let rpc_sub = gtk::Label::builder()
-            .label("Show what you're listening to on Discord as 'SoundCloud' with artwork, artist, and live timestamp.")
-            .css_classes(["player-artist"])
-            .halign(gtk::Align::Start)
-            .wrap(true)
-            .build();
-        rpc_text_box.append(&rpc_lbl);
-        rpc_text_box.append(&rpc_sub);
-        let switch_discord_rpc = gtk::Switch::builder()
-            .valign(gtk::Align::Center)
-            .active(true)
-            .build();
-        rpc_row.append(&rpc_text_box);
-        rpc_row.append(&switch_discord_rpc);
-
-        // Row 4: Intercept SoundCloud Web Links
-        let link_row = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .build();
-        let link_text_box = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(2)
-            .hexpand(true)
-            .build();
-        let link_lbl = gtk::Label::builder()
-            .label("Open SoundCloud Links in App")
-            .css_classes(["track-card-title"])
-            .halign(gtk::Align::Start)
-            .build();
-        let link_sub = gtk::Label::builder()
-            .label("When running in the background on Linux, clicking https://soundcloud.com links opens them here instead of your browser (other websites still open in your browser).")
-            .css_classes(["player-artist"])
-            .halign(gtk::Align::Start)
-            .wrap(true)
-            .build();
-        link_text_box.append(&link_lbl);
-        link_text_box.append(&link_sub);
-        let switch_intercept_links = gtk::Switch::builder()
-            .valign(gtk::Align::Center)
-            .active(false)
-            .build();
-        link_row.append(&link_text_box);
-        link_row.append(&switch_intercept_links);
-
-        prefs_group.append(&prefs_title);
-        prefs_group.append(&norm_row);
-        prefs_group.append(&notif_row);
-        prefs_group.append(&rpc_row);
-        #[cfg(target_os = "linux")]
-        prefs_group.append(&link_row);
-        form_box.append(&prefs_group);
+        let btn_advanced =
+            crate::ui::icon_label_button(Icon::Expand, false, "Advanced", &["filter-chip"]);
+        btn_advanced.set_halign(gtk::Align::Start);
+        {
+            let advanced = advanced.clone();
+            btn_advanced.connect_clicked(move |button| {
+                let open = !advanced.reveals_child();
+                advanced.set_reveal_child(open);
+                let icon = if open { Icon::Remove } else { Icon::Expand };
+                crate::ui::set_icon_label(button, icon, false, "Advanced");
+            });
+        }
+        form_box.append(&btn_advanced);
+        form_box.append(&advanced);
 
         // Status Feedback Banner
         let status_label = gtk::Label::builder()
-            .label("Ready")
+            .label(concat!("Version ", env!("CARGO_PKG_VERSION")))
             .css_classes(["player-artist"])
             .halign(gtk::Align::Start)
             .wrap(true)
@@ -870,6 +854,20 @@ impl SettingsView {
             glib::Propagation::Proceed
         });
 
+        let on_preference: Callback<dyn Fn(&'static str, bool)> = Rc::new(RefCell::new(None));
+        for (key, switch) in &preference_switches {
+            let (key, changed) = (*key, Rc::clone(&on_preference));
+            let updating = Rc::clone(&updating_switches);
+            switch.connect_state_set(move |_, state| {
+                if !updating.get()
+                    && let Some(ref cb) = *changed.borrow()
+                {
+                    cb(key, state);
+                }
+                glib::Propagation::Proceed
+            });
+        }
+
         Self {
             container,
             account_stack,
@@ -902,6 +900,7 @@ impl SettingsView {
             switch_notifications,
             switch_discord_rpc,
             switch_intercept_links,
+            preference_switches,
             status_label,
             spinner,
             updating_switches,
@@ -916,6 +915,7 @@ impl SettingsView {
             on_toggle_notifications,
             on_toggle_discord_rpc,
             on_toggle_intercept_links,
+            on_preference,
             on_update_profile,
         }
     }
@@ -1024,6 +1024,21 @@ impl SettingsView {
 
     pub fn connect_clear_cache<F: Fn() + 'static>(&self, f: F) {
         *self.on_clear_cache.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn set_preference(&self, key: &str, active: bool) {
+        self.updating_switches.set(true);
+        for (name, switch) in &self.preference_switches {
+            if *name == key {
+                switch.set_active(active);
+                switch.set_state(active);
+            }
+        }
+        self.updating_switches.set(false);
+    }
+
+    pub fn connect_preference<F: Fn(&'static str, bool) + 'static>(&self, f: F) {
+        *self.on_preference.borrow_mut() = Some(Box::new(f));
     }
 
     pub fn set_audio_normalization(&self, active: bool) {

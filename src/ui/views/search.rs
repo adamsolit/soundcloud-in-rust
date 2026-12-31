@@ -14,6 +14,8 @@ use crate::ui::status;
 use crate::ui::track_row::{self, TrackRowHandlers, TrackRowOptions};
 use crate::ui::views::stream::format_count;
 
+type RecentHook = dyn Fn(&[String]);
+
 pub struct SearchView {
     container: gtk::Box,
     search_entry: gtk::SearchEntry,
@@ -44,7 +46,7 @@ pub struct SearchView {
     loading_more: Rc<std::cell::Cell<bool>>,
     on_load_more: Callback<dyn Fn(String, String, SearchFilter)>,
     recent: Rc<RefCell<Vec<String>>>,
-    on_recent_changed: Callback<dyn Fn(&[String])>,
+    on_recent_changed: Callback<RecentHook>,
 }
 
 const MAX_RECENT: usize = 8;
