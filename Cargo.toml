@@ -1,6 +1,6 @@
 [package]
 name = "cloudpulse"
-version = "1.2.2"
+version = "2.0.0"
 edition = "2024"
 authors = ["adamsolit"]
 description = "Native SoundCloud desktop client for Linux and Windows built with Rust, GTK4, Libadwaita, and MPV"
