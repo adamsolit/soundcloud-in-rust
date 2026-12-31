@@ -34,22 +34,20 @@ fn main() {
         );
         let _ = std::fs::write(&rc_path, rc_content);
 
-        // Try windres first
-        let windres_status = std::process::Command::new("x86_64-w64-mingw32-windres")
-            .arg("-i")
-            .arg(&rc_path)
-            .arg("-O")
-            .arg("coff")
-            .arg("-o")
-            .arg(&obj_path)
-            .status();
-
-        let mut compiled = false;
-        if let Ok(s) = windres_status
-            && s.success()
-        {
-            compiled = true;
-        }
+        // Try windres first; MSYS2 has it under its short name only
+        let mut compiled = ["x86_64-w64-mingw32-windres", "windres"]
+            .iter()
+            .any(|windres| {
+                std::process::Command::new(windres)
+                    .arg("-i")
+                    .arg(&rc_path)
+                    .arg("-O")
+                    .arg("coff")
+                    .arg("-o")
+                    .arg(&obj_path)
+                    .status()
+                    .is_ok_and(|s| s.success())
+            });
 
         if !compiled {
             // Fallback to llvm-rc and llvm-cvtres

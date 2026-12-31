@@ -41,16 +41,17 @@ fn main() {
         }
     }
 
-    // Fast-path Windows single-instance URL forwarding when launched with a SoundCloud URL
+    // Windows: hand over to a copy that is already running, with the SoundCloud URL if there is one
     #[cfg(target_os = "windows")]
     let initial_windows_url: Option<String> = {
         let maybe_url = std::env::args()
             .skip(1)
             .find(|a| cloudpulse::url_handler::is_soundcloud_url(a));
-        if let Some(ref u) = maybe_url {
-            if cloudpulse::url_handler::try_forward_windows_url(u) {
-                return;
-            }
+        let request = maybe_url
+            .as_deref()
+            .unwrap_or(cloudpulse::url_handler::SHOW_WINDOW);
+        if cloudpulse::url_handler::try_forward_windows_url(request) {
+            return;
         }
         maybe_url
     };
@@ -204,8 +205,12 @@ fn main() {
         glib::spawn_future_local(async move {
             while let Some(u) = url_rx.recv().await {
                 if let Some(ref app_ref) = *holder.borrow() {
-                    app_ref.window.window().present();
-                    app_ref.open_soundcloud_url(&u);
+                    if u == cloudpulse::url_handler::SHOW_WINDOW {
+                        app_ref.window.reveal();
+                    } else {
+                        app_ref.window.window().present();
+                        app_ref.open_soundcloud_url(&u);
+                    }
                 }
             }
         });

@@ -390,6 +390,37 @@ fn epoch_ms_now() -> u64 {
         .unwrap_or(0)
 }
 
+/// Makes Windows stop mpv when this app ends, even by crashing. Otherwise the music would play on
+/// with nothing left to stop it. Linux does the same through `PR_SET_PDEATHSIG`.
+#[cfg(windows)]
+fn end_with_this_app(child: &Child) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    // SAFETY: `limits` matches the information class and its size, and outlives the call. The job
+    // is left open on purpose: Windows closes it, and with it mpv, when this process ends.
+    let tied = unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        !job.is_null()
+            && SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                (&raw const limits).cast(),
+                size_of_val(&limits) as u32,
+            ) != 0
+            && AssignProcessToJobObject(job, child.as_raw_handle()) != 0
+    };
+    if !tied {
+        warn!("mpv would keep playing if the app crashed");
+    }
+}
+
 impl MpvDriver {
     pub fn new() -> Result<Self> {
         let rand_id = fastrand::u64(..);
@@ -472,6 +503,8 @@ impl MpvDriver {
         let mut child = cmd
             .spawn()
             .context("Failed to spawn mpv background process")?;
+        #[cfg(windows)]
+        end_with_this_app(&child);
 
         // Wait up to 8000ms for IPC socket/pipe creation, failing early if mpv exits
         let mut connected_cmd = None;

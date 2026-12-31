@@ -74,7 +74,7 @@ pub struct AppState {
     pub playlist_request: LatestRequest,
     pub messages_request: LatestRequest,
     pub queue_save: LatestRequest,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub tray: Rc<RefCell<Option<Rc<crate::tray::Tray>>>>,
     pub commands: UnboundedSender<MprisCommand>,
     /// Playlist orders waiting to be saved, and playlists being saved right now.
@@ -123,7 +123,7 @@ impl Application {
             playlist_request: Default::default(),
             messages_request: Default::default(),
             queue_save: Default::default(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             tray: Default::default(),
             commands,
             pending_orders: Default::default(),
@@ -1941,7 +1941,7 @@ impl Application {
             .settings_view
             .connect_preference(move |key, enabled| {
                 let _ = s_pref.db.set_bool_setting(key, enabled);
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
                 if key == BACKGROUND_SETTING {
                     update_tray(&s_pref);
                 }
@@ -2309,7 +2309,7 @@ impl Application {
             let enabled = self.state.db.get_bool_setting(key, default);
             self.window.settings_view.set_preference(key, enabled);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         update_tray(&self.state);
         check_for_updates(&self.state, &self.window);
 
@@ -2566,13 +2566,21 @@ fn save_session(state: &AppState, window: &MainWindow) {
 /// Takes the window away and lets the music play on.
 fn continue_in_background(state: &AppState, window: &MainWindow) {
     save_session(state, window);
-    // There is no tray icon to click on Windows, so the taskbar keeps the window reachable
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let in_tray = state.tray.borrow().as_ref().is_some_and(|t| t.is_shown());
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    let in_tray = false;
+
+    // Without an icon to click, the taskbar keeps the window reachable
     #[cfg(not(target_os = "linux"))]
-    window.window().minimize();
+    if in_tray {
+        window.window().set_visible(false);
+    } else {
+        window.window().minimize();
+    }
     #[cfg(target_os = "linux")]
     {
         window.window().set_visible(false);
-        let in_tray = state.tray.borrow().as_ref().is_some_and(|t| t.is_shown());
         if !in_tray && let Some(app) = window.window().application() {
             let note = gtk4::gio::Notification::new("SoundCloud is still running");
             note.set_body(Some("Open it again to bring the window back."));
@@ -2582,7 +2590,7 @@ fn continue_in_background(state: &AppState, window: &MainWindow) {
 }
 
 /// Adds or removes the tray icon, to match the setting.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn update_tray(state: &Rc<AppState>) {
     if !state.db.get_bool_setting(BACKGROUND_SETTING, false) {
         state.tray.borrow_mut().take();
@@ -2606,7 +2614,7 @@ fn update_tray(state: &Rc<AppState>) {
 }
 
 /// Shows the current track when pointing at the tray icon.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn update_tray_text(state: &AppState) {
     let Some(tray) = state.tray.borrow().clone() else {
         return;
@@ -2656,6 +2664,8 @@ fn shut_down(state: &AppState, window: &MainWindow) -> ! {
     }
     state.discord.clear();
     state.audio.terminate();
+    #[cfg(target_os = "windows")]
+    crate::tray::remove();
     std::thread::sleep(Duration::from_millis(25)); // Let the Discord thread send its clear
     crate::crash::end();
     std::process::exit(0)
@@ -2698,6 +2708,10 @@ pub(crate) fn send_now_playing_notification(state: &AppState, window: &MainWindo
     if window.window().is_active() {
         return;
     }
+    // GLib has no notifications on Windows
+    #[cfg(target_os = "windows")]
+    crate::tray::notify(&state.commands, &track.title, track.artist_name());
+    #[cfg(not(target_os = "windows"))]
     if let Some(gtk_app) = window.window().application() {
         let notif = gtk4::gio::Notification::new(&track.title);
         notif.set_body(Some(track.artist_name()));

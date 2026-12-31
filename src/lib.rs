@@ -12,7 +12,7 @@ pub mod models;
 pub mod mpris;
 pub mod paths;
 pub mod playback;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod tray;
 pub mod ui;
 pub mod updates;

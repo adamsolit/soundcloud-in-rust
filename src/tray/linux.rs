@@ -1,5 +1,3 @@
-//! The icon in the system tray, shown while the app may run without a window.
-//!
 //! Linux desktops share one protocol for this: a StatusNotifierItem on the session bus, with its
 //! menu published as a `dbusmenu`. Only what tray hosts actually use is implemented.
 
@@ -13,21 +11,12 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::{info, warn};
 
+use super::MENU;
 use crate::mpris::MprisCommand;
 
 const ITEM_PATH: &str = "/StatusNotifierItem";
 const MENU_PATH: &str = "/MenuBar";
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
-
-/// Menu entries by id; ids start at 1 because 0 is the menu itself.
-const MENU: [Option<(&str, MprisCommand)>; 6] = [
-    Some(("Show SoundCloud", MprisCommand::Raise)),
-    Some(("Play / Pause", MprisCommand::PlayPause)),
-    Some(("Next Track", MprisCommand::Next)),
-    Some(("Previous Track", MprisCommand::Previous)),
-    None,
-    Some(("Quit", MprisCommand::Quit)),
-];
 
 type Properties = HashMap<String, OwnedVariant>;
 /// Icon name, icon pixels, title, text.

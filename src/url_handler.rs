@@ -262,13 +262,22 @@ pub fn handle_linux_router_cli(url: &str) -> bool {
 #[cfg(target_os = "windows")]
 const WIN_URL_IPC_PIPE: &str = r"\\.\pipe\cloudpulse_soundcloud_url_ipc";
 
-/// Attempts to forward a SoundCloud URL to an already-running Windows instance.
-/// Returns `true` if the running instance accepted the URL.
+/// Sent instead of a URL when the app is started again: the running copy shows its window.
+#[cfg(target_os = "windows")]
+pub const SHOW_WINDOW: &str = "show-window";
+
+/// Attempts to forward a SoundCloud URL, or `SHOW_WINDOW`, to an already-running Windows instance.
+/// Returns `true` if the running instance accepted it.
 #[cfg(target_os = "windows")]
 pub fn try_forward_windows_url(url: &str) -> bool {
     use std::fs::OpenOptions;
     use std::io::Write;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+
     if let Ok(mut pipe) = OpenOptions::new().write(true).open(WIN_URL_IPC_PIPE) {
+        // Windows lets only the program just started come to the front, unless it passes that on
+        // SAFETY: takes a plain number
+        unsafe { AllowSetForegroundWindow(ASFW_ANY) };
         if writeln!(pipe, "{}", url.trim()).is_ok() {
             let _ = pipe.flush();
             return true;

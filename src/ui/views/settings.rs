@@ -518,7 +518,7 @@ impl SettingsView {
         let mut preference_switches = Vec::new();
         preference_switches.push((
             crate::app::BACKGROUND_SETTING,
-            if cfg!(target_os = "linux") {
+            if cfg!(any(target_os = "linux", target_os = "windows")) {
                 add_switch(
                     "Keep playing when the window is closed",
                     "The app moves to the system tray. Quit from there or with Ctrl+Q.",
