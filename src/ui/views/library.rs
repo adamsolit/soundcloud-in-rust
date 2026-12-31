@@ -172,6 +172,23 @@ impl LibraryView {
         stack.set_visible_child_name("tracks");
         container.append(&stack);
 
+        // An open playlist has its own refresh button, and hides the list this one refreshes
+        let update_refresh = {
+            let (button, stack) = (btn_refresh.downgrade(), stack.downgrade());
+            let playlists = Rc::downgrade(&playlist_view);
+            move || {
+                if let (Some(button), Some(stack), Some(playlists)) =
+                    (button.upgrade(), stack.upgrade(), playlists.upgrade())
+                {
+                    let in_playlist = stack.visible_child_name().as_deref() == Some("playlists")
+                        && playlists.is_detail_visible();
+                    button.set_visible(!in_playlist);
+                }
+            }
+        };
+        playlist_view.connect_page_changed(update_refresh.clone());
+        stack.connect_visible_child_name_notify(move |_| update_refresh());
+
         let current_tab = Rc::new(RefCell::new(LibraryTab::Likes));
         let is_authenticated = Rc::new(std::cell::Cell::new(false));
         let on_play_track: Callback<dyn Fn(Track)> = Rc::new(RefCell::new(None));

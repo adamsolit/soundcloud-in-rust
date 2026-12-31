@@ -67,6 +67,10 @@ pub fn icon_label_button(
 }
 
 pub fn load_css() {
+    // GTK rings the desktop's alert sound when there is nothing left to erase in a text field
+    if let Some(settings) = gtk4::Settings::default() {
+        settings.set_gtk_error_bell(false);
+    }
     theme::apply_theme(theme::current_theme());
 }
 

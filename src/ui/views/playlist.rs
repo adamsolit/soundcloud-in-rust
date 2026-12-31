@@ -483,6 +483,12 @@ impl PlaylistView {
         self.rendered_key.borrow_mut().clear();
     }
 
+    /// Called when a playlist is opened or closed.
+    pub fn connect_page_changed<F: Fn() + 'static>(&self, f: F) {
+        self.view_stack
+            .connect_visible_child_name_notify(move |_| f());
+    }
+
     pub fn is_detail_visible(&self) -> bool {
         self.view_stack.visible_child_name().as_deref() == Some("detail")
     }
