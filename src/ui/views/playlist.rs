@@ -172,6 +172,7 @@ impl PlaylistView {
             .pixel_size(110)
             .paintable(&icons::paintable(Icon::Playlist, false))
             .css_classes(["player-artwork", "artwork-placeholder"])
+            .valign(gtk::Align::Center)
             .build();
 
         let hero_meta = gtk::Box::builder()

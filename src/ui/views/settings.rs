@@ -143,6 +143,7 @@ impl SettingsView {
             .paintable(&icons::paintable(Icon::Person, false))
             .pixel_size(44)
             .css_classes(["track-card-artwork", "artwork-placeholder"])
+            .valign(gtk::Align::Center)
             .build();
 
         let guest_meta = gtk::Box::builder()
@@ -360,6 +361,7 @@ impl SettingsView {
             .pixel_size(48)
             .paintable(&icons::paintable(Icon::Person, false))
             .css_classes(["track-card-artwork", "artwork-placeholder"])
+            .valign(gtk::Align::Center)
             .build();
 
         let btn_choose_avatar = gtk::Button::builder()

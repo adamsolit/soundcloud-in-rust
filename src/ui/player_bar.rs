@@ -1179,6 +1179,7 @@ impl PlayerBar {
                 .pixel_size(36)
                 .paintable(&icons::paintable(Icon::Note, false))
                 .css_classes(["track-card-artwork"])
+                .valign(gtk::Align::Center)
                 .build();
             crate::ui::image_loader::load_into_image(
                 &art,
@@ -1252,6 +1253,7 @@ impl PlayerBar {
                 .pixel_size(36)
                 .paintable(&icons::paintable(Icon::Note, false))
                 .css_classes(["track-card-artwork"])
+                .valign(gtk::Align::Center)
                 .build();
             crate::ui::image_loader::load_into_image(
                 &art,

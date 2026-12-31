@@ -30,38 +30,21 @@ pub struct Playlist {
 }
 
 impl Playlist {
+    /// The playlist's own artwork, else the first picture among its tracks, else its author's. Sized
+    /// like track covers, since SoundCloud links to a 100px version that looks blurry.
     pub fn cover_url(&self) -> Option<String> {
-        if let Some(ref a) = self.artwork_url {
-            let s = a.trim();
-            if !s.is_empty() && s != "null" {
-                return Some(s.to_string());
-            }
-        }
-        for track in &self.tracks {
-            if let Some(ref a) = track.artwork_url {
-                let s = a.trim();
-                if !s.is_empty() && s != "null" {
-                    return Some(s.to_string());
-                }
-            }
-            if let Some(ref u) = track.user
-                && let Some(ref a) = u.avatar_url
-            {
-                let s = a.trim();
-                if !s.is_empty() && s != "null" {
-                    return Some(s.to_string());
-                }
-            }
-        }
-        if let Some(ref u) = self.user
-            && let Some(ref a) = u.avatar_url
-        {
-            let s = a.trim();
-            if !s.is_empty() && s != "null" {
-                return Some(s.to_string());
-            }
-        }
-        None
+        let tracks = self.tracks.iter().flat_map(|track| {
+            let avatar = track.user.as_ref().and_then(|u| u.avatar_url.as_deref());
+            [track.artwork_url.as_deref(), avatar]
+        });
+        let author = self.user.as_ref().and_then(|u| u.avatar_url.as_deref());
+        std::iter::once(self.artwork_url.as_deref())
+            .chain(tracks)
+            .chain([author])
+            .flatten()
+            .map(str::trim)
+            .find(|url| !url.is_empty() && *url != "null")
+            .map(|url| url.replace("-large.", "-t300x300."))
     }
 
     pub fn author_name(&self) -> &str {

@@ -149,6 +149,7 @@ impl UploadView {
             .pixel_size(120)
             .paintable(&icons::paintable(Icon::Note, false))
             .css_classes(["track-card-artwork", "artwork-placeholder"])
+            .halign(gtk::Align::Center)
             .build();
 
         let artwork_btn = gtk::Button::builder()

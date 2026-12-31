@@ -86,6 +86,7 @@ impl TrackDetailView {
             .pixel_size(200)
             .paintable(&icons::paintable(Icon::Note, false))
             .css_classes(["player-artwork", "hero-artwork", "artwork-placeholder"])
+            .valign(gtk::Align::Center)
             .build();
 
         let meta_box = gtk::Box::builder()

@@ -349,14 +349,14 @@ fn test_playlist_cover_resolution() {
         Some("https://i1.sndcdn.com/artworks-playlist.jpg".to_string())
     );
 
-    // Fallback to first track's cover if playlist artwork is None
+    // Falls back to the first track's cover, in a size that stays sharp
     pl.artwork_url = None;
     let track1 = create_dummy_track(10, "Track 1");
     pl.tracks.push(track1);
 
     assert_eq!(
         pl.cover_url(),
-        Some("https://i1.sndcdn.com/artworks-sample-large.jpg".to_string())
+        Some("https://i1.sndcdn.com/artworks-sample-t300x300.jpg".to_string())
     );
 }
 
