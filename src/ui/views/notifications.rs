@@ -144,8 +144,8 @@ impl NotificationsView {
         // User avatar
         let avatar_img = gtk::Image::builder()
             .pixel_size(44)
-            .icon_name("avatar-default-symbolic")
-            .css_classes(["track-card-artwork", "avatar-round"])
+            .paintable(&icons::paintable(Icon::Person, false))
+            .css_classes(["track-card-artwork", "avatar-round", "artwork-placeholder"])
             .valign(gtk::Align::Center)
             .build();
 
@@ -153,7 +153,7 @@ impl NotificationsView {
             crate::ui::image_loader::load_into_image(
                 &avatar_img,
                 user.avatar_url.as_deref(),
-                "avatar-default-symbolic",
+                Icon::Person,
             );
         }
         card.append(&avatar_img);
@@ -191,13 +191,14 @@ impl NotificationsView {
         // If activity has an associated track, show quick play button
         if let Some(target_t) = item.target_track() {
             let play_btn = gtk::Button::builder()
-                .icon_name("media-playback-start-symbolic")
                 .css_classes(["btn-transport-play"])
                 .width_request(34)
                 .height_request(34)
                 .valign(gtk::Align::Center)
                 .tooltip_text("Play track")
                 .build();
+
+            icons::set_on_button(&play_btn, Icon::Play, true);
 
             let play_cb = Rc::clone(&self.on_play_track);
             play_btn.connect_clicked(move |_| {

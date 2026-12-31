@@ -1,4 +1,5 @@
 use crate::ui::Callback;
+use crate::ui::icons::{self, Icon};
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -71,6 +72,17 @@ impl SearchView {
             .css_classes(["sc-search-entry"])
             .hexpand(true)
             .build();
+
+        // GTK builds the entry with a search icon first and a clear icon last
+        for (child, icon) in [
+            (search_entry.first_child(), Icon::Search),
+            (search_entry.last_child(), Icon::Close),
+        ] {
+            if let Some(image) = child.and_downcast::<gtk::Image>() {
+                icons::set_on_image(&image, icon, false);
+                image.set_pixel_size(16);
+            }
+        }
 
         let loading_spinner = gtk::Spinner::builder()
             .spinning(false)
@@ -402,7 +414,7 @@ impl SearchView {
         if tracks.is_empty() {
             self.results_box.append(&if self.explore_loaded.get() {
                 status::message(
-                    "audio-x-generic-symbolic",
+                    Icon::Note,
                     "No recommendations right now",
                     "Try a suggestion above.",
                 )
@@ -432,7 +444,7 @@ impl SearchView {
         if results.collection.is_empty() {
             self.current_tracks.borrow_mut().clear();
             self.results_box.append(&status::message(
-                "system-search-symbolic",
+                Icon::Search,
                 "No matches",
                 "Try another spelling or a different filter.",
             ));
@@ -524,7 +536,7 @@ impl SearchView {
             .build();
 
         let icon = gtk::Image::builder()
-            .icon_name("media-playlist-consecutive-symbolic")
+            .paintable(&icons::paintable(Icon::Playlist, false))
             .pixel_size(44)
             .css_classes(["track-card-artwork"])
             .valign(gtk::Align::Center)
@@ -533,7 +545,7 @@ impl SearchView {
         crate::ui::image_loader::load_into_image(
             &icon,
             playlist.artwork_url.as_deref(),
-            "media-playlist-consecutive-symbolic",
+            Icon::Playlist,
         );
 
         let info_box = gtk::Box::builder()
@@ -587,17 +599,13 @@ impl SearchView {
             .build();
 
         let avatar = gtk::Image::builder()
-            .icon_name("avatar-default-symbolic")
+            .paintable(&icons::paintable(Icon::Person, false))
             .pixel_size(44)
             .css_classes(["track-card-artwork", "avatar-round"])
             .valign(gtk::Align::Center)
             .build();
 
-        crate::ui::image_loader::load_into_image(
-            &avatar,
-            user.avatar_url.as_deref(),
-            "avatar-default-symbolic",
-        );
+        crate::ui::image_loader::load_into_image(&avatar, user.avatar_url.as_deref(), Icon::Person);
 
         let info_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)

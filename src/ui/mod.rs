@@ -18,34 +18,48 @@ pub mod views;
 pub mod waveform_widget;
 pub mod window;
 
+use icons::Icon;
 use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Late-bound view callback slot, e.g. `Callback<dyn Fn(Track)>`.
 pub type Callback<F> = Rc<RefCell<Option<Box<F>>>>;
 
-/// Shows an icon and a text label on a button. Setting `icon_name` on a `gtk::Button` replaces its
-/// label, so buttons that need both must go through this.
-pub fn set_icon_label(button: &gtk4::Button, icon: &str, label: &str) {
+/// Shows an icon and a text label on a button.
+pub fn set_icon_label(button: &gtk4::Button, icon: Icon, filled: bool, label: &str) {
     use gtk4::prelude::*;
-    let content = button
-        .child()
-        .and_downcast::<libadwaita::ButtonContent>()
-        .unwrap_or_else(|| {
-            let content = libadwaita::ButtonContent::new();
-            button.set_child(Some(&content));
-            content
-        });
-    content.set_icon_name(icon);
-    content.set_label(label);
+    let parts = button.child().and_then(|content| {
+        let image = content.first_child().and_downcast::<gtk4::Image>()?;
+        let text = content.last_child().and_downcast::<gtk4::Label>()?;
+        Some((image, text))
+    });
+    let (image, text) = parts.unwrap_or_else(|| {
+        let content = gtk4::Box::builder()
+            .spacing(6)
+            .halign(gtk4::Align::Center)
+            .css_classes(["icon-label"])
+            .build();
+        let (image, text) = (icons::image(icon, 16), gtk4::Label::new(None));
+        content.append(&image);
+        content.append(&text);
+        button.set_child(Some(&content));
+        (image, text)
+    });
+    icons::set_on_image(&image, icon, filled);
+    text.set_label(label);
 }
 
-pub fn icon_label_button(icon: &str, label: &str, css_classes: &[&str]) -> gtk4::Button {
+pub fn icon_label_button(
+    icon: Icon,
+    filled: bool,
+    label: &str,
+    css_classes: &[&str],
+) -> gtk4::Button {
     let button = gtk4::Button::builder()
         .css_classes(css_classes)
         .valign(gtk4::Align::Center)
         .build();
-    set_icon_label(&button, icon, label);
+    set_icon_label(&button, icon, filled, label);
     button
 }
 

@@ -1,4 +1,5 @@
 use crate::ui::Callback;
+use crate::ui::icons::{self, Icon};
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::{Cell, RefCell};
@@ -82,8 +83,8 @@ impl ArtistProfileView {
 
         let avatar_img = gtk::Image::builder()
             .pixel_size(96)
-            .icon_name("avatar-default-symbolic")
-            .css_classes(["artist-avatar", "track-card-artwork"])
+            .paintable(&icons::paintable(Icon::Person, false))
+            .css_classes(["artist-avatar", "track-card-artwork", "artwork-placeholder"])
             .valign(gtk::Align::Center)
             .build();
 
@@ -138,14 +139,10 @@ impl ArtistProfileView {
             .halign(gtk::Align::Start)
             .build();
 
-        let btn_play_all = crate::ui::icon_label_button(
-            "media-playback-start-symbolic",
-            "Play All",
-            &["btn-pill-play"],
-        );
+        let btn_play_all =
+            crate::ui::icon_label_button(Icon::Play, true, "Play All", &["btn-pill-play"]);
 
-        let btn_follow =
-            crate::ui::icon_label_button("list-add-symbolic", "Follow", &["filter-chip"]);
+        let btn_follow = crate::ui::icon_label_button(Icon::Add, false, "Follow", &["filter-chip"]);
 
         actions_row.append(&btn_play_all);
         actions_row.append(&btn_follow);
@@ -244,10 +241,10 @@ impl ArtistProfileView {
                 following_state.set(new_state);
 
                 if new_state {
-                    crate::ui::set_icon_label(&btn_follow_c, "object-select-symbolic", "Following");
+                    crate::ui::set_icon_label(&btn_follow_c, Icon::Check, false, "Following");
                     btn_follow_c.add_css_class("active");
                 } else {
-                    crate::ui::set_icon_label(&btn_follow_c, "list-add-symbolic", "Follow");
+                    crate::ui::set_icon_label(&btn_follow_c, Icon::Add, false, "Follow");
                     btn_follow_c.remove_css_class("active");
                 }
 
@@ -324,7 +321,7 @@ impl ArtistProfileView {
         crate::ui::image_loader::load_into_image(
             &self.avatar_img,
             user.avatar_url.as_deref(),
-            "avatar-default-symbolic",
+            Icon::Person,
         );
 
         // Bio
@@ -348,10 +345,10 @@ impl ArtistProfileView {
     pub fn set_following(&self, following: bool) {
         self.is_following.set(following);
         if following {
-            crate::ui::set_icon_label(&self.btn_follow, "object-select-symbolic", "Following");
+            crate::ui::set_icon_label(&self.btn_follow, Icon::Check, false, "Following");
             self.btn_follow.add_css_class("active");
         } else {
-            crate::ui::set_icon_label(&self.btn_follow, "list-add-symbolic", "Follow");
+            crate::ui::set_icon_label(&self.btn_follow, Icon::Add, false, "Follow");
             self.btn_follow.remove_css_class("active");
         }
     }
@@ -361,11 +358,8 @@ impl ArtistProfileView {
         status::clear(&self.tracks_flow);
 
         if tracks.is_empty() {
-            self.tracks_flow.append(&status::message(
-                "audio-x-generic-symbolic",
-                "No public tracks",
-                "",
-            ));
+            self.tracks_flow
+                .append(&status::message(Icon::Note, "No public tracks", ""));
             return;
         }
 
@@ -399,7 +393,7 @@ impl ArtistProfileView {
         self.stats_lbl.set_label("");
         self.bio_box.set_visible(false);
         self.set_following(false);
-        crate::ui::image_loader::load_into_image(&self.avatar_img, None, "avatar-default-symbolic");
+        crate::ui::image_loader::load_into_image(&self.avatar_img, None, Icon::Person);
         status::clear(&self.tracks_flow);
         self.tracks_flow.append(&status::skeleton_rows(6));
         self.set_loading(true);

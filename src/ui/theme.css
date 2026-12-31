@@ -667,6 +667,10 @@ popover .filter-chip.active {
     background: @text_1;
 }
 
+.icon-label label {
+    font-weight: bold;
+}
+
 /* Non-interactive metadata: genre, timestamps */
 .tag {
     background-color: rgba(255, 255, 255, 0.09);

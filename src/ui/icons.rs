@@ -47,6 +47,15 @@ pub enum Icon {
     Copy,
     Note,
     Playlist,
+    Pause,
+    Check,
+    Close,
+    Shuffle,
+    Edit,
+    Send,
+    History,
+    Bookmark,
+    Warning,
 }
 
 mod imp {
@@ -101,7 +110,10 @@ mod imp {
                 return;
             };
             let bounds = graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
-            let cr = snapshot.append_cairo(&bounds);
+            // GTK misplaces cairo drawings added straight to a scaled snapshot, as when a stylesheet
+            // sets -gtk-icon-transform, so the icon is drawn on its own snapshot first
+            let icon_snapshot = gtk::Snapshot::new();
+            let cr = icon_snapshot.append_cairo(&bounds);
             cr.set_source_rgba(
                 color.red().into(),
                 color.green().into(),
@@ -113,6 +125,10 @@ mod imp {
             cr.scale(size / GRID, size / GRID);
             // Cairo keeps its own error state; a failed icon only stays blank
             let _ = draw(&cr, icon, filled);
+            drop(cr);
+            if let Some(node) = icon_snapshot.to_node() {
+                snapshot.append_node(&node);
+            }
         }
     }
 }
@@ -349,6 +365,82 @@ fn draw(cr: &Context, icon: Icon, filled: bool) -> Result<(), Error> {
             line(cr, &[(3.5, 16.5), (9.5, 16.5)]);
             circle(cr, 15.2, 18.0, 2.6);
             line(cr, &[(17.8, 18.0), (17.8, 10.4), (21.0, 11.8)]);
+            cr.stroke()
+        }
+        Icon::Pause => {
+            rounded_box(cr, 6.0, 4.8, 4.0, 14.4, 1.2);
+            rounded_box(cr, 14.0, 4.8, 4.0, 14.4, 1.2);
+            if filled {
+                cr.fill_preserve()?;
+            }
+            cr.stroke()
+        }
+        Icon::Check => {
+            line(cr, &[(4.5, 12.6), (9.8, 17.8), (19.5, 6.8)]);
+            cr.stroke()
+        }
+        Icon::Close => {
+            line(cr, &[(6.0, 6.0), (18.0, 18.0)]);
+            line(cr, &[(18.0, 6.0), (6.0, 18.0)]);
+            cr.stroke()
+        }
+        Icon::Shuffle => {
+            cr.new_sub_path();
+            cr.move_to(3.0, 17.0);
+            cr.curve_to(11.0, 17.0, 11.0, 7.0, 20.5, 7.0);
+            cr.new_sub_path();
+            cr.move_to(3.0, 7.0);
+            cr.curve_to(6.0, 7.0, 7.8, 8.4, 9.2, 10.0);
+            cr.new_sub_path();
+            cr.move_to(13.2, 14.4);
+            cr.curve_to(14.8, 16.0, 16.8, 17.0, 20.5, 17.0);
+            line(cr, &[(17.8, 4.0), (20.8, 7.0), (17.8, 10.0)]);
+            line(cr, &[(17.8, 14.0), (20.8, 17.0), (17.8, 20.0)]);
+            cr.stroke()
+        }
+        Icon::Edit => {
+            // A pencil
+            polygon(
+                cr,
+                &[
+                    (4.0, 20.0),
+                    (5.0, 15.6),
+                    (16.4, 4.2),
+                    (19.8, 7.6),
+                    (8.4, 19.0),
+                ],
+            );
+            line(cr, &[(13.6, 7.0), (17.0, 10.4)]);
+            cr.stroke()
+        }
+        Icon::Send => {
+            // A paper plane
+            polygon(cr, &[(20.8, 3.2), (14.4, 20.8), (10.6, 13.4), (3.2, 9.6)]);
+            line(cr, &[(10.6, 13.4), (20.8, 3.2)]);
+            cr.stroke()
+        }
+        Icon::History => {
+            circle(cr, 12.0, 12.0, 9.0);
+            line(cr, &[(12.0, 6.8), (12.0, 12.0), (15.6, 14.2)]);
+            cr.stroke()
+        }
+        Icon::Bookmark => {
+            polygon(
+                cr,
+                &[
+                    (6.0, 3.5),
+                    (18.0, 3.5),
+                    (18.0, 20.5),
+                    (12.0, 15.8),
+                    (6.0, 20.5),
+                ],
+            );
+            cr.stroke()
+        }
+        Icon::Warning => {
+            polygon(cr, &[(12.0, 3.6), (21.4, 20.0), (2.6, 20.0)]);
+            line(cr, &[(12.0, 9.8), (12.0, 14.2)]);
+            line(cr, &[(12.0, 17.0), (12.0, 17.1)]);
             cr.stroke()
         }
     }

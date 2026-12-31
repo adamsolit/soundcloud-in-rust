@@ -302,7 +302,7 @@ impl StreamView {
 
         if tracks.is_empty() {
             self.tracks_flow.append(&status::message(
-                "audio-x-generic-symbolic",
+                Icon::Note,
                 "Nothing here right now",
                 "Try another category.",
             ));

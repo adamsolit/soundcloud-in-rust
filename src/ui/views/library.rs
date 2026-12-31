@@ -334,17 +334,17 @@ impl LibraryView {
         if tracks.is_empty() {
             let page = match tab {
                 LibraryTab::Likes if self.is_authenticated.get() => status::message(
-                    "non-starred-symbolic",
+                    Icon::Star,
                     "No liked tracks yet",
                     "Tracks you star show up here.",
                 ),
                 LibraryTab::Likes => status::message(
-                    "non-starred-symbolic",
+                    Icon::Star,
                     "No liked tracks yet",
                     "Sign in from Settings to sync your SoundCloud likes.",
                 ),
                 LibraryTab::History => status::message(
-                    "document-open-recent-symbolic",
+                    Icon::History,
                     "Nothing played yet",
                     "Tracks you listen to show up here.",
                 ),
@@ -451,7 +451,7 @@ impl LibraryView {
 
         if items.is_empty() {
             self.tracks_flow.append(&status::message(
-                "folder-download-symbolic",
+                Icon::Download,
                 "No downloads yet",
                 "Right-click a track and choose Download for Offline.",
             ));

@@ -1,4 +1,5 @@
 use crate::ui::Callback;
+use crate::ui::icons::{self, Icon};
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -72,7 +73,7 @@ impl UploadView {
             .build();
 
         let drop_icon = gtk::Image::builder()
-            .icon_name("document-send-symbolic")
+            .paintable(&icons::paintable(Icon::Upload, false))
             .pixel_size(44)
             .css_classes(["brand-accent"])
             .build();
@@ -146,7 +147,7 @@ impl UploadView {
 
         let artwork_preview = gtk::Image::builder()
             .pixel_size(120)
-            .icon_name("audio-x-generic-symbolic")
+            .paintable(&icons::paintable(Icon::Note, false))
             .css_classes(["track-card-artwork", "artwork-placeholder"])
             .build();
 

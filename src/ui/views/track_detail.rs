@@ -1,4 +1,5 @@
 use crate::ui::Callback;
+use crate::ui::icons::{self, Icon};
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -83,8 +84,8 @@ impl TrackDetailView {
 
         let artwork = gtk::Image::builder()
             .pixel_size(200)
-            .icon_name("audio-x-generic-symbolic")
-            .css_classes(["player-artwork", "hero-artwork"])
+            .paintable(&icons::paintable(Icon::Note, false))
+            .css_classes(["player-artwork", "hero-artwork", "artwork-placeholder"])
             .build();
 
         let meta_box = gtk::Box::builder()
@@ -125,29 +126,25 @@ impl TrackDetailView {
             .spacing(12)
             .build();
 
-        let btn_play = crate::ui::icon_label_button(
-            "media-playback-start-symbolic",
-            "Play",
-            &["btn-pill-play"],
-        );
+        let btn_play = crate::ui::icon_label_button(Icon::Play, true, "Play", &["btn-pill-play"]);
 
         let btn_like = gtk::Button::builder()
-            .icon_name("non-starred-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Like track")
             .build();
+        icons::set_on_button(&btn_like, Icon::Star, false);
 
         let btn_add_playlist = gtk::Button::builder()
-            .icon_name("list-add-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Add to Playlist")
             .build();
+        icons::set_on_button(&btn_add_playlist, Icon::Add, false);
 
         let btn_stash = gtk::Button::builder()
-            .icon_name("folder-download-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Stash track offline")
             .build();
+        icons::set_on_button(&btn_stash, Icon::Download, false);
 
         actions_row.append(&btn_play);
         actions_row.append(&btn_like);
@@ -344,11 +341,11 @@ impl TrackDetailView {
                 is_liked_c.set(next);
                 if next {
                     btn_like_c.add_css_class("btn-heart-liked");
-                    btn_like_c.set_icon_name("starred-symbolic");
+                    icons::set_on_button(&btn_like_c, Icon::Star, true);
                     btn_like_c.set_tooltip_text(Some("Unlike track"));
                 } else {
                     btn_like_c.remove_css_class("btn-heart-liked");
-                    btn_like_c.set_icon_name("non-starred-symbolic");
+                    icons::set_on_button(&btn_like_c, Icon::Star, false);
                     btn_like_c.set_tooltip_text(Some("Like track"));
                 }
                 if let Some(ref cb) = *like_cb.borrow() {
@@ -487,11 +484,7 @@ impl TrackDetailView {
             .set_label(track.genre.as_deref().unwrap_or("SoundCloud"));
 
         let art_url = track.best_artwork_url().or_else(|| track.thumbnail_url());
-        crate::ui::image_loader::load_into_image(
-            &self.artwork,
-            art_url.as_deref(),
-            "audio-x-generic-symbolic",
-        );
+        crate::ui::image_loader::load_into_image(&self.artwork, art_url.as_deref(), Icon::Note);
 
         self.waveform.set_samples(samples);
         self.waveform.set_duration_ms(track.duration);
@@ -509,22 +502,22 @@ impl TrackDetailView {
     /// Shows whether the track on this page is the one playing.
     pub fn set_playing(&self, playing: bool) {
         let (icon, label) = if playing {
-            ("media-playback-pause-symbolic", "Pause")
+            (Icon::Pause, "Pause")
         } else {
-            ("media-playback-start-symbolic", "Play")
+            (Icon::Play, "Play")
         };
-        crate::ui::set_icon_label(&self.btn_play, icon, label);
+        crate::ui::set_icon_label(&self.btn_play, icon, true, label);
     }
 
     pub fn set_liked(&self, liked: bool) {
         self.is_liked.set(liked);
         if liked {
             self.btn_like.add_css_class("btn-heart-liked");
-            self.btn_like.set_icon_name("starred-symbolic");
+            icons::set_on_button(&self.btn_like, Icon::Star, true);
             self.btn_like.set_tooltip_text(Some("Unlike track"));
         } else {
             self.btn_like.remove_css_class("btn-heart-liked");
-            self.btn_like.set_icon_name("non-starred-symbolic");
+            icons::set_on_button(&self.btn_like, Icon::Star, false);
             self.btn_like.set_tooltip_text(Some("Like track"));
         }
     }
@@ -600,14 +593,14 @@ impl TrackDetailView {
             .build();
 
         let avatar = gtk::Image::builder()
-            .icon_name("avatar-default-symbolic")
+            .paintable(&icons::paintable(Icon::Person, false))
             .pixel_size(32)
             .css_classes(["track-card-artwork", "avatar-round"])
             .valign(gtk::Align::Start)
             .build();
 
         let avatar_url = comment.user.as_ref().and_then(|u| u.avatar_url.as_deref());
-        crate::ui::image_loader::load_into_image(&avatar, avatar_url, "avatar-default-symbolic");
+        crate::ui::image_loader::load_into_image(&avatar, avatar_url, Icon::Person);
 
         let content_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -709,12 +702,12 @@ impl TrackDetailView {
 
     pub fn set_stashed(&self, stashed: bool) {
         if stashed {
-            self.btn_stash.set_icon_name("emblem-ok-symbolic");
+            icons::set_on_button(&self.btn_stash, Icon::Check, false);
             self.btn_stash.add_css_class("btn-heart-liked");
             self.btn_stash
                 .set_tooltip_text(Some("Stashed Offline (Click to remove)"));
         } else {
-            self.btn_stash.set_icon_name("folder-download-symbolic");
+            icons::set_on_button(&self.btn_stash, Icon::Download, false);
             self.btn_stash.remove_css_class("btn-heart-liked");
             self.btn_stash.set_tooltip_text(Some("Stash Track Offline"));
         }
@@ -736,7 +729,7 @@ impl TrackDetailView {
 
         if bookmarks.is_empty() {
             self.bookmarks_list.append(&crate::ui::status::message(
-                "bookmark-new-symbolic",
+                Icon::Bookmark,
                 "No bookmarks yet",
                 "Press B while listening to save a moment.",
             ));
@@ -792,18 +785,18 @@ impl TrackDetailView {
             self.attach_jump_handler(&jump_box, bm.timestamp_ms, duration_ms);
 
             let edit_btn = gtk::Button::builder()
-                .icon_name("document-edit-symbolic")
                 .css_classes(["btn-card-like"])
                 .valign(gtk::Align::Center)
                 .tooltip_text("Edit bookmark name")
                 .build();
+            icons::set_on_button(&edit_btn, Icon::Edit, false);
 
             let del_btn = gtk::Button::builder()
-                .icon_name("user-trash-symbolic")
                 .css_classes(["btn-card-like"])
                 .valign(gtk::Align::Center)
                 .tooltip_text("Delete bookmark")
                 .build();
+            icons::set_on_button(&del_btn, Icon::Trash, false);
 
             display_box.append(&jump_box);
             display_box.append(&edit_btn);
@@ -837,11 +830,11 @@ impl TrackDetailView {
                 .build();
 
             let cancel_btn = gtk::Button::builder()
-                .icon_name("window-close-symbolic")
                 .css_classes(["btn-card-like"])
                 .valign(gtk::Align::Center)
                 .tooltip_text("Cancel editing")
                 .build();
+            icons::set_on_button(&cancel_btn, Icon::Close, false);
 
             edit_box.append(&edit_ts_badge);
             edit_box.append(&edit_entry);

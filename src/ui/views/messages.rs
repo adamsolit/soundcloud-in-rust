@@ -123,8 +123,8 @@ impl MessagesView {
 
         let thread_avatar = gtk::Image::builder()
             .pixel_size(40)
-            .icon_name("avatar-default-symbolic")
-            .css_classes(["track-card-artwork", "avatar-round"])
+            .paintable(&icons::paintable(Icon::Person, false))
+            .css_classes(["track-card-artwork", "avatar-round", "artwork-placeholder"])
             .valign(gtk::Align::Center)
             .build();
 
@@ -181,8 +181,7 @@ impl MessagesView {
             .hexpand(true)
             .build();
 
-        let send_btn =
-            crate::ui::icon_label_button("mail-send-symbolic", "Send", &["btn-pill-play"]);
+        let send_btn = crate::ui::icon_label_button(Icon::Send, false, "Send", &["btn-pill-play"]);
 
         compose_row.append(&msg_entry);
         compose_row.append(&send_btn);
@@ -300,15 +299,15 @@ impl MessagesView {
 
             let avatar = gtk::Image::builder()
                 .pixel_size(36)
-                .icon_name("avatar-default-symbolic")
-                .css_classes(["track-card-artwork", "avatar-round"])
+                .paintable(&icons::paintable(Icon::Person, false))
+                .css_classes(["track-card-artwork", "avatar-round", "artwork-placeholder"])
                 .valign(gtk::Align::Center)
                 .build();
 
             crate::ui::image_loader::load_into_image(
                 &avatar,
                 conv.display_avatar(my_id).as_deref(),
-                "avatar-default-symbolic",
+                Icon::Person,
             );
 
             let text_vbox = gtk::Box::builder()
@@ -363,7 +362,7 @@ impl MessagesView {
                     crate::ui::image_loader::load_into_image(
                         &avatar_ref,
                         other_avatar.as_deref(),
-                        "avatar-default-symbolic",
+                        Icon::Person,
                     );
                     header_ref.set_visible(true);
                     compose_ref.set_visible(true);

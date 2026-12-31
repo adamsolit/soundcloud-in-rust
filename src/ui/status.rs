@@ -1,5 +1,6 @@
 //! Centered placeholders for lists that are empty or failed to load.
 
+use crate::ui::icons::{self, Icon};
 use gtk::prelude::*;
 use gtk4 as gtk;
 
@@ -10,7 +11,7 @@ pub fn clear(list: &gtk::Box) {
     }
 }
 
-pub fn message(icon: &str, title: &str, body: &str) -> gtk::Box {
+pub fn message(icon: Icon, title: &str, body: &str) -> gtk::Box {
     let page = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(6)
@@ -21,7 +22,7 @@ pub fn message(icon: &str, title: &str, body: &str) -> gtk::Box {
         .build();
     page.append(
         &gtk::Image::builder()
-            .icon_name(icon)
+            .paintable(&icons::paintable(icon, false))
             .pixel_size(32)
             .margin_bottom(6)
             .css_classes(["status-icon"])
@@ -49,7 +50,7 @@ pub fn message(icon: &str, title: &str, body: &str) -> gtk::Box {
 
 /// Error placeholder with a Retry button.
 pub fn error(title: &str, body: &str, on_retry: impl Fn() + 'static) -> gtk::Box {
-    let page = message("dialog-warning-symbolic", title, body);
+    let page = message(Icon::Warning, title, body);
     let retry = gtk::Button::builder()
         .label("Retry")
         .css_classes(["filter-chip"])

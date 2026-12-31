@@ -80,7 +80,7 @@ impl Sidebar {
         if let Some(ref t) = texture {
             brand_icon.set_paintable(Some(t));
         } else {
-            brand_icon.set_icon_name(Some("audio-x-generic-symbolic"));
+            icons::set_on_image(&brand_icon, Icon::Note, false);
         }
 
         let brand_label = gtk::Label::builder()

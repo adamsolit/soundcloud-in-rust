@@ -1,4 +1,5 @@
 use crate::ui::Callback;
+use crate::ui::icons::{self, Icon};
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
@@ -139,9 +140,9 @@ impl SettingsView {
             .build();
 
         let guest_icon = gtk::Image::builder()
-            .icon_name("avatar-default-symbolic")
+            .paintable(&icons::paintable(Icon::Person, false))
             .pixel_size(44)
-            .css_classes(["track-card-artwork"])
+            .css_classes(["track-card-artwork", "artwork-placeholder"])
             .build();
 
         let guest_meta = gtk::Box::builder()
@@ -279,8 +280,8 @@ impl SettingsView {
 
         let user_avatar = gtk::Image::builder()
             .pixel_size(64)
-            .icon_name("avatar-default-symbolic")
-            .css_classes(["track-card-artwork"])
+            .paintable(&icons::paintable(Icon::Person, false))
+            .css_classes(["track-card-artwork", "artwork-placeholder"])
             .valign(gtk::Align::Center)
             .build();
 
@@ -357,8 +358,8 @@ impl SettingsView {
 
         let avatar_edit_img = gtk::Image::builder()
             .pixel_size(48)
-            .icon_name("avatar-default-symbolic")
-            .css_classes(["track-card-artwork"])
+            .paintable(&icons::paintable(Icon::Person, false))
+            .css_classes(["track-card-artwork", "artwork-placeholder"])
             .build();
 
         let btn_choose_avatar = gtk::Button::builder()
@@ -391,6 +392,7 @@ impl SettingsView {
                     && let Some(path) = file.path()
                 {
                     let path_str = path.to_string_lossy().to_string();
+                    img.remove_css_class("artwork-placeholder");
                     img.set_from_file(Some(&path));
                     *av_p.borrow_mut() = Some(path_str);
                 }
@@ -940,7 +942,7 @@ impl SettingsView {
             crate::ui::image_loader::load_into_image(
                 &self.user_avatar,
                 u.avatar_url.as_deref(),
-                "avatar-default-symbolic",
+                Icon::Person,
             );
 
             // Populate profile edit form
@@ -955,7 +957,7 @@ impl SettingsView {
             crate::ui::image_loader::load_into_image(
                 &self.avatar_edit_img,
                 u.avatar_url.as_deref(),
-                "avatar-default-symbolic",
+                Icon::Person,
             );
 
             self.account_stack.set_visible_child_name("connected");
