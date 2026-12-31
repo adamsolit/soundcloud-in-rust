@@ -2,7 +2,6 @@ pub mod artist_link;
 pub mod context_menu;
 pub mod cover_card;
 pub mod cover_viewer;
-pub mod grow_slot;
 pub mod icons;
 pub mod image_loader;
 pub mod list_filter;

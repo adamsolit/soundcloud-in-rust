@@ -7,7 +7,6 @@ use std::rc::Rc;
 use tracing::info;
 
 use crate::models::track::{Track, format_milliseconds};
-use crate::ui::grow_slot::GrowSlot;
 use crate::ui::waveform_widget::WaveformWidget;
 
 pub struct PlayerBar {
@@ -740,7 +739,7 @@ impl PlayerBar {
         // Assemble row
         container.append(&info_box);
         container.append(&center_box);
-        container.append(&GrowSlot::new(&wave_row, &waveform));
+        container.append(&wave_row);
         container.append(&right_box);
 
         let current_track: Rc<RefCell<Option<Track>>> = Rc::new(RefCell::new(None));
@@ -981,7 +980,7 @@ impl PlayerBar {
         };
         let wave_w = self.waveform.widget().width() as f64;
         let local_x = if wave_w > 20.0 {
-            (pct * wave_w).clamp(10.0, wave_w - 10.0)
+            self.waveform.x_of(pct).clamp(10.0, wave_w - 10.0)
         } else {
             50.0
         };

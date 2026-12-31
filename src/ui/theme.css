@@ -510,6 +510,11 @@ window.mini-player-window {
     background-color: @surface_2;
 }
 
+/* Room for the timeline to grow sideways, taken from the gaps around it */
+.waveform-canvas {
+    margin: 0 -7px;
+}
+
 .waveform-card {
     background: none;
     padding: 0;

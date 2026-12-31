@@ -14,7 +14,10 @@ const BOOKMARK_HOVER_PX: f64 = 7.0;
 /// How long the timeline takes to grow under the pointer.
 const GROW_MS: u32 = 160;
 /// How much bigger the timeline is under the pointer.
-pub const GROWN_SCALE: f64 = 1.25;
+const GROWN_SCALE: f64 = 1.25;
+/// How far the timeline reaches out on each side under the pointer. Less than the gap to its
+/// neighbours, and the same as the negative margin of `.waveform-canvas` in `theme.css`.
+const GROW_SIDE: f64 = 7.0;
 /// Free space above and below the bars together, for the comment dots.
 const BAR_MARGIN: f64 = 8.0;
 
@@ -45,6 +48,17 @@ fn bar_heights(samples: &[f32], bars: usize) -> Vec<f64> {
         .collect()
 }
 
+/// Space left free on each side of the timeline.
+fn side_inset(grown: f64) -> f64 {
+    GROW_SIDE * (1.0 - grown)
+}
+
+/// Which moment of the track, 0 to 1, is drawn at `x`.
+fn fraction_at(x: f64, width: f64, grown: f64) -> f64 {
+    let side = side_inset(grown);
+    ((x - side) / (width - 2.0 * side).max(1.0)).clamp(0.0, 1.0)
+}
+
 fn rounded_rect(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
     cr.new_sub_path();
     cr.arc(x + w - r, y + r, r, -PI / 2.0, 0.0);
@@ -61,13 +75,12 @@ pub struct WaveformWidget {
     bars: Rc<RefCell<Vec<f64>>>,
     progress: Rc<RefCell<f64>>,
     is_dragging: Rc<Cell<bool>>,
+    /// Where the pointer is, in pixels from the widget's edge.
     hover_pos: Rc<RefCell<Option<f64>>>,
     duration_ms: Rc<RefCell<u64>>,
     comments: Rc<RefCell<Vec<(f64, String)>>>,
     bookmarks: Rc<RefCell<Vec<BookmarkMarker>>>,
     seek_callback: Callback<dyn Fn(f64)>,
-    /// Set where the timeline also gets longer. Told how far it has grown, 0 to 1.
-    grown_callback: Callback<dyn Fn(f64)>,
 }
 
 impl WaveformWidget {
@@ -112,17 +125,15 @@ impl WaveformWidget {
         // 0 at rest, 1 fully grown
         let grown = Rc::new(Cell::new(0.0));
         let grown_draw = Rc::clone(&grown);
-        let grown_callback: Callback<dyn Fn(f64)> = Rc::default();
-        let longer_draw = Rc::clone(&grown_callback);
 
         let mut pill_font_desc = gtk::pango::FontDescription::from_string(crate::fonts::FAMILIES);
         pill_font_desc.set_weight(gtk::pango::Weight::Semibold);
         pill_font_desc.set_absolute_size(11.0 * gtk::pango::SCALE as f64);
 
         drawing_area.set_draw_func(move |area, cr, width_i, height_i| {
-            let w = width_i as f64;
+            let rest_w = width_i as f64 - 2.0 * GROW_SIDE;
             let full = height_i as f64;
-            if w <= 10.0 || full - growth <= 5.0 {
+            if rest_w <= 10.0 || full - growth <= 5.0 {
                 return;
             }
             let grown = grown_draw.get();
@@ -130,22 +141,18 @@ impl WaveformWidget {
             let scale = 1.0 + (GROWN_SCALE - 1.0) * grown;
             let bar_width = BAR_WIDTH * scale;
             let top = ((full - h) / 2.0).round();
-            cr.translate(0.0, top);
+            let side = side_inset(grown);
+            let w = width_i as f64 - 2.0 * side;
+            cr.translate(side, top);
 
             let progress_x = *progress_clone.borrow() * w;
-            let hover = *hover_clone.borrow();
+            let hover_x = hover_clone.borrow().map(|x: f64| (x - side).clamp(0.0, w));
 
-            // When the timeline gets longer its bars spread out, so it is the same picture, bigger
-            let step = if longer_draw.borrow().is_some() {
-                BAR_STEP * scale
-            } else {
-                BAR_STEP
-            };
-            let bar_count = (w / step).floor() as usize;
+            // The same bars, spread over the grown length
+            let step = BAR_STEP * w / rest_w;
+            let bar_count = (rest_w / BAR_STEP).floor() as usize;
             let mut bars = bars_clone.borrow_mut();
-            // Rounding may ask for one bar more or less on the way, which would redraw the shape
-            let slack = usize::from(grown > 0.0);
-            if bars.is_empty() || bars.len().abs_diff(bar_count) > slack {
+            if bars.len() != bar_count {
                 *bars = bar_heights(&samples_clone.borrow(), bar_count);
             }
 
@@ -164,7 +171,7 @@ impl WaveformWidget {
                     rounded_rect(
                         cr,
                         // Thicker around its own middle, so it still marks the same moment
-                        (i as f64 + 0.5) * step - (BAR_STEP - BAR_WIDTH + bar_width) / 2.0,
+                        i as f64 * step - (bar_width - BAR_WIDTH) / 2.0,
                         centre - half,
                         bar_width,
                         half * 2.0,
@@ -175,7 +182,6 @@ impl WaveformWidget {
             };
 
             // Played, then what a click would play up to, then the rest
-            let hover_x = hover.map(|f| f * w);
             let preview_end = hover_x.unwrap_or(progress_x).max(progress_x);
             draw_bars(0.0, progress_x, 1.0);
             draw_bars(progress_x, preview_end, 0.5);
@@ -219,7 +225,7 @@ impl WaveformWidget {
             if dur == 0 {
                 return;
             }
-            let position_ms = (hover.unwrap_or(0.0) * dur as f64) as u64;
+            let position_ms = (hover_x / w * dur as f64) as u64;
             let text = format_hover_pill_text(position_ms, hovered_bookmark.map(|b| b.1.as_str()));
             let layout = area.create_pango_layout(Some(&text));
             layout.set_font_description(Some(&pill_font_desc));
@@ -244,7 +250,6 @@ impl WaveformWidget {
         // Grows under the pointer and stays grown while scrubbing outside it
         let area = drawing_area.downgrade();
         let grown_step = Rc::clone(&grown);
-        let grown_tell = Rc::clone(&grown_callback);
         let animation = adw::TimedAnimation::builder()
             .widget(&drawing_area)
             .value_from(0.0)
@@ -253,18 +258,16 @@ impl WaveformWidget {
             .easing(adw::Easing::EaseOutCubic)
             .target(&adw::CallbackAnimationTarget::new(move |value| {
                 grown_step.set(value);
-                if let Some(ref tell) = *grown_tell.borrow() {
-                    tell(value);
-                }
                 if let Some(area) = area.upgrade() {
                     area.queue_draw();
                 }
             }))
             .build();
+        let grown_now = Rc::clone(&grown);
         let grow = Rc::new(move |up: bool| {
             let to = if up { 1.0 } else { 0.0 };
             if animation.value_to() != to {
-                animation.set_value_from(grown.get());
+                animation.set_value_from(grown_now.get());
                 animation.set_value_to(to);
                 animation.play();
             }
@@ -278,6 +281,7 @@ impl WaveformWidget {
         let drag_start_x_begin = Rc::clone(&drag_start_x);
         let da_drag_begin = drawing_area.clone();
         let prog_drag_begin = Rc::clone(&progress);
+        let grown_begin = Rc::clone(&grown);
         let is_drag_begin = Rc::clone(&is_dragging);
         drag_gesture.connect_drag_begin(move |gesture, start_x, _start_y| {
             // Scrubbing must not also drag the window (mini player)
@@ -286,7 +290,7 @@ impl WaveformWidget {
             is_drag_begin.set(true);
             let width = da_drag_begin.width() as f64;
             if width > 0.0 {
-                let pct = (start_x / width).clamp(0.0, 1.0);
+                let pct = fraction_at(start_x, width, grown_begin.get());
                 *prog_drag_begin.borrow_mut() = pct;
                 da_drag_begin.queue_draw();
             }
@@ -294,15 +298,16 @@ impl WaveformWidget {
 
         let da_drag_update = drawing_area.clone();
         let prog_drag_update = Rc::clone(&progress);
+        let grown_update = Rc::clone(&grown);
         let hover_drag_update = Rc::clone(&hover_pos);
         let drag_start_x_update = Rc::clone(&drag_start_x);
         drag_gesture.connect_drag_update(move |_gesture, offset_x, _offset_y| {
             let width = da_drag_update.width() as f64;
             if width > 0.0 {
                 let current_x = *drag_start_x_update.borrow() + offset_x;
-                let pct = (current_x / width).clamp(0.0, 1.0);
+                let pct = fraction_at(current_x, width, grown_update.get());
                 *prog_drag_update.borrow_mut() = pct;
-                *hover_drag_update.borrow_mut() = Some(pct);
+                *hover_drag_update.borrow_mut() = Some(current_x);
                 da_drag_update.queue_draw();
             }
         });
@@ -311,6 +316,7 @@ impl WaveformWidget {
         let prog_drag_end = Rc::clone(&progress);
         let seek_drag_end = Rc::clone(&seek_callback);
         let drag_start_x_end = Rc::clone(&drag_start_x);
+        let grown_end = Rc::clone(&grown);
         let is_drag_end = Rc::clone(&is_dragging);
         let settle = {
             let (motion, grow) = (motion_ctrl.clone(), Rc::clone(&grow));
@@ -326,11 +332,12 @@ impl WaveformWidget {
         let settle_cancel = Rc::clone(&settle);
         drag_gesture.connect_drag_end(move |_gesture, offset_x, _offset_y| {
             is_drag_end.set(false);
+            let grown_at_release = grown_end.get();
             settle();
             let width = da_drag_end.width() as f64;
             if width > 0.0 {
                 let current_x = *drag_start_x_end.borrow() + offset_x;
-                let pct = (current_x / width).clamp(0.0, 1.0);
+                let pct = fraction_at(current_x, width, grown_at_release);
                 *prog_drag_end.borrow_mut() = pct;
                 da_drag_end.queue_draw();
                 if let Some(ref cb) = *seek_drag_end.borrow() {
@@ -355,7 +362,7 @@ impl WaveformWidget {
         motion_ctrl.connect_motion(move |_ctrl, x, _y| {
             let width = da_motion.width() as f64;
             if width > 0.0 {
-                *hover_motion.borrow_mut() = Some((x / width).clamp(0.0, 1.0));
+                *hover_motion.borrow_mut() = Some(x);
                 da_motion.queue_draw();
             }
         });
@@ -373,21 +380,6 @@ impl WaveformWidget {
         });
         drawing_area.add_controller(motion_ctrl);
 
-        // Growing moves the timeline under a pointer that stands still
-        let hover_resize = Rc::clone(&hover_pos);
-        let last_width = Cell::new(0.0);
-        drawing_area.connect_resize(move |_, width, _| {
-            let width = f64::from(width);
-            let before = last_width.replace(width);
-            let mut hover = hover_resize.borrow_mut();
-            if let Some(fraction) = *hover
-                && width > 0.0
-            {
-                let x = fraction * before + (width - before) / 2.0;
-                *hover = Some((x / width).clamp(0.0, 1.0));
-            }
-        });
-
         Self {
             drawing_area,
             samples,
@@ -399,12 +391,17 @@ impl WaveformWidget {
             comments,
             bookmarks,
             seek_callback,
-            grown_callback,
         }
     }
 
     pub fn widget(&self) -> &gtk::DrawingArea {
         &self.drawing_area
+    }
+
+    /// Where a moment of the track, 0 to 1, is drawn at rest, in pixels from the widget's edge.
+    pub fn x_of(&self, fraction: f64) -> f64 {
+        let length = f64::from(self.drawing_area.width()) - 2.0 * GROW_SIDE;
+        GROW_SIDE + fraction * length
     }
 
     pub fn set_duration_ms(&self, ms: u64) {
@@ -445,10 +442,6 @@ impl WaveformWidget {
     pub fn set_bookmarks(&self, bookmark_list: Vec<BookmarkMarker>) {
         *self.bookmarks.borrow_mut() = bookmark_list;
         self.drawing_area.queue_draw();
-    }
-
-    pub fn connect_grown<F: Fn(f64) + 'static>(&self, callback: F) {
-        *self.grown_callback.borrow_mut() = Some(Box::new(callback));
     }
 
     pub fn connect_seek<F>(&self, callback: F)
@@ -501,6 +494,16 @@ mod tests {
         let rendered = format_hover_pill_text(65_000, Some(note));
         assert!(rendered.starts_with("\u{200E}1:05  \u{2068}بداية المقطع"));
         assert!(rendered.ends_with("…\u{2069}"));
+    }
+
+    #[test]
+    fn clicks_hit_what_is_drawn_whether_grown_or_not() {
+        assert_eq!(fraction_at(GROW_SIDE, 514.0, 0.0), 0.0);
+        assert_eq!(fraction_at(514.0 - GROW_SIDE, 514.0, 0.0), 1.0);
+        assert_eq!(fraction_at(0.0, 514.0, 1.0), 0.0);
+        assert_eq!(fraction_at(514.0, 514.0, 1.0), 1.0);
+        assert_eq!(fraction_at(257.0, 514.0, 0.4), 0.5);
+        assert_eq!(fraction_at(-20.0, 514.0, 0.4), 0.0);
     }
 
     #[test]
