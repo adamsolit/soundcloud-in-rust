@@ -56,6 +56,20 @@ pub enum Icon {
     History,
     Bookmark,
     Warning,
+    Previous,
+    Next,
+    Repeat,
+    RepeatOne,
+    More,
+    List,
+    Muted,
+    VolumeLow,
+    VolumeMedium,
+    VolumeHigh,
+    /// Shrinks the window to the mini player.
+    Shrink,
+    /// Brings the full window back.
+    Grow,
 }
 
 mod imp {
@@ -181,6 +195,13 @@ pub fn set_on_button(button: &gtk::Button, icon: Icon, filled: bool) {
             image
         });
     set_on_image(&image, icon, filled);
+}
+
+/// Changes the size of the icon put on `button` by `set_on_button`.
+pub fn resize_on_button(button: &gtk::Button, size: i32) {
+    if let Some(image) = button.child().and_downcast::<gtk::Image>() {
+        image.set_pixel_size(size);
+    }
 }
 
 fn draw(cr: &Context, icon: Icon, filled: bool) -> Result<(), Error> {
@@ -441,6 +462,89 @@ fn draw(cr: &Context, icon: Icon, filled: bool) -> Result<(), Error> {
             polygon(cr, &[(12.0, 3.6), (21.4, 20.0), (2.6, 20.0)]);
             line(cr, &[(12.0, 9.8), (12.0, 14.2)]);
             line(cr, &[(12.0, 17.0), (12.0, 17.1)]);
+            cr.stroke()
+        }
+        Icon::Previous | Icon::Next => {
+            if icon == Icon::Previous {
+                cr.translate(GRID, 0.0);
+                cr.scale(-1.0, 1.0);
+            }
+            polygon(cr, &[(5.5, 6.0), (14.8, 12.0), (5.5, 18.0)]);
+            if filled {
+                cr.fill_preserve()?;
+            }
+            line(cr, &[(18.7, 6.0), (18.7, 18.0)]);
+            cr.stroke()
+        }
+        Icon::Repeat | Icon::RepeatOne => {
+            line(cr, &[(17.4, 3.0), (20.6, 6.2), (17.4, 9.4)]);
+            cr.new_sub_path();
+            cr.move_to(20.2, 6.2);
+            cr.arc_negative(7.0, 9.7, 3.5, PI * 1.5, PI);
+            cr.line_to(3.5, 11.2);
+            line(cr, &[(6.6, 14.6), (3.4, 17.8), (6.6, 21.0)]);
+            cr.new_sub_path();
+            cr.move_to(3.8, 17.8);
+            cr.arc_negative(17.0, 14.3, 3.5, PI / 2.0, 0.0);
+            cr.line_to(20.5, 12.8);
+            if icon == Icon::RepeatOne {
+                cr.stroke()?;
+                cr.set_line_width(1.5);
+                line(cr, &[(10.3, 10.7), (12.4, 9.2), (12.4, 14.9)]);
+            }
+            cr.stroke()
+        }
+        Icon::More => {
+            for x in [5.0, 12.0, 19.0] {
+                circle(cr, x, 12.0, 1.7);
+            }
+            cr.fill()
+        }
+        Icon::List => {
+            for y in [6.0, 12.0, 18.0] {
+                line(cr, &[(8.5, y), (20.5, y)]);
+                line(cr, &[(4.0, y), (4.0, y + 0.1)]);
+            }
+            cr.stroke()
+        }
+        Icon::Muted | Icon::VolumeLow | Icon::VolumeMedium | Icon::VolumeHigh => {
+            polygon(
+                cr,
+                &[
+                    (3.0, 9.4),
+                    (6.6, 9.4),
+                    (11.4, 5.2),
+                    (11.4, 18.8),
+                    (6.6, 14.6),
+                    (3.0, 14.6),
+                ],
+            );
+            if icon == Icon::Muted {
+                line(cr, &[(15.6, 9.4), (20.8, 14.6)]);
+                line(cr, &[(20.8, 9.4), (15.6, 14.6)]);
+            }
+            if matches!(icon, Icon::VolumeMedium | Icon::VolumeHigh) {
+                cr.new_sub_path();
+                cr.arc(11.4, 12.0, 4.8, -0.75, 0.75);
+            }
+            if icon == Icon::VolumeHigh {
+                cr.new_sub_path();
+                cr.arc(11.4, 12.0, 9.0, -0.8, 0.8);
+            }
+            cr.stroke()
+        }
+        Icon::Shrink => {
+            line(cr, &[(20.0, 4.0), (14.0, 10.0)]);
+            line(cr, &[(14.0, 4.8), (14.0, 10.0), (19.2, 10.0)]);
+            line(cr, &[(4.0, 20.0), (10.0, 14.0)]);
+            line(cr, &[(10.0, 19.2), (10.0, 14.0), (4.8, 14.0)]);
+            cr.stroke()
+        }
+        Icon::Grow => {
+            line(cr, &[(14.0, 10.0), (20.0, 4.0)]);
+            line(cr, &[(14.8, 4.0), (20.0, 4.0), (20.0, 9.2)]);
+            line(cr, &[(10.0, 14.0), (4.0, 20.0)]);
+            line(cr, &[(9.2, 20.0), (4.0, 20.0), (4.0, 14.8)]);
             cr.stroke()
         }
     }

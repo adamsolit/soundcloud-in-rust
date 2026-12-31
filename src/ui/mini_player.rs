@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use crate::models::track::{Track, format_milliseconds};
 use crate::ui::artist_link;
+use crate::ui::icons::{self, Icon};
 use crate::ui::waveform_widget::WaveformWidget;
 
 pub struct MiniPlayerWindow {
@@ -57,7 +58,7 @@ impl MiniPlayerWindow {
 
         let artwork = gtk::Image::builder()
             .pixel_size(44)
-            .icon_name("audio-x-generic-symbolic")
+            .paintable(&icons::paintable(Icon::Note, false))
             .css_classes(["mini-player-artwork", "artwork-placeholder"])
             .valign(gtk::Align::Center)
             .build();
@@ -117,43 +118,43 @@ impl MiniPlayerWindow {
             .build();
 
         let btn_like = gtk::Button::builder()
-            .icon_name("non-starred-symbolic")
             .css_classes(["btn-card-like"])
             .valign(gtk::Align::Center)
             .tooltip_text("Like track")
             .build();
+        icons::set_on_button(&btn_like, Icon::Star, false);
 
         let btn_prev = gtk::Button::builder()
-            .icon_name("media-skip-backward-symbolic")
             .css_classes(["btn-transport"])
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .tooltip_text("Previous track")
             .build();
+        icons::set_on_button(&btn_prev, Icon::Previous, true);
 
         let btn_play_pause = gtk::Button::builder()
-            .icon_name("media-playback-start-symbolic")
             .css_classes(["btn-transport-play"])
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .tooltip_text("Play / Pause")
             .build();
+        icons::set_on_button(&btn_play_pause, Icon::Play, true);
 
         let btn_next = gtk::Button::builder()
-            .icon_name("media-skip-forward-symbolic")
             .css_classes(["btn-transport"])
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .tooltip_text("Next track")
             .build();
+        icons::set_on_button(&btn_next, Icon::Next, true);
 
         let btn_restore = gtk::Button::builder()
-            .icon_name("view-restore-symbolic")
             .css_classes(["btn-transport"])
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .tooltip_text("Restore Full Window")
             .build();
+        icons::set_on_button(&btn_restore, Icon::Grow, false);
 
         controls_box.append(&btn_like);
         controls_box.append(&btn_prev);
@@ -221,11 +222,7 @@ impl MiniPlayerWindow {
             .set_label(&format!("0:00 / {}", format_milliseconds(track.duration)));
 
         let art_url = track.thumbnail_url();
-        crate::ui::image_loader::load_into_image(
-            &self.artwork,
-            art_url.as_deref(),
-            "audio-x-generic-symbolic",
-        );
+        crate::ui::image_loader::load_into_image(&self.artwork, art_url.as_deref(), Icon::Note);
 
         self.waveform.set_samples(samples);
         self.waveform.set_duration_ms(track.duration);
@@ -247,12 +244,10 @@ impl MiniPlayerWindow {
     pub fn update_playback_state(&self, is_playing: bool) {
         self.is_playing.set(is_playing);
         if is_playing {
-            self.btn_play_pause
-                .set_icon_name("media-playback-pause-symbolic");
+            icons::set_on_button(&self.btn_play_pause, Icon::Pause, true);
             self.btn_play_pause.set_tooltip_text(Some("Pause"));
         } else {
-            self.btn_play_pause
-                .set_icon_name("media-playback-start-symbolic");
+            icons::set_on_button(&self.btn_play_pause, Icon::Play, true);
             self.btn_play_pause.set_tooltip_text(Some("Play"));
         }
     }
@@ -260,11 +255,11 @@ impl MiniPlayerWindow {
     pub fn set_liked(&self, liked: bool) {
         self.is_liked.set(liked);
         if liked {
-            self.btn_like.set_icon_name("starred-symbolic");
+            icons::set_on_button(&self.btn_like, Icon::Star, true);
             self.btn_like.add_css_class("btn-heart-liked");
             self.btn_like.set_tooltip_text(Some("Unlike track"));
         } else {
-            self.btn_like.set_icon_name("non-starred-symbolic");
+            icons::set_on_button(&self.btn_like, Icon::Star, false);
             self.btn_like.remove_css_class("btn-heart-liked");
             self.btn_like.set_tooltip_text(Some("Like track"));
         }

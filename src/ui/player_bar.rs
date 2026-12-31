@@ -1,3 +1,4 @@
+use crate::ui::icons::{self, Icon};
 use crate::ui::{Callback, artist_link};
 use gtk::prelude::*;
 use gtk4 as gtk;
@@ -65,6 +66,16 @@ impl Default for PlayerBar {
     }
 }
 
+fn set_volume_icon(button: &gtk::Button, volume: f64) {
+    let icon = match volume {
+        v if v <= 0.001 => Icon::Muted,
+        v if v <= 0.33 => Icon::VolumeLow,
+        v if v <= 0.66 => Icon::VolumeMedium,
+        _ => Icon::VolumeHigh,
+    };
+    icons::set_on_button(button, icon, false);
+}
+
 impl PlayerBar {
     pub fn new() -> Self {
         // One row: what is playing, transport, timeline, tools
@@ -116,7 +127,7 @@ impl PlayerBar {
 
         let artwork = gtk::Image::builder()
             .pixel_size(52)
-            .icon_name("audio-x-generic-symbolic")
+            .paintable(&icons::paintable(Icon::Note, false))
             .css_classes(["player-artwork", "artwork-placeholder"])
             .build();
 
@@ -148,12 +159,12 @@ impl PlayerBar {
         titles_vbox.append(&artist_label);
 
         let like_btn = gtk::Button::builder()
-            .icon_name("non-starred-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Like track")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .build();
+        icons::set_on_button(&like_btn, Icon::Star, false);
 
         let btn_cover = gtk::Button::builder()
             .child(&artwork)
@@ -176,23 +187,23 @@ impl PlayerBar {
             .build();
 
         let btn_shuffle = gtk::Button::builder()
-            .icon_name("media-playlist-shuffle-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Shuffle")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .build();
+        icons::set_on_button(&btn_shuffle, Icon::Shuffle, false);
 
         let btn_prev = gtk::Button::builder()
-            .icon_name("media-skip-backward-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Previous Track")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .build();
+        icons::set_on_button(&btn_prev, Icon::Previous, true);
+        icons::resize_on_button(&btn_prev, 20);
 
         let btn_play_pause = gtk::Button::builder()
-            .icon_name("media-playback-start-symbolic")
             .css_classes(["btn-transport-play"])
             .tooltip_text("Play")
             .valign(gtk::Align::Center)
@@ -200,22 +211,25 @@ impl PlayerBar {
             .width_request(38)
             .height_request(38)
             .build();
+        icons::set_on_button(&btn_play_pause, Icon::Play, true);
+        icons::resize_on_button(&btn_play_pause, 22);
 
         let btn_next = gtk::Button::builder()
-            .icon_name("media-skip-forward-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Next Track")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .build();
+        icons::set_on_button(&btn_next, Icon::Next, true);
+        icons::resize_on_button(&btn_next, 20);
 
         let btn_repeat = gtk::Button::builder()
-            .icon_name("media-playlist-repeat-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Repeat")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .build();
+        icons::set_on_button(&btn_repeat, Icon::Repeat, false);
 
         center_box.append(&btn_shuffle);
         center_box.append(&btn_prev);
@@ -234,12 +248,12 @@ impl PlayerBar {
 
         // --- A. Three-dot ... More Button & Popover ---
         let btn_more = gtk::Button::builder()
-            .icon_name("view-more-horizontal-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("More Options")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .build();
+        icons::set_on_button(&btn_more, Icon::More, false);
 
         let more_popover = gtk::Popover::builder()
             .autohide(true)
@@ -259,7 +273,7 @@ impl PlayerBar {
             .width_request(248)
             .build();
 
-        let make_more_item = |icon: &str, label: &str| -> (gtk::Button, gtk::Image, gtk::Label) {
+        let make_more_item = |icon: Icon, label: &str| -> (gtk::Button, gtk::Image, gtk::Label) {
             let row = gtk::Box::builder()
                 .orientation(gtk::Orientation::Horizontal)
                 .spacing(10)
@@ -268,7 +282,7 @@ impl PlayerBar {
                 .margin_top(4)
                 .margin_bottom(4)
                 .build();
-            let img = gtk::Image::builder().icon_name(icon).pixel_size(16).build();
+            let img = icons::image(icon, 16);
             let lbl = gtk::Label::builder()
                 .label(label)
                 .halign(gtk::Align::Start)
@@ -284,20 +298,20 @@ impl PlayerBar {
         };
 
         // Item 1: Add to Playlist
-        let (btn_more_add_playlist, _, _) = make_more_item("list-add-symbolic", "Add to Playlist…");
+        let (btn_more_add_playlist, _, _) = make_more_item(Icon::Add, "Add to Playlist…");
         more_box.append(&btn_more_add_playlist);
 
         // Item 2: Bookmark
-        let (btn_more_bookmark, _, _) = make_more_item("bookmark-new-symbolic", "Add Bookmark (B)");
+        let (btn_more_bookmark, _, _) = make_more_item(Icon::Bookmark, "Add Bookmark (B)");
         more_box.append(&btn_more_bookmark);
 
         // Item 2: Download / Stash
         let (btn_more_stash, more_stash_icon, more_stash_label) =
-            make_more_item("folder-download-symbolic", "Download for Offline");
+            make_more_item(Icon::Download, "Download for Offline");
         more_box.append(&btn_more_stash);
 
         // Item 3: Share link
-        let (share_btn, _, _) = make_more_item("edit-copy-symbolic", "Copy Track Link");
+        let (share_btn, _, _) = make_more_item(Icon::Copy, "Copy Track Link");
         more_box.append(&share_btn);
 
         // Separator
@@ -479,7 +493,7 @@ impl PlayerBar {
             .build();
 
         let bm_icon = gtk::Image::builder()
-            .icon_name("bookmark-new-symbolic")
+            .paintable(&icons::paintable(Icon::Bookmark, false))
             .pixel_size(16)
             .build();
 
@@ -569,12 +583,12 @@ impl PlayerBar {
 
         // --- C. Queue Flyout Button & Popover ---
         let btn_queue = gtk::Button::builder()
-            .icon_name("view-list-bullet-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Up Next & Playback Queue")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .build();
+        icons::set_on_button(&btn_queue, Icon::List, false);
 
         let queue_popover = gtk::Popover::builder()
             .autohide(true)
@@ -641,12 +655,12 @@ impl PlayerBar {
 
         // --- D. Volume Mute Button & Volume Slider ---
         let vol_btn = gtk::Button::builder()
-            .icon_name("audio-volume-high-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Mute")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .build();
+        icons::set_on_button(&vol_btn, Icon::VolumeHigh, false);
 
         let volume_scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.05);
         disable_fine_tune(&volume_scale);
@@ -671,13 +685,7 @@ impl PlayerBar {
                 let prev = saved_vol_click.get();
                 let target = if prev <= 0.05 { 0.75 } else { prev };
                 vol_scale_click.set_value(target);
-                if target > 0.66 {
-                    vol_btn_click.set_icon_name("audio-volume-high-symbolic");
-                } else if target > 0.33 {
-                    vol_btn_click.set_icon_name("audio-volume-medium-symbolic");
-                } else {
-                    vol_btn_click.set_icon_name("audio-volume-low-symbolic");
-                }
+                set_volume_icon(&vol_btn_click, target);
                 vol_btn_click.set_tooltip_text(Some("Mute"));
             } else {
                 // Mute
@@ -687,7 +695,7 @@ impl PlayerBar {
                 }
                 is_muted_click.set(true);
                 vol_scale_click.set_value(0.0);
-                vol_btn_click.set_icon_name("audio-volume-muted-symbolic");
+                set_volume_icon(&vol_btn_click, 0.0);
                 vol_btn_click.set_tooltip_text(Some("Unmute"));
             }
         });
@@ -701,30 +709,24 @@ impl PlayerBar {
             let val = scale.value();
             if val <= 0.001 {
                 is_muted_change.set(true);
-                vol_btn_change.set_icon_name("audio-volume-muted-symbolic");
+                set_volume_icon(&vol_btn_change, 0.0);
                 vol_btn_change.set_tooltip_text(Some("Unmute"));
             } else {
                 is_muted_change.set(false);
                 saved_vol_change.set(val);
-                if val > 0.66 {
-                    vol_btn_change.set_icon_name("audio-volume-high-symbolic");
-                } else if val > 0.33 {
-                    vol_btn_change.set_icon_name("audio-volume-medium-symbolic");
-                } else {
-                    vol_btn_change.set_icon_name("audio-volume-low-symbolic");
-                }
+                set_volume_icon(&vol_btn_change, val);
                 vol_btn_change.set_tooltip_text(Some("Mute"));
             }
         });
 
         // --- E. Mini-Player Mode Button (at the very right, right of volume slider) ---
         let btn_mini = gtk::Button::builder()
-            .icon_name("view-restore-symbolic")
             .css_classes(["btn-transport"])
             .tooltip_text("Toggle Mini-Player Mode (Ctrl+M)")
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .build();
+        icons::set_on_button(&btn_mini, Icon::Shrink, false);
 
         // Right side strictly: [... (more)] [queue] [mute] [volume slider] [minimize]
         right_box.append(&btn_more);
@@ -914,11 +916,7 @@ impl PlayerBar {
         self.time_current.set_label("0:00");
 
         let art_url = track.best_artwork_url().or_else(|| track.thumbnail_url());
-        crate::ui::image_loader::load_into_image(
-            &self.artwork,
-            art_url.as_deref(),
-            "audio-x-generic-symbolic",
-        );
+        crate::ui::image_loader::load_into_image(&self.artwork, art_url.as_deref(), Icon::Note);
         self.btn_cover.set_can_target(self.cover_url().is_some());
         artist_link::set_active(&self.artist_label, track.user_id().is_some());
 
@@ -934,12 +932,10 @@ impl PlayerBar {
     pub fn update_playback_state(&self, playing: bool) {
         *self.is_playing.borrow_mut() = playing;
         if playing {
-            self.btn_play_pause
-                .set_icon_name("media-playback-pause-symbolic");
+            icons::set_on_button(&self.btn_play_pause, Icon::Pause, true);
             self.btn_play_pause.set_tooltip_text(Some("Pause"));
         } else {
-            self.btn_play_pause
-                .set_icon_name("media-playback-start-symbolic");
+            icons::set_on_button(&self.btn_play_pause, Icon::Play, true);
             self.btn_play_pause.set_tooltip_text(Some("Play"));
         }
     }
@@ -957,11 +953,11 @@ impl PlayerBar {
         *self.is_liked.borrow_mut() = liked;
         if liked {
             self.like_btn.add_css_class("btn-heart-liked");
-            self.like_btn.set_icon_name("starred-symbolic");
+            icons::set_on_button(&self.like_btn, Icon::Star, true);
             self.like_btn.set_tooltip_text(Some("Unlike track"));
         } else {
             self.like_btn.remove_css_class("btn-heart-liked");
-            self.like_btn.set_icon_name("non-starred-symbolic");
+            icons::set_on_button(&self.like_btn, Icon::Star, false);
             self.like_btn.set_tooltip_text(Some("Like track"));
         }
     }
@@ -1026,20 +1022,17 @@ impl PlayerBar {
         match mode {
             crate::audio::types::RepeatMode::Off => {
                 self.btn_repeat.remove_css_class("active");
-                self.btn_repeat
-                    .set_icon_name("media-playlist-repeat-symbolic");
+                icons::set_on_button(&self.btn_repeat, Icon::Repeat, false);
                 self.btn_repeat.set_tooltip_text(Some("Repeat: Off"));
             }
             crate::audio::types::RepeatMode::All => {
                 self.btn_repeat.add_css_class("active");
-                self.btn_repeat
-                    .set_icon_name("media-playlist-repeat-symbolic");
+                icons::set_on_button(&self.btn_repeat, Icon::Repeat, false);
                 self.btn_repeat.set_tooltip_text(Some("Repeat: All"));
             }
             crate::audio::types::RepeatMode::One => {
                 self.btn_repeat.add_css_class("active");
-                self.btn_repeat
-                    .set_icon_name("media-playlist-repeat-song-symbolic");
+                icons::set_on_button(&self.btn_repeat, Icon::RepeatOne, false);
                 self.btn_repeat.set_tooltip_text(Some("Repeat: One"));
             }
         }
@@ -1076,17 +1069,17 @@ impl PlayerBar {
             match mode {
                 crate::audio::types::RepeatMode::Off => {
                     btn.remove_css_class("active");
-                    btn.set_icon_name("media-playlist-repeat-symbolic");
+                    icons::set_on_button(&btn, Icon::Repeat, false);
                     btn.set_tooltip_text(Some("Repeat: Off"));
                 }
                 crate::audio::types::RepeatMode::All => {
                     btn.add_css_class("active");
-                    btn.set_icon_name("media-playlist-repeat-symbolic");
+                    icons::set_on_button(&btn, Icon::Repeat, false);
                     btn.set_tooltip_text(Some("Repeat: All"));
                 }
                 crate::audio::types::RepeatMode::One => {
                     btn.add_css_class("active");
-                    btn.set_icon_name("media-playlist-repeat-song-symbolic");
+                    icons::set_on_button(&btn, Icon::RepeatOne, false);
                     btn.set_tooltip_text(Some("Repeat: One"));
                 }
             }
@@ -1132,10 +1125,10 @@ impl PlayerBar {
             *is_liked.borrow_mut() = next;
             if next {
                 like_btn.add_css_class("btn-heart-liked");
-                like_btn.set_icon_name("starred-symbolic");
+                icons::set_on_button(&like_btn, Icon::Star, true);
             } else {
                 like_btn.remove_css_class("btn-heart-liked");
-                like_btn.set_icon_name("non-starred-symbolic");
+                icons::set_on_button(&like_btn, Icon::Star, false);
             }
             f(next);
         });
@@ -1184,13 +1177,13 @@ impl PlayerBar {
 
             let art = gtk::Image::builder()
                 .pixel_size(36)
-                .icon_name("audio-x-generic-symbolic")
+                .paintable(&icons::paintable(Icon::Note, false))
                 .css_classes(["track-card-artwork"])
                 .build();
             crate::ui::image_loader::load_into_image(
                 &art,
                 curr.thumbnail_url().as_deref(),
-                "audio-x-generic-symbolic",
+                Icon::Note,
             );
 
             let meta = gtk::Box::builder()
@@ -1257,13 +1250,13 @@ impl PlayerBar {
 
             let art = gtk::Image::builder()
                 .pixel_size(36)
-                .icon_name("audio-x-generic-symbolic")
+                .paintable(&icons::paintable(Icon::Note, false))
                 .css_classes(["track-card-artwork"])
                 .build();
             crate::ui::image_loader::load_into_image(
                 &art,
                 trk.thumbnail_url().as_deref(),
-                "audio-x-generic-symbolic",
+                Icon::Note,
             );
 
             let meta = gtk::Box::builder()
@@ -1296,11 +1289,11 @@ impl PlayerBar {
                 .build();
 
             let remove_btn = gtk::Button::builder()
-                .icon_name("window-close-symbolic")
                 .css_classes(["btn-card-like"])
                 .valign(gtk::Align::Center)
                 .tooltip_text("Remove from Queue")
                 .build();
+            icons::set_on_button(&remove_btn, Icon::Close, false);
 
             let rem_cb = Rc::clone(&self.on_queue_remove);
             remove_btn.connect_clicked(move |_| {
@@ -1347,13 +1340,11 @@ impl PlayerBar {
     pub fn set_stashed(&self, stashed: bool) {
         *self.is_stashed.borrow_mut() = stashed;
         if stashed {
-            self.more_stash_icon
-                .set_icon_name(Some("emblem-ok-symbolic"));
+            icons::set_on_image(&self.more_stash_icon, Icon::Check, false);
             self.more_stash_label.set_label("Remove Download");
             self.btn_more_stash.add_css_class("btn-heart-liked");
         } else {
-            self.more_stash_icon
-                .set_icon_name(Some("folder-download-symbolic"));
+            icons::set_on_image(&self.more_stash_icon, Icon::Download, false);
             self.more_stash_label.set_label("Download for Offline");
             self.btn_more_stash.remove_css_class("btn-heart-liked");
         }

@@ -206,29 +206,8 @@ pub fn load_into_avatar(avatar: &adw::Avatar, url: Option<&str>) {
     });
 }
 
-/// What an image shows until its artwork arrives.
-#[derive(Clone, Copy)]
-pub enum Fallback {
-    /// An icon from the computer's icon theme.
-    Named(&'static str),
-    Own(Icon),
-}
-
-impl From<&'static str> for Fallback {
-    fn from(name: &'static str) -> Self {
-        Self::Named(name)
-    }
-}
-
-impl From<Icon> for Fallback {
-    fn from(icon: Icon) -> Self {
-        Self::Own(icon)
-    }
-}
-
 /// Loads artwork asynchronously into a `gtk::Image`, showing `fallback` until it arrives.
-pub fn load_into_image(image: &gtk::Image, url: Option<&str>, fallback: impl Into<Fallback>) {
-    let fallback = fallback.into();
+pub fn load_into_image(image: &gtk::Image, url: Option<&str>, fallback: Icon) {
     image.set_overflow(gtk::Overflow::Hidden); // Clips artwork to the CSS corner radius
     load(image, url, move |image, texture| match texture {
         Some(texture) => {
@@ -237,10 +216,7 @@ pub fn load_into_image(image: &gtk::Image, url: Option<&str>, fallback: impl Int
         }
         None => {
             image.add_css_class("artwork-placeholder");
-            match fallback {
-                Fallback::Named(name) => image.set_icon_name(Some(name)),
-                Fallback::Own(icon) => icons::set_on_image(image, icon, false),
-            }
+            icons::set_on_image(image, fallback, false);
         }
     });
 }
