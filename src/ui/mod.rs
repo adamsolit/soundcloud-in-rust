@@ -4,6 +4,8 @@ pub mod cover_card;
 pub mod cover_viewer;
 pub mod icons;
 pub mod image_loader;
+pub mod list_filter;
+pub mod load_more;
 pub mod mini_player;
 pub mod play_key;
 pub mod player_bar;

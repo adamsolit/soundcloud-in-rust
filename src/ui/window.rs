@@ -16,6 +16,8 @@ pub struct MainWindow {
     window: adw::ApplicationWindow,
     toast_overlay: adw::ToastOverlay,
     cover_viewer: CoverViewer,
+    /// The open cover belongs to the player, not to a page.
+    cover_follows_player: std::cell::Cell<bool>,
     sidebar: Rc<Sidebar>,
     view_stack: gtk::Stack,
     player_bar: Rc<PlayerBar>,
@@ -325,6 +327,7 @@ impl MainWindow {
             window,
             toast_overlay,
             cover_viewer,
+            cover_follows_player: Default::default(),
             sidebar,
             view_stack,
             player_bar,
@@ -410,8 +413,15 @@ impl MainWindow {
         if self.cover_viewer.is_open() {
             self.cover_viewer.close();
         } else if let Some(url) = self.player_bar.cover_url() {
+            self.cover_follows_player.set(true);
             self.cover_viewer.open(&url);
         }
+    }
+
+    /// Opens another cover, e.g. a playlist's.
+    pub fn open_cover(&self, url: &str) {
+        self.cover_follows_player.set(false);
+        self.cover_viewer.open(url);
     }
 
     /// Returns whether there was an open cover to close.
@@ -423,6 +433,9 @@ impl MainWindow {
 
     /// Call after the player switched tracks.
     pub fn refresh_cover(&self) {
+        if !self.cover_follows_player.get() {
+            return;
+        }
         self.cover_viewer
             .update(self.player_bar.cover_url().as_deref());
     }

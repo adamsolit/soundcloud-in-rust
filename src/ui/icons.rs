@@ -199,6 +199,20 @@ pub fn set_on_button(button: &gtk::Button, icon: Icon, filled: bool) {
     set_on_image(&image, icon, filled);
 }
 
+/// Gives a search entry the app's own icons.
+pub fn replace_search_icons(entry: &gtk::SearchEntry) {
+    // GTK builds the entry with a search icon first and a clear icon last
+    for (child, icon) in [
+        (entry.first_child(), Icon::Search),
+        (entry.last_child(), Icon::Close),
+    ] {
+        if let Some(image) = child.and_downcast::<gtk::Image>() {
+            set_on_image(&image, icon, false);
+            image.set_pixel_size(16);
+        }
+    }
+}
+
 /// Changes the size of the icon put on `button` by `set_on_button`.
 pub fn resize_on_button(button: &gtk::Button, size: i32) {
     if let Some(image) = button.child().and_downcast::<gtk::Image>() {

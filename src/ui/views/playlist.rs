@@ -10,8 +10,16 @@ use crate::models::playlist::{CreatePlaylistPayload, Playlist};
 use crate::models::track::Track;
 use crate::ui::artist_link;
 use crate::ui::cover_card;
+use crate::ui::list_filter::ListFilter;
 use crate::ui::status;
 use crate::ui::track_row::{self, TrackRowHandlers, TrackRowOptions, TrailingAction};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaylistDownload {
+    Available,
+    Running { done: usize, total: usize },
+    Complete,
+}
 
 pub struct PlaylistView {
     container: gtk::Box,
@@ -25,6 +33,7 @@ pub struct PlaylistView {
     detail_meta: gtk::Label,
     detail_tracks_flow: gtk::Box,
     detail_spinner: gtk::Spinner,
+    btn_download: gtk::Button,
     btn_shuffle: gtk::ToggleButton,
     btn_unlike_playlist: gtk::Button,
     current_detail_playlist: Rc<RefCell<Option<Playlist>>>,
@@ -45,8 +54,13 @@ pub struct PlaylistView {
     on_artist_click: Callback<dyn Fn(u64)>,
     on_stash_track: Callback<dyn Fn(Track)>,
     is_stashed_fn: Callback<dyn Fn(u64) -> bool>,
-    /// Tracks of the open playlist, shared by all of its rows.
+    on_reorder: Callback<dyn Fn(u64, Vec<u64>)>,
+    on_download: Callback<dyn Fn(Playlist)>,
+    on_cover: Callback<dyn Fn(String)>,
+    filter: ListFilter,
+    /// Tracks on screen, in the order they are shown and played; shared by all rows.
     detail_tracks: track_row::SharedTracks,
+    this: RefCell<std::rc::Weak<Self>>,
     /// Fingerprint of the playlist cards on screen; see `set_playlists`.
     rendered_key: RefCell<String>,
 }
@@ -270,16 +284,14 @@ impl PlaylistView {
         let btn_play_all =
             crate::ui::icon_label_button(Icon::Play, true, "Play All", &["btn-pill-play"]);
 
-        let cur_pl_clone = Rc::clone(&current_detail_playlist);
+        let detail_tracks: track_row::SharedTracks = Rc::default();
+        let shown_tracks = Rc::clone(&detail_tracks);
         let play_q_cb = Rc::clone(&on_play_queue);
         let btn_shuffle_c = btn_shuffle.clone();
         btn_play_all.connect_clicked(move |_| {
-            let tracks_opt = cur_pl_clone
-                .borrow()
-                .as_ref()
-                .filter(|pl| !pl.tracks.is_empty())
-                .map(|pl| pl.tracks.clone());
-            if let Some(tracks) = tracks_opt
+            // What is on screen: a filtered or sorted playlist plays that way too
+            let tracks = shown_tracks.borrow().clone();
+            if !tracks.is_empty()
                 && let Some(ref cb) = *play_q_cb.borrow()
             {
                 let is_shuffle = btn_shuffle_c.is_active();
@@ -324,8 +336,23 @@ impl PlaylistView {
             }
         });
 
+        let btn_download =
+            crate::ui::icon_label_button(Icon::Download, false, "Download", &["filter-chip"]);
+        let on_download: Callback<dyn Fn(Playlist)> = Rc::new(RefCell::new(None));
+        {
+            let (playlist, download) =
+                (Rc::clone(&current_detail_playlist), Rc::clone(&on_download));
+            btn_download.connect_clicked(move |_| {
+                let playlist = playlist.borrow().clone();
+                if let (Some(playlist), Some(cb)) = (playlist, &*download.borrow()) {
+                    cb(playlist);
+                }
+            });
+        }
+
         play_actions_row.append(&btn_play_all);
         play_actions_row.append(&btn_shuffle);
+        play_actions_row.append(&btn_download);
         play_actions_row.append(&btn_unlike_playlist);
 
         hero_meta.append(&detail_title);
@@ -333,7 +360,26 @@ impl PlaylistView {
         hero_meta.append(&detail_meta);
         hero_meta.append(&play_actions_row);
 
-        hero_card.append(&detail_artwork);
+        let btn_cover = gtk::Button::builder()
+            .child(&detail_artwork)
+            .css_classes(["cover-open"])
+            .tooltip_text("Show cover")
+            .valign(gtk::Align::Center)
+            .build();
+        let on_cover: Callback<dyn Fn(String)> = Rc::new(RefCell::new(None));
+        {
+            let (playlist, show) = (Rc::clone(&current_detail_playlist), Rc::clone(&on_cover));
+            btn_cover.connect_clicked(move |_| {
+                let cover = playlist
+                    .borrow()
+                    .as_ref()
+                    .and_then(Playlist::large_cover_url);
+                if let (Some(url), Some(cb)) = (cover, &*show.borrow()) {
+                    cb(url);
+                }
+            });
+        }
+        hero_card.append(&btn_cover);
         hero_card.append(&hero_meta);
         detail_content.append(&hero_card);
 
@@ -343,6 +389,8 @@ impl PlaylistView {
             .hexpand(true)
             .build();
 
+        let filter = ListFilter::new("Playlist order", "Reverse order");
+        detail_content.append(filter.widget());
         detail_content.append(&detail_tracks_flow);
 
         view_stack.add_named(&list_page, Some("list"));
@@ -374,6 +422,7 @@ impl PlaylistView {
             detail_meta,
             detail_tracks_flow,
             detail_spinner,
+            btn_download,
             btn_shuffle,
             btn_unlike_playlist,
             current_detail_playlist,
@@ -393,9 +442,27 @@ impl PlaylistView {
             on_artist_click,
             on_stash_track,
             is_stashed_fn,
-            detail_tracks: Default::default(),
+            on_reorder: Rc::new(RefCell::new(None)),
+            on_download,
+            on_cover,
+            filter,
+            detail_tracks,
+            this: Default::default(),
             rendered_key: RefCell::new(String::new()),
         }
+    }
+
+    /// Redraws the tracks when the filter changes. Needs the shared handle, so it is separate from
+    /// `new`.
+    pub fn enable_filter(self: &Rc<Self>) {
+        let view = Rc::downgrade(self);
+        self.filter.connect_changed(move || {
+            if let Some(view) = view.upgrade() {
+                view.render_tracks();
+            }
+        });
+        // Dragging a row needs the handle as well
+        *self.this.borrow_mut() = Rc::downgrade(self);
     }
 
     pub fn widget(&self) -> &gtk::Box {
@@ -530,6 +597,7 @@ impl PlaylistView {
         self.detail_page.vadjustment().set_value(0.0);
         *self.current_detail_playlist.borrow_mut() = None;
         self.detail_tracks.borrow_mut().clear();
+        self.filter.set_visible(false);
         self.detail_title.set_label("Loading…");
         self.detail_author.set_label("");
         artist_link::set_active(&self.detail_author, false);
@@ -553,10 +621,10 @@ impl PlaylistView {
             playlist.owner_id().is_some() && playlist.owner_id() == self.current_user_id.get();
         let playlist_id = playlist.id;
         let previous = self.current_detail_playlist.replace(Some(playlist.clone()));
-        if previous.is_some_and(|p| p.id != playlist_id) {
+        if previous.is_none_or(|p| p.id != playlist_id) {
             self.detail_page.vadjustment().set_value(0.0);
+            self.filter.reset();
         }
-        *self.detail_tracks.borrow_mut() = playlist.tracks.clone();
 
         self.detail_title.set_label(&playlist.title);
         self.detail_author
@@ -589,51 +657,143 @@ impl PlaylistView {
             Icon::Playlist,
         );
 
-        // Populate all tracks
-        while let Some(child) = self.detail_tracks_flow.first_child() {
-            self.detail_tracks_flow.remove(&child);
-        }
+        self.filter.set_visible(!playlist.tracks.is_empty());
+        self.render_tracks();
+        self.view_stack.set_visible_child_name("detail");
+    }
+
+    fn is_owned(&self, playlist: &Playlist) -> bool {
+        playlist.owner_id().is_some() && playlist.owner_id() == self.current_user_id.get()
+    }
+
+    fn render_tracks(&self) {
+        let open = self.current_detail_playlist.borrow();
+        let Some(ref playlist) = *open else { return };
+        let playlist_id = playlist.id;
+        let is_owned = self.is_owned(playlist);
+        let shown = self.filter.arrange(&playlist.tracks);
+        *self.detail_tracks.borrow_mut() =
+            shown.iter().map(|&i| playlist.tracks[i].clone()).collect();
+        status::clear(&self.detail_tracks_flow);
 
         if playlist.tracks.is_empty() {
-            let empty_lbl = gtk::Label::builder()
-                .label("This playlist has no tracks yet. Right-click any track and choose 'Add to Playlist...' to add tracks.")
-                .css_classes(["player-artist"])
-                .margin_top(20)
-                .wrap(true)
-                .build();
-            self.detail_tracks_flow.append(&empty_lbl);
-        } else {
-            let handlers = self.row_handlers();
-            for (index, track) in playlist.tracks.iter().enumerate() {
-                let track_id = track.id;
-                let remove = Rc::clone(&self.on_remove_track);
-                let options = TrackRowOptions {
-                    liked: track.user_favorite.unwrap_or(false),
-                    numbered: true,
-                    trailing: is_owned.then(|| TrailingAction {
-                        icon: Icon::Remove,
-                        filled: false,
-                        tooltip: "Remove from playlist",
-                        on_click: Box::new(move |row: &gtk::Box| {
-                            row.set_visible(false);
-                            if let Some(ref cb) = *remove.borrow() {
-                                cb(playlist_id, track_id);
-                            }
-                        }),
-                    }),
-                    ..Default::default()
-                };
-                self.detail_tracks_flow.append(&track_row::build(
-                    &self.detail_tracks,
-                    index,
-                    track,
-                    &handlers,
-                    options,
-                ));
-            }
+            self.detail_tracks_flow.append(&status::message(
+                Icon::Playlist,
+                "This playlist is empty",
+                "Right-click any track and choose Add to Playlist.",
+            ));
+            return;
+        }
+        if shown.is_empty() {
+            self.detail_tracks_flow.append(&status::message(
+                Icon::Search,
+                "No matches",
+                "Nothing in this playlist has that in its title or artist.",
+            ));
+            return;
         }
 
-        self.view_stack.set_visible_child_name("detail");
+        // Only a complete list in its own order can be rearranged
+        let movable = is_owned && self.filter.is_neutral();
+        let handlers = self.row_handlers();
+        for (index, &original) in shown.iter().enumerate() {
+            let track = &playlist.tracks[original];
+            let track_id = track.id;
+            let remove = Rc::clone(&self.on_remove_track);
+            let options = TrackRowOptions {
+                liked: track.user_favorite.unwrap_or(false),
+                number: Some(original + 1),
+                trailing: is_owned.then(|| TrailingAction {
+                    icon: Icon::Remove,
+                    filled: false,
+                    tooltip: "Remove from playlist",
+                    on_click: Box::new(move |row: &gtk::Box| {
+                        row.set_visible(false);
+                        if let Some(ref cb) = *remove.borrow() {
+                            cb(playlist_id, track_id);
+                        }
+                    }),
+                }),
+                ..Default::default()
+            };
+            let row = track_row::build(&self.detail_tracks, index, track, &handlers, options);
+            if movable {
+                let view = self.this.borrow().clone();
+                crate::ui::reorder::attach(
+                    &row,
+                    index,
+                    Rc::new(move |from, to| {
+                        if let Some(view) = view.upgrade() {
+                            view.move_track(playlist_id, from, to);
+                        }
+                    }),
+                );
+            }
+            self.detail_tracks_flow.append(&row);
+        }
+    }
+
+    fn move_track(&self, playlist_id: u64, from: usize, to: usize) {
+        let ids: Vec<u64> = {
+            let mut open = self.current_detail_playlist.borrow_mut();
+            let Some(playlist) = open.as_mut().filter(|p| p.id == playlist_id) else {
+                return;
+            };
+            if from >= playlist.tracks.len() || to >= playlist.tracks.len() {
+                return;
+            }
+            let track = playlist.tracks.remove(from);
+            playlist.tracks.insert(to, track);
+            playlist.tracks.iter().map(|t| t.id).collect()
+        };
+        self.render_tracks();
+        if let Some(ref cb) = *self.on_reorder.borrow() {
+            cb(playlist_id, ids);
+        }
+    }
+
+    /// Shows how far the download of the open playlist is.
+    pub fn show_download(&self, state: PlaylistDownload) {
+        let (icon, label, tooltip) = match state {
+            PlaylistDownload::Available => (
+                Icon::Download,
+                "Download".to_string(),
+                "Save every track for listening offline",
+            ),
+            PlaylistDownload::Running { done, total } => (
+                Icon::Close,
+                format!("Downloading {done}/{total}"),
+                "Click to stop",
+            ),
+            PlaylistDownload::Complete => (
+                Icon::Check,
+                "Downloaded".to_string(),
+                "Every track is available offline",
+            ),
+        };
+        crate::ui::set_icon_label(&self.btn_download, icon, false, &label);
+        self.btn_download.set_tooltip_text(Some(tooltip));
+        self.btn_download
+            .set_sensitive(state != PlaylistDownload::Complete);
+    }
+
+    pub fn current_detail_tracks(&self) -> Vec<u64> {
+        let open = self.current_detail_playlist.borrow();
+        open.as_ref()
+            .map(|p| p.tracks.iter().map(|t| t.id).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn connect_reorder<F: Fn(u64, Vec<u64>) + 'static>(&self, f: F) {
+        *self.on_reorder.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_download<F: Fn(Playlist) + 'static>(&self, f: F) {
+        *self.on_download.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_cover_clicked<F: Fn(String) + 'static>(&self, f: F) {
+        *self.on_cover.borrow_mut() = Some(Box::new(f));
     }
 
     fn row_handlers(&self) -> TrackRowHandlers {

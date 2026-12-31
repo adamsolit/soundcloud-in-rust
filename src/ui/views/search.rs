@@ -39,6 +39,26 @@ pub struct SearchView {
     explore_suggestions: Rc<RefCell<Vec<String>>>,
     explore_loaded: Rc<std::cell::Cell<bool>>,
     showing_results: std::cell::Cell<bool>,
+    /// Address of the next page of results; `None` when there are no more.
+    next_page: Rc<RefCell<Option<String>>>,
+    loading_more: Rc<std::cell::Cell<bool>>,
+    on_load_more: Callback<dyn Fn(String, String, SearchFilter)>,
+    recent: Rc<RefCell<Vec<String>>>,
+    on_recent_changed: Callback<dyn Fn(&[String])>,
+}
+
+const MAX_RECENT: usize = 8;
+
+/// Puts `query` at the front of the recent searches.
+fn push_recent(recent: &mut Vec<String>, query: &str) {
+    let query = query.trim();
+    if query.chars().count() < 2 || crate::url_handler::is_soundcloud_url(query) {
+        return;
+    }
+    let lower = query.to_lowercase();
+    recent.retain(|old| old.to_lowercase() != lower);
+    recent.insert(0, query.to_string());
+    recent.truncate(MAX_RECENT);
 }
 
 impl Default for SearchView {
@@ -74,16 +94,7 @@ impl SearchView {
             .hexpand(true)
             .build();
 
-        // GTK builds the entry with a search icon first and a clear icon last
-        for (child, icon) in [
-            (search_entry.first_child(), Icon::Search),
-            (search_entry.last_child(), Icon::Close),
-        ] {
-            if let Some(image) = child.and_downcast::<gtk::Image>() {
-                icons::set_on_image(&image, icon, false);
-                image.set_pixel_size(16);
-            }
-        }
+        icons::replace_search_icons(&search_entry);
 
         let loading_spinner = gtk::Spinner::builder()
             .spinning(false)
@@ -253,9 +264,63 @@ impl SearchView {
             explore_suggestions,
             explore_loaded,
             showing_results: Default::default(),
+            next_page: Default::default(),
+            loading_more: Default::default(),
+            on_load_more: Rc::new(RefCell::new(None)),
+            recent: Default::default(),
+            on_recent_changed: Rc::new(RefCell::new(None)),
         };
+        {
+            let (next, loading) = (Rc::clone(&view.next_page), Rc::clone(&view.loading_more));
+            let (query, filter) = (
+                Rc::clone(&view.current_query),
+                Rc::clone(&view.current_filter),
+            );
+            let load = Rc::clone(&view.on_load_more);
+            crate::ui::load_more::attach(&scrolled, move || {
+                let page = next.borrow().clone();
+                if let Some(page) = page
+                    && !loading.replace(true)
+                    && let Some(ref cb) = *load.borrow()
+                {
+                    cb(page, query.borrow().clone(), *filter.borrow());
+                }
+            });
+        }
+        {
+            // Enter marks a search worth keeping, unlike every half-typed word
+            let remember = view.remember_query();
+            view.search_entry.connect_activate(move |_| remember());
+        }
         view.render_explore();
         view
+    }
+
+    /// A handler that adds the current query to the recent searches.
+    fn remember_query(&self) -> impl Fn() + 'static {
+        let (query, recent) = (Rc::clone(&self.current_query), Rc::clone(&self.recent));
+        let changed = Rc::clone(&self.on_recent_changed);
+        move || {
+            push_recent(&mut recent.borrow_mut(), &query.borrow());
+            if let Some(ref cb) = *changed.borrow() {
+                cb(&recent.borrow());
+            }
+        }
+    }
+
+    pub fn set_recent(&self, recent: Vec<String>) {
+        *self.recent.borrow_mut() = recent;
+        if self.current_query.borrow().is_empty() {
+            self.render_explore();
+        }
+    }
+
+    pub fn connect_recent_changed<F: Fn(&[String]) + 'static>(&self, f: F) {
+        *self.on_recent_changed.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_load_more<F: Fn(String, String, SearchFilter) + 'static>(&self, f: F) {
+        *self.on_load_more.borrow_mut() = Some(Box::new(f));
     }
 
     pub fn focus_search(&self) {
@@ -323,11 +388,18 @@ impl SearchView {
 
     pub fn render_explore(&self) {
         self.showing_results.set(false);
+        self.next_page.borrow_mut().take();
         self.filter_box.set_visible(false);
         self.reset_filter_to_all();
 
         while let Some(child) = self.results_box.first_child() {
             self.results_box.remove(&child);
+        }
+
+        let recent = self.recent.borrow().clone();
+        if !recent.is_empty() {
+            self.results_box.append(&self.recent_header());
+            self.results_box.append(&self.chip_row(recent));
         }
 
         // 1. Suggested searches / Explore chips
@@ -338,21 +410,6 @@ impl SearchView {
             .margin_top(4)
             .build();
         self.results_box.append(&suggest_header);
-
-        // One scrollable line, like the category bar on Discover: a FlowBox aligns chips of very
-        // different widths to a grid, which leaves uneven gaps
-        let chips_flow = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(8)
-            .build();
-        let chips_scroller = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Automatic)
-            .vscrollbar_policy(gtk::PolicyType::Never)
-            .min_content_height(34)
-            .margin_bottom(6)
-            .child(&chips_flow)
-            .build();
-        crate::ui::smooth_scroll::attach(&chips_scroller);
 
         let custom_suggestions = self.explore_suggestions.borrow().clone();
         let suggestions: Vec<String> = if !custom_suggestions.is_empty() {
@@ -373,34 +430,7 @@ impl SearchView {
             .collect()
         };
 
-        for term in suggestions {
-            let chip = gtk::Button::builder()
-                .label(&term)
-                .css_classes(["filter-chip"])
-                .halign(gtk::Align::Start)
-                .build();
-            let entry_c = self.search_entry.clone();
-            let filter_box_c = self.filter_box.clone();
-            let q_store = Rc::clone(&self.current_query);
-            let f_store = Rc::clone(&self.current_filter);
-            let search_cb = Rc::clone(&self.on_search);
-            let gen_store = Rc::clone(&self.search_generation);
-            let term_c = term.clone();
-            chip.connect_clicked(move |_| {
-                entry_c.set_text(&term_c);
-                entry_c.set_position(-1);
-                // Cancel the 300ms debounce scheduled by set_text so we only fire once immediately
-                gen_store.set(gen_store.get().wrapping_add(1));
-                *q_store.borrow_mut() = term_c.clone();
-                filter_box_c.set_visible(true);
-                let filter = *f_store.borrow();
-                if let Some(ref cb) = *search_cb.borrow() {
-                    cb(term_c.clone(), filter);
-                }
-            });
-            chips_flow.append(&chip);
-        }
-        self.results_box.append(&chips_scroller);
+        self.results_box.append(&self.chip_row(suggestions));
 
         // 2. Recommended / Trending tracks
         let rec_header = gtk::Label::builder()
@@ -436,8 +466,93 @@ impl SearchView {
         self.results_box.append(&grid);
     }
 
+    /// Suggested searches on one scrollable line, like the category bar on Discover: a FlowBox
+    /// aligns chips of very different widths to a grid, which leaves uneven gaps.
+    fn chip_row(&self, terms: Vec<String>) -> gtk::ScrolledWindow {
+        let chips_flow = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(8)
+            .build();
+        let chips_scroller = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Automatic)
+            .vscrollbar_policy(gtk::PolicyType::Never)
+            .min_content_height(34)
+            .margin_bottom(6)
+            .child(&chips_flow)
+            .build();
+        crate::ui::smooth_scroll::attach(&chips_scroller);
+        for term in terms {
+            let chip = gtk::Button::builder()
+                .label(&term)
+                .css_classes(["filter-chip"])
+                .halign(gtk::Align::Start)
+                .build();
+            let entry_c = self.search_entry.clone();
+            let filter_box_c = self.filter_box.clone();
+            let q_store = Rc::clone(&self.current_query);
+            let f_store = Rc::clone(&self.current_filter);
+            let search_cb = Rc::clone(&self.on_search);
+            let gen_store = Rc::clone(&self.search_generation);
+            let term_c = term.clone();
+            chip.connect_clicked(move |_| {
+                entry_c.set_text(&term_c);
+                entry_c.set_position(-1);
+                // Cancel the 300ms debounce scheduled by set_text so we only fire once immediately
+                gen_store.set(gen_store.get().wrapping_add(1));
+                *q_store.borrow_mut() = term_c.clone();
+                filter_box_c.set_visible(true);
+                let filter = *f_store.borrow();
+                if let Some(ref cb) = *search_cb.borrow() {
+                    cb(term_c.clone(), filter);
+                }
+            });
+            chips_flow.append(&chip);
+        }
+        chips_scroller
+    }
+
+    fn recent_header(&self) -> gtk::Box {
+        let header = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(8)
+            .margin_top(4)
+            .build();
+        header.append(
+            &gtk::Label::builder()
+                .label("Recent searches")
+                .css_classes(["section-label"])
+                .halign(gtk::Align::Start)
+                .build(),
+        );
+        let clear = gtk::Button::builder()
+            .css_classes(["btn-card-like"])
+            .tooltip_text("Clear recent searches")
+            .valign(gtk::Align::Center)
+            .build();
+        icons::set_on_button(&clear, Icon::Close, false);
+        icons::resize_on_button(&clear, 14);
+        let (recent, changed) = (Rc::clone(&self.recent), Rc::clone(&self.on_recent_changed));
+        let weak = header.downgrade();
+        clear.connect_clicked(move |_| {
+            recent.borrow_mut().clear();
+            if let Some(ref cb) = *changed.borrow() {
+                cb(&[]);
+            }
+            if let Some(header) = weak.upgrade() {
+                if let Some(chips) = header.next_sibling() {
+                    chips.set_visible(false);
+                }
+                header.set_visible(false);
+            }
+        });
+        header.append(&clear);
+        header
+    }
+
     pub fn set_results(&self, results: SearchResults) {
         self.filter_box.set_visible(true);
+        self.loading_more.set(false);
+        *self.next_page.borrow_mut() = results.next_href.clone();
         while let Some(child) = self.results_box.first_child() {
             self.results_box.remove(&child);
         }
@@ -452,16 +567,37 @@ impl SearchView {
             return;
         }
 
-        let mut tracks_list = Vec::new();
-        for item in &results.collection {
-            if let SearchResultItem::Track(t) = item {
-                tracks_list.push(t.clone());
-            }
-        }
-        *self.current_tracks.borrow_mut() = tracks_list;
+        self.current_tracks.borrow_mut().clear();
+        self.append_items(results.collection);
+    }
 
-        let mut track_idx = 0;
-        for item in results.collection {
+    /// Adds the page that was loaded from `page`, unless other results are on screen by now.
+    pub fn append_results(&self, page: &str, results: SearchResults) {
+        if self.next_page.borrow().as_deref() != Some(page) {
+            return;
+        }
+        *self.next_page.borrow_mut() = results.next_href;
+        self.append_items(results.collection);
+        self.loading_more.set(false);
+    }
+
+    /// Gives up on further pages until the next search.
+    pub fn stop_loading_more(&self) {
+        self.next_page.borrow_mut().take();
+        self.loading_more.set(false);
+    }
+
+    fn append_items(&self, items: Vec<SearchResultItem>) {
+        // All tracks first: a row plays the shared list, so it has to be complete
+        let first = self.current_tracks.borrow().len();
+        self.current_tracks
+            .borrow_mut()
+            .extend(items.iter().filter_map(|item| match item {
+                SearchResultItem::Track(track) => Some(track.clone()),
+                _ => None,
+            }));
+        let mut track_idx = first;
+        for item in items {
             match item {
                 SearchResultItem::Track(track) => {
                     let card = self.create_track_row(track, track_idx);
@@ -665,7 +801,11 @@ impl SearchView {
     }
 
     pub fn connect_play_queue<F: Fn(Vec<Track>, usize) + 'static>(&self, f: F) {
-        *self.on_play_queue.borrow_mut() = Some(Box::new(f));
+        let remember = self.remember_query();
+        *self.on_play_queue.borrow_mut() = Some(Box::new(move |tracks, index| {
+            remember();
+            f(tracks, index);
+        }));
     }
 
     pub fn connect_like_track<F: Fn(Track, bool) + 'static>(&self, f: F) {
@@ -673,11 +813,19 @@ impl SearchView {
     }
 
     pub fn connect_select_track<F: Fn(Track) + 'static>(&self, f: F) {
-        *self.on_select_track.borrow_mut() = Some(Box::new(f));
+        let remember = self.remember_query();
+        *self.on_select_track.borrow_mut() = Some(Box::new(move |track| {
+            remember();
+            f(track);
+        }));
     }
 
     pub fn connect_select_user<F: Fn(u64) + 'static>(&self, f: F) {
-        *self.on_select_user.borrow_mut() = Some(Box::new(f));
+        let remember = self.remember_query();
+        *self.on_select_user.borrow_mut() = Some(Box::new(move |user| {
+            remember();
+            f(user);
+        }));
     }
 
     pub fn connect_stash_track<F: Fn(Track) + 'static>(&self, f: F) {
@@ -697,6 +845,29 @@ impl SearchView {
     }
 
     pub fn connect_select_playlist<F: Fn(u64) + 'static>(&self, f: F) {
-        *self.on_select_playlist.borrow_mut() = Some(Box::new(f));
+        let remember = self.remember_query();
+        *self.on_select_playlist.borrow_mut() = Some(Box::new(move |playlist| {
+            remember();
+            f(playlist);
+        }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recent_searches_are_short_unique_and_newest_first() {
+        let mut recent = Vec::new();
+        for query in ["lofi", "jazz", "LoFi ", "x", "https://soundcloud.com/a/b"] {
+            push_recent(&mut recent, query);
+        }
+        assert_eq!(recent, ["LoFi", "jazz"]);
+        for i in 0..20 {
+            push_recent(&mut recent, &format!("query {i}"));
+        }
+        assert_eq!(recent.len(), MAX_RECENT);
+        assert_eq!(recent[0], "query 19");
     }
 }

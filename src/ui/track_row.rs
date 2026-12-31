@@ -35,8 +35,8 @@ pub type LikeHook = Box<dyn Fn(&gtk::Box, bool)>;
 #[derive(Default)]
 pub struct TrackRowOptions {
     pub liked: bool,
-    /// Show the position in the list.
-    pub numbered: bool,
+    /// The track's position, when the list shows it. Filtered lists keep the original numbers.
+    pub number: Option<usize>,
     /// Clicking the title opens the track page instead of playing.
     pub title_opens_details: bool,
     /// A right-aligned column before the actions, e.g. a play count or file size.
@@ -155,10 +155,10 @@ pub fn build(
         .hexpand(true)
         .build();
 
-    if options.numbered {
+    if let Some(number) = options.number {
         click_area.append(
             &gtk::Label::builder()
-                .label((index + 1).to_string())
+                .label(number.to_string())
                 .css_classes(["time-label"])
                 .width_chars(3)
                 .xalign(1.0)

@@ -39,6 +39,18 @@ pub struct ArtistProfileView {
     on_add_to_playlist: Callback<dyn Fn(Track)>,
     on_stash_track: Callback<dyn Fn(Track)>,
     is_stashed_fn: Callback<dyn Fn(u64) -> bool>,
+    more: Rc<RefCell<MoreTracks>>,
+    on_load_more: Callback<dyn Fn(u64, Option<String>)>,
+}
+
+/// The rest of an artist's tracks, after the popular ones shown first.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum MoreTracks {
+    #[default]
+    None,
+    Loading,
+    /// The first page, or the one at this address.
+    From(Option<String>),
 }
 
 impl Default for ArtistProfileView {
@@ -255,6 +267,25 @@ impl ArtistProfileView {
             }
         });
 
+        let more: Rc<RefCell<MoreTracks>> = Rc::default();
+        let on_load_more: Callback<dyn Fn(u64, Option<String>)> = Rc::new(RefCell::new(None));
+        {
+            let (more, artist) = (Rc::clone(&more), Rc::clone(&current_artist));
+            let load = Rc::clone(&on_load_more);
+            crate::ui::load_more::attach(&scrolled, move || {
+                let Some(id) = artist.borrow().as_ref().map(|a| a.id) else {
+                    return;
+                };
+                let MoreTracks::From(page) = more.borrow().clone() else {
+                    return;
+                };
+                *more.borrow_mut() = MoreTracks::Loading;
+                if let Some(ref cb) = *load.borrow() {
+                    cb(id, page);
+                }
+            });
+        }
+
         Self {
             container,
             scrolled,
@@ -282,6 +313,8 @@ impl ArtistProfileView {
             on_add_to_playlist,
             on_stash_track,
             is_stashed_fn,
+            more,
+            on_load_more,
         }
     }
 
@@ -355,7 +388,7 @@ impl ArtistProfileView {
     }
 
     pub fn set_tracks(&self, tracks: Vec<Track>) {
-        *self.current_tracks.borrow_mut() = tracks.clone();
+        self.current_tracks.borrow_mut().clear();
         status::clear(&self.tracks_flow);
 
         if tracks.is_empty() {
@@ -364,8 +397,34 @@ impl ArtistProfileView {
             return;
         }
 
+        // Set first: a short list asks for more as soon as it is laid out
+        *self.more.borrow_mut() = MoreTracks::From(None);
+        self.append_rows(tracks);
+    }
+
+    /// Adds a further page of tracks. Returns how many were new.
+    pub fn append_tracks(&self, tracks: Vec<Track>, next: Option<String>) -> usize {
+        let fresh: Vec<Track> = {
+            let shown = self.current_tracks.borrow();
+            tracks
+                .into_iter()
+                .filter(|t| !shown.iter().any(|s| s.id == t.id))
+                .collect()
+        };
+        let added = fresh.len();
+        *self.more.borrow_mut() = match next {
+            Some(next) => MoreTracks::From(Some(next)),
+            None => MoreTracks::None,
+        };
+        self.append_rows(fresh);
+        added
+    }
+
+    fn append_rows(&self, tracks: Vec<Track>) {
+        let first = self.current_tracks.borrow().len();
+        self.current_tracks.borrow_mut().extend(tracks.clone());
         let handlers = self.row_handlers();
-        for (index, track) in tracks.iter().enumerate() {
+        for (index, track) in (first..).zip(&tracks) {
             let options = TrackRowOptions {
                 liked: track.user_favorite.unwrap_or(false),
                 title_opens_details: true,
@@ -387,6 +446,7 @@ impl ArtistProfileView {
     /// Clears the previous artist so their data never shows while another profile loads.
     pub fn begin_loading(&self) {
         *self.current_artist.borrow_mut() = None;
+        *self.more.borrow_mut() = MoreTracks::None;
         self.current_tracks.borrow_mut().clear();
         self.name_lbl.set_label("Loading…");
         self.handle_lbl.set_label("");
@@ -421,6 +481,10 @@ impl ArtistProfileView {
             stash: Rc::clone(&self.on_stash_track),
             is_stashed: Rc::clone(&self.is_stashed_fn),
         }
+    }
+
+    pub fn connect_load_more<F: Fn(u64, Option<String>) + 'static>(&self, f: F) {
+        *self.on_load_more.borrow_mut() = Some(Box::new(f));
     }
 
     pub fn connect_play_track<F: Fn(Track) + 'static>(&self, f: F) {

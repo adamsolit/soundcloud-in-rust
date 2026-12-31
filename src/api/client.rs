@@ -32,6 +32,15 @@ struct TrackPage {
     next_href: Option<String>,
 }
 
+/// Whether both lists hold the same tracks, in any order.
+fn same_tracks(current: impl Iterator<Item = u64>, wanted: &[u64]) -> bool {
+    let mut current: Vec<u64> = current.collect();
+    let mut wanted = wanted.to_vec();
+    current.sort_unstable();
+    wanted.sort_unstable();
+    current == wanted
+}
+
 /// `next_href` values are full URLs, while `get_public_api` takes the part after the host.
 fn relative_path(path_or_url: &str) -> &str {
     path_or_url.strip_prefix(API_V2_BASE).unwrap_or(path_or_url)
@@ -828,6 +837,27 @@ impl SoundCloudClient {
             updated.tracks.len()
         );
         Ok(updated)
+    }
+
+    /// Saves a new order for an owned playlist. Refuses when its tracks changed elsewhere, since
+    /// writing the old list back would undo that.
+    pub async fn reorder_playlist(&self, playlist_id: u64, track_ids: Vec<u64>) -> Result<()> {
+        let resp = self
+            .get_public_api(&format!("playlists/{playlist_id}"), true)
+            .await
+            .context("Checking the playlist before reordering")?;
+        if !resp.status().is_success() {
+            bail!(
+                "Failed to get playlist {playlist_id}: HTTP {}",
+                resp.status()
+            );
+        }
+        let current: Playlist = resp.json().await.context("Parsing playlist JSON")?;
+        if !same_tracks(current.tracks.iter().map(|t| t.id), &track_ids) {
+            bail!("The playlist was changed somewhere else");
+        }
+        self.update_playlist_tracks(playlist_id, track_ids).await?;
+        Ok(())
     }
 
     /// Appends a track to an owned playlist on SoundCloud (preserving all existing tracks)
@@ -1713,4 +1743,25 @@ pub enum ResolvedSoundCloudUrl {
     Track(Track),
     Playlist(Playlist),
     User(UserProfile),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reordering_needs_the_same_tracks() {
+        assert!(same_tracks([1, 2, 3].into_iter(), &[3, 1, 2]));
+        assert!(!same_tracks([1, 2, 3, 4].into_iter(), &[3, 1, 2]));
+        assert!(!same_tracks([1, 2, 2].into_iter(), &[1, 1, 2]));
+    }
+
+    #[test]
+    fn next_pages_are_requested_from_soundcloud_only() {
+        assert_eq!(
+            relative_path("https://api-v2.soundcloud.com/search?q=a&offset=30"),
+            "/search?q=a&offset=30"
+        );
+        assert_eq!(relative_path("search?q=a"), "search?q=a");
+    }
 }

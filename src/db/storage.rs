@@ -746,6 +746,16 @@ impl Database {
         Ok(list)
     }
 
+    pub fn stashed_track_ids(&self) -> std::collections::HashSet<u64> {
+        let conn = self.conn.lock().unwrap();
+        let Ok(mut stmt) = conn.prepare("SELECT track_id FROM stashed_tracks") else {
+            return Default::default();
+        };
+        stmt.query_map([], |row| row.get::<_, i64>(0))
+            .map(|ids| ids.flatten().map(|id| id as u64).collect())
+            .unwrap_or_default()
+    }
+
     pub fn is_track_stashed(&self, track_id: u64) -> bool {
         let conn = self.conn.lock().unwrap();
         conn.query_row(

@@ -718,6 +718,11 @@ popover .sc-search-entry,
     background-color: @surface_1;
 }
 
+.sc-search-entry.list-filter {
+    padding: 3px 12px;
+    font-size: 0.88rem;
+}
+
 .upload-dropzone {
     background-color: @surface_2;
     border-radius: 12px;

@@ -47,6 +47,13 @@ impl Playlist {
             .map(|url| url.replace("-large.", "-t300x300."))
     }
 
+    /// The cover at full size, unless it is only a stand-in.
+    pub fn large_cover_url(&self) -> Option<String> {
+        self.cover_url()
+            .filter(|url| !url.contains("/images/default_avatar"))
+            .map(|url| url.replace("-t300x300.", "-t500x500."))
+    }
+
     pub fn author_name(&self) -> &str {
         self.user
             .as_ref()

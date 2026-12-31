@@ -3,14 +3,19 @@ use crate::ui::context_menu::QueuePlace;
 use crate::ui::icons::{self, Icon};
 use gtk::prelude::*;
 use gtk4 as gtk;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::models::playlist::Playlist;
 use crate::models::track::Track;
+use crate::ui::list_filter::ListFilter;
 use crate::ui::status;
 use crate::ui::track_row::{self, TrackRowHandlers, TrackRowOptions, TrailingAction};
 use crate::ui::views::playlist::PlaylistView;
+
+/// Of a row in Likes whose track was just unliked.
+const UNLIKED_OPACITY: f64 = 0.35;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LibraryTab {
@@ -44,7 +49,16 @@ pub struct LibraryView {
     on_remove_stash: Callback<dyn Fn(u64)>,
     on_stash_track: Callback<dyn Fn(Track)>,
     is_stashed_fn: Callback<dyn Fn(u64) -> bool>,
+    /// The tracks on screen, in the order they are shown and played.
     current_tracks: Rc<RefCell<Vec<Track>>>,
+    filter: ListFilter,
+    /// Everything in the open tab, before filtering.
+    all_tracks: RefCell<Vec<Track>>,
+    /// File sizes by track, while the open tab is Downloads.
+    download_sizes: RefCell<HashMap<u64, u64>>,
+    /// Likes removed since the list was loaded. They stay visible, dimmed.
+    unliked: Rc<RefCell<HashSet<u64>>>,
+    shown_tab: Cell<Option<LibraryTab>>,
     /// Fingerprint of the rows on screen; see `set_tracks`.
     rendered_key: RefCell<String>,
 }
@@ -142,7 +156,14 @@ impl LibraryView {
             .build();
 
         scrolled_tracks.set_child(Some(&tracks_flow));
-        stack.add_named(&scrolled_tracks, Some("tracks"));
+        let filter = ListFilter::new("Newest first", "Oldest first");
+        filter.widget().set_margin_end(14);
+        let tracks_page = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .build();
+        tracks_page.append(filter.widget());
+        tracks_page.append(&scrolled_tracks);
+        stack.add_named(&tracks_page, Some("tracks"));
 
         // Page B: Playlists view (Full playlist manager and detail viewer)
         let playlist_view = Rc::new(PlaylistView::new());
@@ -282,8 +303,24 @@ impl LibraryView {
             on_stash_track,
             is_stashed_fn,
             current_tracks,
+            filter,
+            all_tracks: Default::default(),
+            download_sizes: Default::default(),
+            unliked: Default::default(),
+            shown_tab: Default::default(),
             rendered_key: RefCell::new(String::new()),
         }
+    }
+
+    /// Redraws the list when the filter changes. Needs the shared handle, so it is separate from
+    /// `new`.
+    pub fn enable_filter(self: &Rc<Self>) {
+        let view = Rc::downgrade(self);
+        self.filter.connect_changed(move || {
+            if let Some(view) = view.upgrade() {
+                view.render();
+            }
+        });
     }
 
     pub fn widget(&self) -> &gtk::Box {
@@ -329,50 +366,143 @@ impl LibraryView {
             return;
         }
 
-        status::clear(&self.tracks_flow);
-        *self.current_tracks.borrow_mut() = tracks.clone();
+        self.show_tab_tracks(tab, tracks);
+    }
 
-        if tracks.is_empty() {
-            let page = match tab {
-                LibraryTab::Likes if self.is_authenticated.get() => status::message(
-                    Icon::Star,
-                    "No liked tracks yet",
-                    "Tracks you star show up here.",
-                ),
-                LibraryTab::Likes => status::message(
-                    Icon::Star,
-                    "No liked tracks yet",
-                    "Sign in from Settings to sync your SoundCloud likes.",
-                ),
-                LibraryTab::History => status::message(
-                    Icon::History,
-                    "Nothing played yet",
-                    "Tracks you listen to show up here.",
-                ),
-                LibraryTab::Stash | LibraryTab::Playlists => return,
-            };
-            self.tracks_flow.append(&page);
+    /// Stores a freshly loaded list and shows it, keeping the filter while the tab stays the same.
+    fn show_tab_tracks(&self, tab: LibraryTab, tracks: Vec<Track>) {
+        if self.shown_tab.replace(Some(tab)) != Some(tab) {
+            self.filter.reset();
+        }
+        self.unliked.borrow_mut().clear();
+        self.filter.set_visible(!tracks.is_empty());
+        *self.all_tracks.borrow_mut() = tracks;
+        self.render();
+    }
+
+    fn render(&self) {
+        let Some(tab) = self.shown_tab.get() else {
+            return;
+        };
+        status::clear(&self.tracks_flow);
+        let shown: Vec<Track> = {
+            let all = self.all_tracks.borrow();
+            let shown = self.filter.arrange(&all);
+            shown.into_iter().map(|i| all[i].clone()).collect()
+        };
+        *self.current_tracks.borrow_mut() = shown.clone();
+
+        if self.all_tracks.borrow().is_empty() {
+            if let Some(page) = self.empty_page(tab) {
+                self.tracks_flow.append(&page);
+            }
+            return;
+        }
+        if shown.is_empty() {
+            self.tracks_flow.append(&status::message(
+                Icon::Search,
+                "No matches",
+                "Nothing here has that in its title or artist.",
+            ));
             return;
         }
 
+        if tab == LibraryTab::Stash {
+            let sizes = self.download_sizes.borrow();
+            let total: u64 = shown.iter().filter_map(|t| sizes.get(&t.id)).sum();
+            self.tracks_flow.append(
+                &gtk::Label::builder()
+                    .label(format!(
+                        "{} downloaded · {:.1} MB",
+                        shown.len(),
+                        megabytes(total)
+                    ))
+                    .css_classes(["track-card-artist"])
+                    .xalign(0.0)
+                    .margin_bottom(4)
+                    .build(),
+            );
+        }
+
         let handlers = self.row_handlers();
-        for (index, track) in tracks.iter().enumerate() {
-            let options = TrackRowOptions {
-                liked: tab == LibraryTab::Likes || track.user_favorite.unwrap_or(false),
-                on_liked: (tab == LibraryTab::Likes).then(|| {
-                    Box::new(|row: &gtk::Box, liked: bool| {
-                        row.set_opacity(if liked { 1.0 } else { 0.35 });
-                    }) as track_row::LikeHook
-                }),
+        for (index, track) in shown.iter().enumerate() {
+            let options = self.row_options(tab, track);
+            let row = track_row::build(&self.current_tracks, index, track, &handlers, options);
+            if self.unliked.borrow().contains(&track.id) {
+                row.set_opacity(UNLIKED_OPACITY);
+            }
+            self.tracks_flow.append(&row);
+        }
+    }
+
+    fn empty_page(&self, tab: LibraryTab) -> Option<gtk::Box> {
+        let (icon, title, body) = match tab {
+            LibraryTab::Likes if self.is_authenticated.get() => (
+                Icon::Star,
+                "No liked tracks yet",
+                "Tracks you star show up here.",
+            ),
+            LibraryTab::Likes => (
+                Icon::Star,
+                "No liked tracks yet",
+                "Sign in from Settings to sync your SoundCloud likes.",
+            ),
+            LibraryTab::History => (
+                Icon::History,
+                "Nothing played yet",
+                "Tracks you listen to show up here.",
+            ),
+            LibraryTab::Stash => (
+                Icon::Download,
+                "No downloads yet",
+                "Right-click a track and choose Download for Offline.",
+            ),
+            LibraryTab::Playlists => return None,
+        };
+        Some(status::message(icon, title, body))
+    }
+
+    fn row_options(&self, tab: LibraryTab, track: &Track) -> TrackRowOptions {
+        let track_id = track.id;
+        match tab {
+            LibraryTab::Likes => {
+                let unliked = Rc::clone(&self.unliked);
+                TrackRowOptions {
+                    liked: !self.unliked.borrow().contains(&track_id),
+                    on_liked: Some(Box::new(move |row: &gtk::Box, liked: bool| {
+                        if liked {
+                            unliked.borrow_mut().remove(&track_id);
+                        } else {
+                            unliked.borrow_mut().insert(track_id);
+                        }
+                        row.set_opacity(if liked { 1.0 } else { UNLIKED_OPACITY });
+                    }) as track_row::LikeHook),
+                    ..Default::default()
+                }
+            }
+            LibraryTab::Stash => {
+                let size = self.download_sizes.borrow().get(&track_id).copied();
+                let remove = Rc::clone(&self.on_remove_stash);
+                TrackRowOptions {
+                    liked: track.user_favorite.unwrap_or(false),
+                    detail: size.map(|size| format!("{:.1} MB", megabytes(size))),
+                    trailing: Some(TrailingAction {
+                        icon: Icon::Trash,
+                        filled: false,
+                        tooltip: "Remove download",
+                        on_click: Box::new(move |_| {
+                            if let Some(ref cb) = *remove.borrow() {
+                                cb(track_id);
+                            }
+                        }),
+                    }),
+                    ..Default::default()
+                }
+            }
+            LibraryTab::History | LibraryTab::Playlists => TrackRowOptions {
+                liked: track.user_favorite.unwrap_or(false),
                 ..Default::default()
-            };
-            self.tracks_flow.append(&track_row::build(
-                &self.current_tracks,
-                index,
-                track,
-                &handlers,
-                options,
-            ));
+            },
         }
     }
 
@@ -447,59 +577,10 @@ impl LibraryView {
             return;
         }
         self.rendered_key.borrow_mut().clear();
-        status::clear(&self.tracks_flow);
-        *self.current_tracks.borrow_mut() = items.iter().map(|(t, _, _)| t.clone()).collect();
-
-        if items.is_empty() {
-            self.tracks_flow.append(&status::message(
-                Icon::Download,
-                "No downloads yet",
-                "Right-click a track and choose Download for Offline.",
-            ));
-            return;
-        }
-
-        let total_bytes: u64 = items.iter().map(|(_, _, size)| *size).sum();
-        self.tracks_flow.append(
-            &gtk::Label::builder()
-                .label(format!(
-                    "{} downloaded · {:.1} MB",
-                    items.len(),
-                    megabytes(total_bytes)
-                ))
-                .css_classes(["track-card-artist"])
-                .xalign(0.0)
-                .margin_bottom(4)
-                .build(),
-        );
-
-        let handlers = self.row_handlers();
-        for (index, (track, _path, size)) in items.iter().enumerate() {
-            let track_id = track.id;
-            let remove = Rc::clone(&self.on_remove_stash);
-            let options = TrackRowOptions {
-                liked: track.user_favorite.unwrap_or(false),
-                detail: Some(format!("{:.1} MB", megabytes(*size))),
-                trailing: Some(TrailingAction {
-                    icon: Icon::Trash,
-                    filled: false,
-                    tooltip: "Remove download",
-                    on_click: Box::new(move |_| {
-                        if let Some(ref cb) = *remove.borrow() {
-                            cb(track_id);
-                        }
-                    }),
-                }),
-                ..Default::default()
-            };
-            self.tracks_flow.append(&track_row::build(
-                &self.current_tracks,
-                index,
-                track,
-                &handlers,
-                options,
-            ));
-        }
+        *self.download_sizes.borrow_mut() =
+            items.iter().map(|(t, _, size)| (t.id, *size)).collect();
+        let tracks = items.into_iter().map(|(track, _, _)| track).collect();
+        self.show_tab_tracks(LibraryTab::Stash, tracks);
     }
 }
 

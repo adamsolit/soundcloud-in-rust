@@ -42,6 +42,13 @@ impl LatestRequest {
     }
 }
 
+/// A playlist being downloaded. Removing it from the state stops the download.
+#[derive(Debug, Clone, Copy)]
+pub struct PlaylistJob {
+    pub done: usize,
+    pub total: usize,
+}
+
 pub struct AppState {
     pub client: SoundCloudClient,
     pub audio: Arc<AudioEngine>,
@@ -65,6 +72,10 @@ pub struct AppState {
     pub playlist_request: LatestRequest,
     pub messages_request: LatestRequest,
     pub queue_save: LatestRequest,
+    /// Playlist orders waiting to be saved, and playlists being saved right now.
+    pub pending_orders: RefCell<std::collections::HashMap<u64, Vec<u64>>>,
+    pub saving_orders: RefCell<std::collections::HashSet<u64>>,
+    pub playlist_downloads: RefCell<std::collections::HashMap<u64, PlaylistJob>>,
     pub prepared: RefCell<Option<playback::PreparedTrack>>,
     /// Which track is being prepared, or was.
     pub preparing: Cell<Option<u64>>,
@@ -105,6 +116,9 @@ impl Application {
             playlist_request: Default::default(),
             messages_request: Default::default(),
             queue_save: Default::default(),
+            pending_orders: Default::default(),
+            saving_orders: Default::default(),
+            playlist_downloads: Default::default(),
             prepared: Default::default(),
             preparing: Default::default(),
             session_notice_shown: Cell::new(false),
@@ -789,6 +803,56 @@ impl Application {
     fn wire_views(&self) {
         let state_c = Rc::clone(&self.state);
         let win_c = Rc::clone(&self.window);
+
+        self.window.library_view.enable_filter();
+        self.window.library_view.playlist_view.enable_filter();
+
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
+        self.window
+            .library_view
+            .playlist_view
+            .connect_reorder(move |id, tracks| save_playlist_order(&s, &w, id, tracks));
+
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
+        self.window
+            .library_view
+            .playlist_view
+            .connect_download(move |playlist| toggle_playlist_download(&s, &w, playlist));
+
+        let w = Rc::clone(&win_c);
+        self.window
+            .library_view
+            .playlist_view
+            .connect_cover_clicked(move |url| w.open_cover(&url));
+
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
+        self.window
+            .search_view
+            .connect_load_more(move |page, query, filter| {
+                let (s, w) = (Rc::clone(&s), Rc::clone(&w));
+                glib::spawn_future_local(async move {
+                    load_more_results(&s, &w, page, query, filter).await;
+                });
+            });
+
+        let db = self.state.db.clone();
+        self.window
+            .search_view
+            .connect_recent_changed(move |recent| {
+                if let Ok(json) = serde_json::to_string(recent) {
+                    let _ = db.set_setting("recent_searches", &json);
+                }
+            });
+
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
+        self.window
+            .artist_profile_view
+            .connect_load_more(move |artist, page| {
+                let (s, w) = (Rc::clone(&s), Rc::clone(&w));
+                glib::spawn_future_local(async move {
+                    load_more_artist_tracks(&s, &w, artist, page).await;
+                });
+            });
 
         // Live sync when navigating to Library so mobile/web changes appear immediately
         let s_nav = Rc::clone(&state_c);
@@ -2420,6 +2484,12 @@ impl Application {
             .update_queue(restored.as_ref(), &queue.items);
         drop(queue);
 
+        if let Ok(Some(json)) = self.state.db.get_setting("recent_searches")
+            && let Ok(recent) = serde_json::from_str(&json)
+        {
+            self.window.search_view.set_recent(recent);
+        }
+
         // Initialize dynamic personalized genre tabs based on the user's algorithm and listening history
         refresh_personalized_genres(&self.state, &self.window);
     }
@@ -2834,6 +2904,7 @@ async fn open_playlist_detail_live(state: &Rc<AppState>, window: &Rc<MainWindow>
         Ok(mut detail) => {
             stamp_liked_tracks(&state.db, &mut detail.tracks);
             view.open_playlist_detail(detail);
+            refresh_playlist_download(state, window);
             let is_shuf = state.audio.get_queue().lock().unwrap().shuffle;
             view.set_shuffle_active(is_shuf);
         }
@@ -3399,9 +3470,229 @@ fn refresh_download_ui(state: &AppState, window: &MainWindow, track_id: u64) {
     if window.track_detail_view.current_track_id() == Some(track_id) {
         window.track_detail_view.set_stashed(stashed);
     }
+    refresh_playlist_download(state, window);
     if window.library_view.current_tab() == crate::ui::views::LibraryTab::Stash
         && let Ok(items) = state.db.get_stashed_tracks()
     {
         window.library_view.set_stashed_tracks(items);
     }
+}
+
+/// Further pages of a search, or of an artist's tracks, that may contain nothing new.
+const MAX_EMPTY_PAGES: usize = 3;
+
+async fn load_more_results(
+    state: &Rc<AppState>,
+    window: &Rc<MainWindow>,
+    page: String,
+    query: String,
+    filter: crate::models::search::SearchFilter,
+) {
+    let view = &window.search_view;
+    view.set_loading(true);
+    let mut address = page.clone();
+    for _ in 0..MAX_EMPTY_PAGES {
+        let result = state.client.search_page(&address, filter).await;
+        if view.current_query() != query || view.current_filter() != filter {
+            return; // The new search controls the spinner now
+        }
+        match result {
+            Ok(mut results) => {
+                if results.collection.is_empty()
+                    && let Some(ref next) = results.next_href
+                {
+                    address = next.clone();
+                    continue;
+                }
+                let liked_ids = state.db.get_liked_track_ids();
+                for item in &mut results.collection {
+                    if let crate::models::search::SearchResultItem::Track(t) = item
+                        && liked_ids.contains(&t.id)
+                    {
+                        t.user_favorite = Some(true);
+                    }
+                }
+                view.append_results(&page, results);
+                view.set_loading(false);
+                return;
+            }
+            Err(e) => {
+                warn!("Could not load more results: {:#}", e);
+                window.show_toast("Couldn't load more results");
+                break;
+            }
+        }
+    }
+    view.stop_loading_more();
+    view.set_loading(false);
+}
+
+async fn load_more_artist_tracks(
+    state: &Rc<AppState>,
+    window: &Rc<MainWindow>,
+    artist: u64,
+    page: Option<String>,
+) {
+    let view = &window.artist_profile_view;
+    view.set_loading(true);
+    let mut page = page;
+    for _ in 0..MAX_EMPTY_PAGES {
+        let result = state
+            .client
+            .get_user_tracks_page(artist, page.as_deref())
+            .await;
+        if view.current_artist_id() != Some(artist) {
+            return;
+        }
+        match result {
+            Ok((mut tracks, next)) => {
+                stamp_liked_tracks(&state.db, &mut tracks);
+                if view.append_tracks(tracks, next.clone()) > 0 || next.is_none() {
+                    break;
+                }
+                page = next; // All of these were among the popular tracks already
+            }
+            Err(e) => {
+                warn!("Could not load more tracks of {}: {:#}", artist, e);
+                window.show_toast("Couldn't load more tracks");
+                break;
+            }
+        }
+    }
+    view.set_loading(false);
+}
+
+/// Saves a playlist's new order. Orders made while one is being saved are combined, so an older one
+/// can never arrive last.
+fn save_playlist_order(
+    state: &Rc<AppState>,
+    window: &Rc<MainWindow>,
+    playlist_id: u64,
+    track_ids: Vec<u64>,
+) {
+    state
+        .pending_orders
+        .borrow_mut()
+        .insert(playlist_id, track_ids);
+    if !state.saving_orders.borrow_mut().insert(playlist_id) {
+        return;
+    }
+    let (state, window) = (Rc::clone(state), Rc::clone(window));
+    glib::spawn_future_local(async move {
+        loop {
+            let next = state.pending_orders.borrow_mut().remove(&playlist_id);
+            let Some(track_ids) = next else { break };
+            if let Err(e) = state.client.reorder_playlist(playlist_id, track_ids).await {
+                warn!("Could not reorder playlist {}: {:#}", playlist_id, e);
+                state.pending_orders.borrow_mut().remove(&playlist_id);
+                window.show_toast("SoundCloud didn't save the new order");
+                let view = &window.library_view.playlist_view;
+                if view.current_detail_playlist_id() == Some(playlist_id) {
+                    open_playlist_detail_live(&state, &window, playlist_id).await;
+                }
+            }
+        }
+        state.saving_orders.borrow_mut().remove(&playlist_id);
+    });
+}
+
+/// Updates the download button of the open playlist.
+fn refresh_playlist_download(state: &AppState, window: &MainWindow) {
+    use crate::ui::views::PlaylistDownload;
+
+    let view = &window.library_view.playlist_view;
+    let Some(playlist_id) = view.current_detail_playlist_id() else {
+        return;
+    };
+    let job = state.playlist_downloads.borrow().get(&playlist_id).copied();
+    let tracks = view.current_detail_tracks();
+    view.show_download(if let Some(job) = job {
+        PlaylistDownload::Running {
+            done: job.done,
+            total: job.total,
+        }
+    } else {
+        let stashed = state.db.stashed_track_ids();
+        if !tracks.is_empty() && tracks.iter().all(|id| stashed.contains(id)) {
+            PlaylistDownload::Complete
+        } else {
+            PlaylistDownload::Available
+        }
+    });
+}
+
+/// Failures in a row after which a playlist download gives up, e.g. because the disk is full.
+const MAX_FAILED_DOWNLOADS: usize = 5;
+
+/// Downloads every track of a playlist one after another, or stops doing so.
+fn toggle_playlist_download(
+    state: &Rc<AppState>,
+    window: &Rc<MainWindow>,
+    playlist: crate::models::playlist::Playlist,
+) {
+    let id = playlist.id;
+    if state.playlist_downloads.borrow_mut().remove(&id).is_some() {
+        window.show_toast("Download stopped. Finished tracks are kept.");
+        refresh_playlist_download(state, window);
+        return;
+    }
+    let stashed = state.db.stashed_track_ids();
+    let missing: Vec<Track> = playlist
+        .tracks
+        .into_iter()
+        .filter(|t| !stashed.contains(&t.id))
+        .collect();
+    if missing.is_empty() {
+        return;
+    }
+    let total = missing.len();
+    let job = PlaylistJob { done: 0, total };
+    state.playlist_downloads.borrow_mut().insert(id, job);
+    refresh_playlist_download(state, window);
+
+    let (state, window) = (Rc::clone(state), Rc::clone(window));
+    glib::spawn_future_local(async move {
+        let (mut saved, mut failed, mut failed_in_a_row) = (0, 0, 0);
+        let mut problem = None;
+        for track in missing {
+            if !state.playlist_downloads.borrow().contains_key(&id) {
+                return; // Stopped by the user
+            }
+            // Skips a track that is being downloaded on its own
+            if state.downloading.borrow_mut().insert(track.id) {
+                let result = download_track(&state, &track).await;
+                state.downloading.borrow_mut().remove(&track.id);
+                match result {
+                    Ok(()) => {
+                        saved += 1;
+                        failed_in_a_row = 0;
+                    }
+                    Err(e) => {
+                        warn!("Download of track {} failed: {:#}", track.id, e);
+                        failed += 1;
+                        failed_in_a_row += 1;
+                        if is_network_error(&e) {
+                            problem = Some("Connection lost".to_string());
+                        } else if failed_in_a_row >= MAX_FAILED_DOWNLOADS {
+                            problem = Some(e.to_string());
+                        }
+                    }
+                }
+            }
+            if let Some(job) = state.playlist_downloads.borrow_mut().get_mut(&id) {
+                job.done += 1;
+            }
+            refresh_download_ui(&state, &window, track.id);
+            if problem.is_some() {
+                break;
+            }
+        }
+        state.playlist_downloads.borrow_mut().remove(&id);
+        refresh_playlist_download(&state, &window);
+        window.show_toast(&match problem {
+            Some(reason) => format!("Download stopped after {saved} of {total}: {reason}"),
+            None if failed > 0 => format!("{saved} downloaded, {failed} not available"),
+            None => format!("'{}' is available offline", playlist.title),
+        });
+    });
 }
