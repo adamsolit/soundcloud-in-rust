@@ -1,7 +1,8 @@
 use crate::ui::Callback;
-use gtk::prelude::*;
 use gtk4 as gtk;
-use std::cell::RefCell;
+use libadwaita as adw;
+use libadwaita::prelude::*;
+use std::cell::{Cell, RefCell};
 use std::f64::consts::PI;
 use std::rc::Rc;
 
@@ -10,6 +11,8 @@ const BAR_WIDTH: f64 = 3.0;
 const BAR_STEP: f64 = 5.0;
 /// How close (px) the pointer must be to a bookmark to show its name.
 const BOOKMARK_HOVER_PX: f64 = 7.0;
+/// How long the timeline takes to grow under the pointer.
+const GROW_MS: u32 = 160;
 
 /// White at a given opacity; the whole widget is monochrome.
 fn ink(cr: &gtk::cairo::Context, alpha: f64) {
@@ -53,7 +56,7 @@ pub struct WaveformWidget {
     /// Bar heights for the current samples and width; recomputed only when either changes.
     bars: Rc<RefCell<Vec<f64>>>,
     progress: Rc<RefCell<f64>>,
-    is_dragging: Rc<std::cell::Cell<bool>>,
+    is_dragging: Rc<Cell<bool>>,
     hover_pos: Rc<RefCell<Option<f64>>>,
     duration_ms: Rc<RefCell<u64>>,
     comments: Rc<RefCell<Vec<(f64, String)>>>,
@@ -62,9 +65,12 @@ pub struct WaveformWidget {
 }
 
 impl WaveformWidget {
-    pub fn new(height: i32) -> Self {
+    /// `height` is the timeline at rest. It grows by `growth` under the pointer, and that room is
+    /// kept free all the time so nothing around it moves.
+    pub fn new(height: i32, growth: i32) -> Self {
+        let growth = f64::from(growth);
         let drawing_area = gtk::DrawingArea::builder()
-            .content_height(height)
+            .content_height(height + growth as i32)
             .hexpand(true)
             .css_classes(["waveform-canvas"])
             .build();
@@ -80,7 +86,7 @@ impl WaveformWidget {
         let samples = Rc::new(RefCell::new(default_samples));
         let bars: Rc<RefCell<Vec<f64>>> = Rc::default();
         let progress = Rc::new(RefCell::new(0.0));
-        let is_dragging = Rc::new(std::cell::Cell::new(false));
+        let is_dragging = Rc::new(Cell::new(false));
         let hover_pos = Rc::new(RefCell::new(None));
         let duration_ms = Rc::new(RefCell::new(0u64));
         let comments = Rc::new(RefCell::new(Vec::new()));
@@ -96,16 +102,24 @@ impl WaveformWidget {
         let comments_clone = Rc::clone(&comments);
         let bookmarks_clone = Rc::clone(&bookmarks);
 
+        // 0 at rest, 1 fully grown
+        let grown = Rc::new(Cell::new(0.0));
+        let grown_draw = Rc::clone(&grown);
+
         let mut pill_font_desc = gtk::pango::FontDescription::from_string(crate::fonts::FAMILIES);
         pill_font_desc.set_weight(gtk::pango::Weight::Semibold);
         pill_font_desc.set_absolute_size(11.0 * gtk::pango::SCALE as f64);
 
         drawing_area.set_draw_func(move |area, cr, width_i, height_i| {
             let w = width_i as f64;
-            let h = height_i as f64;
-            if w <= 10.0 || h <= 5.0 {
+            let full = height_i as f64;
+            if w <= 10.0 || full - growth <= 5.0 {
                 return;
             }
+            let grown = grown_draw.get();
+            let h = full - growth * (1.0 - grown);
+            let top = ((full - h) / 2.0).round();
+            cr.translate(0.0, top);
 
             let progress_x = *progress_clone.borrow() * w;
             let hover = *hover_clone.borrow();
@@ -118,14 +132,16 @@ impl WaveformWidget {
 
             // Rounded bars around a centre line, leaving room for the comment dots
             let max_height = h - 8.0;
-            let centre = (h / 2.0).round();
+            let centre = (full / 2.0).round() - top;
+            let moving = grown > 0.0 && grown < 1.0;
             let draw_bars = |from_x: f64, to_x: f64, alpha: f64| {
                 let first = (from_x / BAR_STEP).ceil().max(0.0) as usize;
                 let last = ((to_x / BAR_STEP).ceil().max(0.0) as usize).min(bars.len());
                 ink(cr, alpha);
                 for (i, value) in bars.iter().enumerate().take(last).skip(first) {
-                    // An even height keeps both ends on whole pixels
-                    let half = (value * max_height / 2.0).round().max(BAR_WIDTH / 2.0);
+                    // An even height keeps both ends on whole pixels; while growing, that would jump
+                    let half = value * max_height / 2.0;
+                    let half = if moving { half } else { half.round() }.max(BAR_WIDTH / 2.0);
                     rounded_rect(
                         cr,
                         i as f64 * BAR_STEP,
@@ -204,6 +220,32 @@ impl WaveformWidget {
             pangocairo::functions::show_layout(cr, &layout);
         });
 
+        // Grows under the pointer and stays grown while scrubbing outside it
+        let area = drawing_area.downgrade();
+        let grown_step = Rc::clone(&grown);
+        let animation = adw::TimedAnimation::builder()
+            .widget(&drawing_area)
+            .value_from(0.0)
+            .value_to(0.0)
+            .duration(GROW_MS)
+            .easing(adw::Easing::EaseOutCubic)
+            .target(&adw::CallbackAnimationTarget::new(move |value| {
+                grown_step.set(value);
+                if let Some(area) = area.upgrade() {
+                    area.queue_draw();
+                }
+            }))
+            .build();
+        let grow = Rc::new(move |up: bool| {
+            let to = if up { 1.0 } else { 0.0 };
+            if animation.value_to() != to {
+                animation.set_value_from(grown.get());
+                animation.set_value_to(to);
+                animation.play();
+            }
+        });
+        let motion_ctrl = gtk::EventControllerMotion::new();
+
         // Unified Click + Drag Gesture (fires seek cleanly once on release, prevents double-seek & timer fight while scrubbing)
         let drag_gesture = gtk::GestureDrag::new();
         let drag_start_x = Rc::new(RefCell::new(0.0));
@@ -245,8 +287,21 @@ impl WaveformWidget {
         let seek_drag_end = Rc::clone(&seek_callback);
         let drag_start_x_end = Rc::clone(&drag_start_x);
         let is_drag_end = Rc::clone(&is_dragging);
+        let settle = {
+            let (motion, grow) = (motion_ctrl.clone(), Rc::clone(&grow));
+            let (hover, area) = (Rc::clone(&hover_pos), drawing_area.clone());
+            Rc::new(move || {
+                if !motion.contains_pointer() {
+                    *hover.borrow_mut() = None;
+                    grow(false);
+                    area.queue_draw();
+                }
+            })
+        };
+        let settle_cancel = Rc::clone(&settle);
         drag_gesture.connect_drag_end(move |_gesture, offset_x, _offset_y| {
             is_drag_end.set(false);
+            settle();
             let width = da_drag_end.width() as f64;
             if width > 0.0 {
                 let current_x = *drag_start_x_end.borrow() + offset_x;
@@ -262,11 +317,13 @@ impl WaveformWidget {
         let is_drag_cancel = Rc::clone(&is_dragging);
         drag_gesture.connect_cancel(move |_gesture, _seq| {
             is_drag_cancel.set(false);
+            settle_cancel();
         });
         drawing_area.add_controller(drag_gesture);
 
-        // Motion Controller for hover line
-        let motion_ctrl = gtk::EventControllerMotion::new();
+        // Hover line
+        let grow_enter = Rc::clone(&grow);
+        motion_ctrl.connect_enter(move |_, _, _| grow_enter(true));
         let da_motion = drawing_area.clone();
         let hover_motion = Rc::clone(&hover_pos);
 
@@ -280,7 +337,12 @@ impl WaveformWidget {
 
         let da_leave = drawing_area.clone();
         let hover_leave = Rc::clone(&hover_pos);
+        let is_drag_leave = Rc::clone(&is_dragging);
         motion_ctrl.connect_leave(move |_ctrl| {
+            if is_drag_leave.get() {
+                return;
+            }
+            grow(false);
             *hover_leave.borrow_mut() = None;
             da_leave.queue_draw();
         });
