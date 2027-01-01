@@ -212,7 +212,7 @@ pub fn load_into_image(image: &gtk::Image, url: Option<&str>, fallback: Icon) {
     load(image, url, move |image, texture| match texture {
         Some(texture) => {
             image.remove_css_class("artwork-placeholder");
-            image.set_paintable(Some(texture));
+            image.set_paintable(Some(&crate::ui::fitted::paintable(texture)));
         }
         None => {
             image.add_css_class("artwork-placeholder");
@@ -224,6 +224,6 @@ pub fn load_into_image(image: &gtk::Image, url: Option<&str>, fallback: Icon) {
 /// Loads artwork asynchronously into a `gtk::Picture`, which stays transparent until it arrives.
 pub fn load_into_picture(picture: &gtk::Picture, url: Option<&str>) {
     load(picture, url, |picture, texture| {
-        picture.set_paintable(texture);
+        picture.set_paintable(texture.map(crate::ui::fitted::paintable).as_ref());
     });
 }

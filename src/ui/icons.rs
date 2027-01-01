@@ -164,6 +164,11 @@ pub fn follow_scale(window: &impl IsA<gtk::Window>) {
         });
 }
 
+/// How many physical pixels make up one of GTK's.
+pub fn display_scale() -> f64 {
+    SCALE.get()
+}
+
 fn set_scale(scale: f64) {
     if scale > 0.0 && SCALE.replace(scale) != scale {
         SHAPES.with_borrow_mut(HashMap::clear);

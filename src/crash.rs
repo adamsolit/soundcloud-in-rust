@@ -151,20 +151,43 @@ fn begin_session(lock: &Path, marker: &Path) -> Option<(File, LastRun)> {
     Some((file, last))
 }
 
-/// GTK checks the graphics driver itself and falls back when it is unsuitable, so nothing is forced
-/// here unless this app keeps crashing. An explicit `GSK_RENDERER` always wins.
+/// Setting: draw with the graphics card on Windows. Off at first, as in GTK 4.24 itself: with some
+/// cards windows get black borders. Elsewhere GTK's own choice is fine.
+pub const GRAPHICS_CARD_SETTING: &str = "use_graphics_card";
+
+/// The processor draws unless the user chose the graphics card and the app doesn't keep crashing
+/// with it. An explicit `GSK_RENDERER` always wins.
 #[cfg(target_os = "windows")]
 fn choose_graphics(last: LastRun, remembered: &Path) {
+    if std::env::var_os("GSK_RENDERER").is_some() {
+        return;
+    }
+    let wanted = crate::db::storage::Database::new()
+        .is_ok_and(|db| db.get_bool_setting(GRAPHICS_CARD_SETTING, false));
+    // SAFETY, here and below: called from `main` before any other thread exists
+    let use_processor = || unsafe { std::env::set_var("GSK_RENDERER", "cairo") };
+    if !wanted {
+        return use_processor();
+    }
     let text = std::fs::read_to_string(remembered).ok();
     let (safe, remember) = judge_graphics(last, text.as_deref());
     if let Some(remember) = remember {
         let _ = std::fs::write(remembered, remember);
     }
-    if safe && std::env::var_os("GSK_RENDERER").is_none() {
+    if safe {
         tracing::warn!("Using safe graphics after repeated crashes ({:?})", last);
         SAFE_GRAPHICS.store(true, std::sync::atomic::Ordering::Relaxed);
-        // SAFETY: called from `main` before any other thread exists
-        unsafe { std::env::set_var("GSK_RENDERER", "cairo") };
+        return use_processor();
+    }
+    // GTK draws with the graphics card only through DirectComposition, and since 4.24 that has to
+    // be asked for. Naming the renderer makes GTK log the reason if it can't be used.
+    let debug = match std::env::var("GDK_DEBUG") {
+        Ok(flags) if !flags.is_empty() => format!("{flags},dcomp"),
+        _ => "dcomp".to_string(),
+    };
+    unsafe {
+        std::env::set_var("GDK_DEBUG", debug);
+        std::env::set_var("GSK_RENDERER", "gl");
     }
 }
 

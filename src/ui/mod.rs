@@ -2,6 +2,7 @@ pub mod artist_link;
 pub mod context_menu;
 pub mod cover_card;
 pub mod cover_viewer;
+pub mod fitted;
 pub mod icons;
 pub mod image_loader;
 pub mod list_filter;

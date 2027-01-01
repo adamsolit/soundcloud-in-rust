@@ -18,10 +18,12 @@ pub struct ProfileEdit {
 }
 
 /// Switches that only store a setting, with their defaults.
-pub const PREFERENCES: [(&str, bool); 3] = [
+pub const PREFERENCES: &[(&str, bool)] = &[
     (crate::app::BACKGROUND_SETTING, false),
     (crate::playback::AUTOPLAY_SETTING, false),
     (crate::updates::SETTING, true),
+    #[cfg(target_os = "windows")]
+    (crate::crash::GRAPHICS_CARD_SETTING, false),
 ];
 
 fn switch_row(title: &str, description: &str) -> (gtk::Box, gtk::Switch) {
@@ -562,6 +564,15 @@ impl SettingsView {
             add_switch(
                 "Tell me about new versions",
                 "Asks GitHub once a day whether there is a newer release.",
+            ),
+        ));
+        #[cfg(target_os = "windows")]
+        preference_switches.push((
+            crate::crash::GRAPHICS_CARD_SETTING,
+            add_switch(
+                "Draw with the graphics card",
+                "Can be smoother on large screens. Turn it off if windows get black borders. \
+                 Applies after a restart.",
             ),
         ));
         form_box.append(&prefs_group);

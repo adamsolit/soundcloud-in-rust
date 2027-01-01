@@ -1972,10 +1972,15 @@ impl Application {
 
         // Preferences without further effects, or with effects in one place
         let s_pref = Rc::clone(&state_c);
+        let w_pref = Rc::clone(&win_c);
         self.window
             .settings_view
             .connect_preference(move |key, enabled| {
                 let _ = s_pref.db.set_bool_setting(key, enabled);
+                if key == crate::crash::GRAPHICS_CARD_SETTING {
+                    crate::crash::leave_safe_graphics();
+                    w_pref.show_toast("Restart SoundCloud to apply this");
+                }
                 #[cfg(any(target_os = "linux", target_os = "windows"))]
                 if key == BACKGROUND_SETTING {
                     update_tray(&s_pref);
@@ -2249,24 +2254,28 @@ impl Application {
         );
     }
 
-    /// Tells why the app is slow when it draws without the graphics card, and offers a way out.
+    /// Adapts to drawing without the graphics card, and tells when crashes are the reason for it.
     fn watch_graphics(&self) {
         // Says in the log which way of drawing GTK chose, for reports of a slow app
         self.window.window().connect_map(|window| {
             if let Some(renderer) = window.renderer() {
-                info!("Drawing with {}", renderer.type_().name());
+                let name = renderer.type_().name();
+                info!("Drawing with {name}");
+                if name == "GskCairoRenderer" {
+                    crate::ui::fitted::enable();
+                }
             }
         });
         glib::timeout_add_local_once(crate::crash::SETTLED_AFTER, crate::crash::settled);
         if crate::crash::uses_safe_graphics() {
             let window = Rc::downgrade(&self.window);
             self.window.show_action_toast(
-                "Graphics are slower because the app kept crashing",
-                "Use full graphics",
+                "The graphics card is off because the app kept crashing",
+                "Use it again",
                 move || {
                     crate::crash::leave_safe_graphics();
                     if let Some(window) = window.upgrade() {
-                        window.show_toast("Restart SoundCloud to use full graphics");
+                        window.show_toast("Restart SoundCloud to use the graphics card");
                     }
                 },
             );
@@ -2365,7 +2374,7 @@ impl Application {
         let discord_enabled = self.state.db.get_bool_setting("discord_rpc", true);
         self.window.settings_view.set_discord_rpc(discord_enabled);
 
-        for (key, default) in crate::ui::views::settings::PREFERENCES {
+        for &(key, default) in crate::ui::views::settings::PREFERENCES {
             let enabled = self.state.db.get_bool_setting(key, default);
             self.window.settings_view.set_preference(key, enabled);
         }
