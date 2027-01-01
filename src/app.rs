@@ -1987,6 +1987,27 @@ impl Application {
                 }
             });
 
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
+        self.window.settings_view.connect_check_updates(move || {
+            let (s, w) = (Rc::clone(&s), Rc::clone(&w));
+            w.settings_view.set_update_status("Looking…", true);
+            glib::spawn_future_local(async move {
+                let status = match crate::updates::newer_version().await {
+                    Ok(Some(update)) => {
+                        let status = format!("Version {} is available.", update.version);
+                        offer_update(&s, &w, update);
+                        status
+                    }
+                    Ok(None) => "You have the newest version.".to_string(),
+                    Err(e) => {
+                        warn!("Could not look for updates: {:#}", e);
+                        "Couldn't reach GitHub. Try again later.".to_string()
+                    }
+                };
+                w.settings_view.set_update_status(&status, false);
+            });
+        });
+
         // Open SoundCloud Links in App toggle (Linux XDG URL router)
         let win_links = Rc::clone(&win_c);
         #[cfg(target_os = "linux")]
@@ -2700,6 +2721,7 @@ pub(crate) fn update_tray_text(state: &AppState) {
 /// Tells the user about a new version, at most once a day.
 fn check_for_updates(state: &Rc<AppState>, window: &Rc<MainWindow>) {
     let (state, window) = (Rc::clone(state), Rc::clone(window));
+    drop(tokio::task::spawn_blocking(crate::updates::clean_up));
     // After the start is over, so it never competes with loading music
     glib::timeout_add_local_once(Duration::from_secs(15), move || {
         if !crate::updates::begin_check(&state.db) {
@@ -2707,16 +2729,7 @@ fn check_for_updates(state: &Rc<AppState>, window: &Rc<MainWindow>) {
         }
         glib::spawn_future_local(async move {
             match crate::updates::newer_version().await {
-                Ok(Some(version)) => window.show_action_toast(
-                    &format!("Version {version} is available"),
-                    "Download",
-                    || {
-                        let _ = gtk4::gio::AppInfo::launch_default_for_uri(
-                            crate::updates::DOWNLOAD_PAGE,
-                            None::<&gtk4::gio::AppLaunchContext>,
-                        );
-                    },
-                ),
+                Ok(Some(update)) => offer_update(&state, &window, update),
                 Ok(None) => {}
                 Err(e) => warn!("Could not look for updates: {:#}", e),
             }
@@ -2724,9 +2737,24 @@ fn check_for_updates(state: &Rc<AppState>, window: &Rc<MainWindow>) {
     });
 }
 
+fn offer_update(state: &Rc<AppState>, window: &Rc<MainWindow>, update: crate::updates::Update) {
+    let (state, main_window) = (Rc::clone(state), Rc::clone(window));
+    crate::ui::update_dialog::show(window.window(), update, move |program| {
+        info!("Restarting into the new version");
+        wind_down(&state, &main_window);
+        crate::updates::restart(&program);
+    });
+}
+
 /// Saves the session, then exits.
 fn shut_down(state: &AppState, window: &MainWindow) -> ! {
     info!("Shutting down");
+    wind_down(state, window);
+    std::process::exit(0)
+}
+
+/// Saves the session and ends everything that runs beside the app.
+fn wind_down(state: &AppState, window: &MainWindow) {
     save_session(state, window);
     if let Some(gtk_app) = window.window().application() {
         gtk_app.withdraw_notification("now-playing");
@@ -2737,7 +2765,6 @@ fn shut_down(state: &AppState, window: &MainWindow) -> ! {
     crate::tray::remove();
     std::thread::sleep(Duration::from_millis(25)); // Let the Discord thread send its clear
     crate::crash::end();
-    std::process::exit(0)
 }
 
 fn save_volume(db: &Database, volume: f64) {

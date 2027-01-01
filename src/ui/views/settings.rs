@@ -60,6 +60,8 @@ fn switch_row(title: &str, description: &str) -> (gtk::Box, gtk::Switch) {
 
 pub struct SettingsView {
     container: gtk::Box,
+    btn_updates: gtk::Button,
+    update_status: gtk::Label,
     // Account section widgets
     account_stack: gtk::Stack,
     guest_box: gtk::Box,
@@ -686,14 +688,29 @@ impl SettingsView {
             .wrap(true)
             .build();
         form_box.append(&status_label);
-        form_box.append(
+        let version_row = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(12)
+            .margin_bottom(14)
+            .build();
+        version_row.append(
             &gtk::Label::builder()
-                .label(concat!("SoundCloud version ", env!("CARGO_PKG_VERSION")))
+                .label(format!("SoundCloud version {}", crate::updates::VERSION))
                 .css_classes(["player-artist"])
-                .halign(gtk::Align::Start)
-                .margin_bottom(14)
                 .build(),
         );
+        let btn_updates = gtk::Button::builder()
+            .label("Check for updates")
+            .css_classes(["filter-chip"])
+            .valign(gtk::Align::Center)
+            .build();
+        version_row.append(&btn_updates);
+        let update_status = gtk::Label::builder()
+            .css_classes(["player-artist"])
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build();
+        version_row.append(&update_status);
+        form_box.append(&version_row);
 
         scrolled.set_child(Some(&form_box));
         container.append(&scrolled);
@@ -889,6 +906,8 @@ impl SettingsView {
 
         Self {
             container,
+            btn_updates,
+            update_status,
             account_stack,
             guest_box,
             connected_box,
@@ -1044,6 +1063,16 @@ impl SettingsView {
 
     pub fn connect_clear_cache<F: Fn() + 'static>(&self, f: F) {
         *self.on_clear_cache.borrow_mut() = Some(Box::new(f));
+    }
+
+    pub fn connect_check_updates(&self, f: impl Fn() + 'static) {
+        self.btn_updates.connect_clicked(move |_| f());
+    }
+
+    /// Shows the result of looking for updates, or that it is going on.
+    pub fn set_update_status(&self, text: &str, busy: bool) {
+        self.update_status.set_label(text);
+        self.btn_updates.set_sensitive(!busy);
     }
 
     pub fn set_preference(&self, key: &str, active: bool) {

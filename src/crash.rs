@@ -73,6 +73,13 @@ fn graphics_path() -> PathBuf {
     crate::paths::data_dir().join("safe_graphics")
 }
 
+static CHOSE_GRAPHICS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether `GSK_RENDERER` and `GDK_DEBUG` were set by the app itself, not by the user.
+pub fn chose_graphics() -> bool {
+    CHOSE_GRAPHICS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 static SAFE_GRAPHICS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Whether this run draws without the graphics card because of earlier crashes.
@@ -162,6 +169,7 @@ fn choose_graphics(last: LastRun, remembered: &Path) {
     if std::env::var_os("GSK_RENDERER").is_some() {
         return;
     }
+    CHOSE_GRAPHICS.store(true, std::sync::atomic::Ordering::Relaxed);
     let wanted = crate::db::storage::Database::new()
         .is_ok_and(|db| db.get_bool_setting(GRAPHICS_CARD_SETTING, false));
     // SAFETY, here and below: called from `main` before any other thread exists

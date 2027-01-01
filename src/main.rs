@@ -24,6 +24,10 @@ fn set_link_router(enabled: bool) {
 }
 
 fn main() {
+    if !cloudpulse::updates::on_start() {
+        return;
+    }
+
     // Fast-path Linux URL router (`soundcloud --handle-url <url>`) before initializing GTK/Tokio
     #[cfg(target_os = "linux")]
     {

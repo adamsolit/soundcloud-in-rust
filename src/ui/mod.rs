@@ -18,6 +18,7 @@ pub mod square;
 pub mod status;
 pub mod theme;
 pub mod track_row;
+pub mod update_dialog;
 pub mod views;
 pub mod waveform_widget;
 pub mod window;

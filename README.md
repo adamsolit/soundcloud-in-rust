@@ -28,6 +28,7 @@ A native SoundCloud desktop client for **Linux** and **Windows**, written in **R
 - **Keeps playing**: Optionally continues with similar tracks when the queue ends, and stays in the system tray when you close the window.
 - **Two-way SoundCloud sync**: Keeps likes, playlists, and your personalized stream synchronized with a local SQLite cache for fast loading.
 - **Offline downloads**: Save tracks as regular audio files (progressive or HLS, no extra tools needed) and play them without a connection.
+- **Updates from the app**: Settings looks for a new version and installs it, on Windows and Linux.
 - **Named waveform bookmarks**: Press `B` to drop labeled timestamps on any track and click to jump straight back to them.
 - **Full browsing & social**: Search tracks, playlists, and artists (or paste any SoundCloud URL directly into the search bar), view artist profiles, read timed comments, check notifications and direct messages, and upload tracks.
 
