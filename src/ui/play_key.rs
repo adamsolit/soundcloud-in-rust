@@ -9,6 +9,9 @@ use gtk4 as gtk;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+/// CSS class of widgets that belong to a text field: clicking them doesn't leave it.
+pub const KEEPS_TYPING: &str = "keeps-typing";
+
 type Handler = Rc<dyn Fn()>;
 
 thread_local! {
@@ -59,7 +62,7 @@ pub fn release_text_on_click(surface: &impl IsA<gtk::Widget>) {
         let same_surface = focus.native() == surface.native();
         let on_text = surface
             .pick(x, y, gtk::PickFlags::DEFAULT)
-            .is_some_and(|widget| is_text_input(&widget));
+            .is_some_and(|widget| is_text_input(&widget) || keeps_typing(&widget));
         if same_surface
             && !on_text
             && let Some(window) = surface.root().and_downcast::<gtk::Window>()
@@ -68,6 +71,11 @@ pub fn release_text_on_click(surface: &impl IsA<gtk::Widget>) {
         }
     });
     surface.add_controller(click);
+}
+
+fn keeps_typing(widget: &gtk::Widget) -> bool {
+    std::iter::successors(Some(widget.clone()), |w| w.parent())
+        .any(|w| w.has_css_class(KEEPS_TYPING))
 }
 
 /// Whether `window` is currently receiving typed text.

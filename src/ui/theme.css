@@ -811,6 +811,60 @@ popover > arrow {
     border: 1px solid @hairline_strong;
 }
 
+/* Recent searches, laid over the page below the search field */
+.recent-list {
+    background-color: @surface_3;
+    border: 1px solid @hairline_strong;
+    border-radius: 14px;
+    padding: 6px;
+}
+
+.recent-header {
+    padding: 4px 4px 4px 12px;
+}
+
+.recent-clear {
+    background: none;
+    border: none;
+    box-shadow: none;
+    border-radius: 8px;
+    padding: 2px 10px;
+    min-height: 24px;
+    color: @text_2;
+    font-size: 0.84rem;
+    font-weight: 500;
+}
+
+.recent-clear:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+    color: @text_1;
+}
+
+.recent-row {
+    border-radius: 9px;
+    padding-right: 6px;
+}
+
+.recent-row:hover,
+.recent-row.selected {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.recent-pick {
+    background: none;
+    border: none;
+    box-shadow: none;
+    padding: 5px 12px;
+    min-height: 28px; /* Arabic text is taller than Latin; rows are not */
+    color: @text_1;
+    font-size: 0.94rem;
+    font-weight: 400;
+}
+
+.recent-pick image {
+    color: @text_2;
+}
+
 popover separator {
     background-color: @hairline;
     margin: 4px 0;

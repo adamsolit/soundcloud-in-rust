@@ -10,6 +10,7 @@ pub mod load_more;
 pub mod mini_player;
 pub mod play_key;
 pub mod player_bar;
+pub mod recent_list;
 pub mod reorder;
 pub mod shortcuts_dialog;
 pub mod sidebar;
