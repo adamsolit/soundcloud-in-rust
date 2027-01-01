@@ -25,6 +25,8 @@ pub struct SearchView {
     current_filter: Rc<RefCell<SearchFilter>>,
     current_query: Rc<RefCell<String>>,
     search_generation: Rc<std::cell::Cell<u64>>,
+    /// Set while `open` fills in the query, which GTK reports as clearing it first.
+    filling_in: Rc<std::cell::Cell<bool>>,
     on_search: Callback<dyn Fn(String, SearchFilter)>,
     on_play_track: Callback<dyn Fn(Track)>,
     on_play_queue: Callback<dyn Fn(Vec<Track>, usize)>,
@@ -50,6 +52,14 @@ pub struct SearchView {
 }
 
 const MAX_RECENT: usize = 8;
+
+/// In the order of their chips.
+const FILTERS: [(SearchFilter, &str); 4] = [
+    (SearchFilter::All, "Everything"),
+    (SearchFilter::Tracks, "Tracks"),
+    (SearchFilter::Playlists, "Playlists"),
+    (SearchFilter::Users, "People"),
+];
 
 /// Puts `query` at the front of the recent searches.
 fn push_recent(recent: &mut Vec<String>, query: &str) {
@@ -116,20 +126,13 @@ impl SearchView {
             .visible(false)
             .build();
 
-        let filters = [
-            (SearchFilter::All, "Everything"),
-            (SearchFilter::Tracks, "Tracks"),
-            (SearchFilter::Playlists, "Playlists"),
-            (SearchFilter::Users, "People"),
-        ];
-
         let current_filter = Rc::new(RefCell::new(SearchFilter::All));
 
         let current_query = Rc::new(RefCell::new(String::new()));
         let search_generation = Rc::new(std::cell::Cell::new(0u64));
         let on_search: Callback<dyn Fn(String, SearchFilter)> = Rc::new(RefCell::new(None));
 
-        for (filter_type, label) in filters {
+        for (filter_type, label) in FILTERS {
             let chip = gtk::Button::builder()
                 .label(label)
                 .css_classes(["filter-chip"])
@@ -193,9 +196,14 @@ impl SearchView {
         let f_store = Rc::clone(&current_filter);
         let gen_store = Rc::clone(&search_generation);
         let filter_box_entry = filter_box.clone();
+        let filling_in: Rc<std::cell::Cell<bool>> = Rc::default();
+        let is_filling_in = Rc::clone(&filling_in);
 
         search_entry.connect_search_changed(move |entry| {
             let query = entry.text().trim().to_string();
+            if is_filling_in.get() || query == *q_store.borrow() {
+                return; // Opened by `open` or a suggestion, which searched at once
+            }
             *q_store.borrow_mut() = query.clone();
 
             let next_gen = gen_store.get().wrapping_add(1);
@@ -250,6 +258,7 @@ impl SearchView {
             current_filter,
             current_query,
             search_generation,
+            filling_in,
             on_search,
             on_play_track,
             on_play_queue,
@@ -373,12 +382,37 @@ impl SearchView {
         }
     }
 
-    fn reset_filter_to_all(&self) {
-        *self.current_filter.borrow_mut() = SearchFilter::All;
+    /// Shows the results for `query`, or the start of the page if it is empty. Results that are
+    /// still there are kept.
+    pub fn open(&self, query: &str, filter: SearchFilter) {
+        let is_open = *self.current_query.borrow() == query
+            && self.search_entry.text().trim() == query
+            && self.current_filter() == filter;
+        if is_open {
+            return;
+        }
+        // Cancels a search that was about to start
+        self.search_generation
+            .set(self.search_generation.get().wrapping_add(1));
+        *self.current_query.borrow_mut() = query.to_string();
+        self.filling_in.set(true);
+        self.search_entry.set_text(query);
+        self.filling_in.set(false);
+        self.search_entry.set_position(-1);
+        self.filter_box.set_visible(!query.is_empty());
+        self.select_filter(filter);
+        if let Some(ref cb) = *self.on_search.borrow() {
+            cb(query.to_string(), filter);
+        }
+    }
+
+    fn select_filter(&self, filter: SearchFilter) {
+        *self.current_filter.borrow_mut() = filter;
+        let active = FILTERS.iter().position(|(f, _)| *f == filter);
         let mut child = self.filter_box.first_child();
         let mut idx = 0;
         while let Some(w) = child {
-            if idx == 0 {
+            if Some(idx) == active {
                 w.add_css_class("active");
             } else {
                 w.remove_css_class("active");
@@ -392,7 +426,7 @@ impl SearchView {
         self.showing_results.set(false);
         self.next_page.borrow_mut().take();
         self.filter_box.set_visible(false);
-        self.reset_filter_to_all();
+        self.select_filter(SearchFilter::All);
 
         while let Some(child) = self.results_box.first_child() {
             self.results_box.remove(&child);
@@ -476,7 +510,7 @@ impl SearchView {
             .spacing(8)
             .build();
         let chips_scroller = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Automatic)
+            .hscrollbar_policy(gtk::PolicyType::External) // Scrolls, without a bar over the chips
             .vscrollbar_policy(gtk::PolicyType::Never)
             .min_content_height(34)
             .margin_bottom(6)

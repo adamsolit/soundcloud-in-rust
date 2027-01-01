@@ -7,6 +7,7 @@ pub mod crash;
 pub mod db;
 pub mod discord_rpc;
 pub mod fonts;
+pub mod history;
 pub mod keyring;
 pub mod models;
 pub mod mpris;

@@ -41,6 +41,7 @@ pub struct LibraryView {
     on_play_queue: Callback<dyn Fn(Vec<Track>, usize)>,
     on_like_track: Callback<dyn Fn(Track, bool)>,
     on_tab_change: Callback<dyn Fn(LibraryTab)>,
+    on_tab_clicked: Callback<dyn Fn(LibraryTab)>,
     on_refresh: Callback<dyn Fn(LibraryTab)>,
     on_queue_track: Callback<dyn Fn(Track, QueuePlace)>,
     on_add_to_playlist: Callback<dyn Fn(Track)>,
@@ -214,86 +215,20 @@ impl LibraryView {
             }
         });
 
-        // Connect tab switching
-        let stack_likes = stack.clone();
-        let tab_c1 = Rc::clone(&current_tab);
-        let tab_cb1 = Rc::clone(&on_tab_change);
-        let b_l1 = tab_likes_btn.clone();
-        let b_p1 = tab_playlists_btn.clone();
-        let b_h1 = tab_history_btn.clone();
-        let b_s1 = tab_stash_btn.clone();
-
-        tab_likes_btn.connect_clicked(move |_| {
-            b_l1.add_css_class("active");
-            b_p1.remove_css_class("active");
-            b_h1.remove_css_class("active");
-            b_s1.remove_css_class("active");
-            stack_likes.set_visible_child_name("tracks");
-            *tab_c1.borrow_mut() = LibraryTab::Likes;
-            if let Some(ref cb) = *tab_cb1.borrow() {
-                cb(LibraryTab::Likes);
-            }
-        });
-
-        let stack_pl = stack.clone();
-        let tab_c2 = Rc::clone(&current_tab);
-        let tab_cb2 = Rc::clone(&on_tab_change);
-        let b_l2 = tab_likes_btn.clone();
-        let b_p2 = tab_playlists_btn.clone();
-        let b_h2 = tab_history_btn.clone();
-        let b_s2 = tab_stash_btn.clone();
-
-        tab_playlists_btn.connect_clicked(move |_| {
-            b_p2.add_css_class("active");
-            b_l2.remove_css_class("active");
-            b_h2.remove_css_class("active");
-            b_s2.remove_css_class("active");
-            stack_pl.set_visible_child_name("playlists");
-            *tab_c2.borrow_mut() = LibraryTab::Playlists;
-            if let Some(ref cb) = *tab_cb2.borrow() {
-                cb(LibraryTab::Playlists);
-            }
-        });
-
-        let stack_hist = stack.clone();
-        let tab_c3 = Rc::clone(&current_tab);
-        let tab_cb3 = Rc::clone(&on_tab_change);
-        let b_l3 = tab_likes_btn.clone();
-        let b_p3 = tab_playlists_btn.clone();
-        let b_h3 = tab_history_btn.clone();
-        let b_s3 = tab_stash_btn.clone();
-
-        tab_history_btn.connect_clicked(move |_| {
-            b_h3.add_css_class("active");
-            b_l3.remove_css_class("active");
-            b_p3.remove_css_class("active");
-            b_s3.remove_css_class("active");
-            stack_hist.set_visible_child_name("tracks");
-            *tab_c3.borrow_mut() = LibraryTab::History;
-            if let Some(ref cb) = *tab_cb3.borrow() {
-                cb(LibraryTab::History);
-            }
-        });
-
-        let stack_stash = stack.clone();
-        let tab_c4 = Rc::clone(&current_tab);
-        let tab_cb4 = Rc::clone(&on_tab_change);
-        let b_l4 = tab_likes_btn.clone();
-        let b_p4 = tab_playlists_btn.clone();
-        let b_h4 = tab_history_btn.clone();
-        let b_s4 = tab_stash_btn.clone();
-
-        tab_stash_btn.connect_clicked(move |_| {
-            b_s4.add_css_class("active");
-            b_l4.remove_css_class("active");
-            b_p4.remove_css_class("active");
-            b_h4.remove_css_class("active");
-            stack_stash.set_visible_child_name("tracks");
-            *tab_c4.borrow_mut() = LibraryTab::Stash;
-            if let Some(ref cb) = *tab_cb4.borrow() {
-                cb(LibraryTab::Stash);
-            }
-        });
+        let on_tab_clicked: Callback<dyn Fn(LibraryTab)> = Rc::new(RefCell::new(None));
+        for (button, tab) in [
+            (&tab_likes_btn, LibraryTab::Likes),
+            (&tab_playlists_btn, LibraryTab::Playlists),
+            (&tab_history_btn, LibraryTab::History),
+            (&tab_stash_btn, LibraryTab::Stash),
+        ] {
+            let clicked = Rc::clone(&on_tab_clicked);
+            button.connect_clicked(move |_| {
+                if let Some(ref cb) = *clicked.borrow() {
+                    cb(tab);
+                }
+            });
+        }
 
         Self {
             container,
@@ -311,6 +246,7 @@ impl LibraryView {
             on_play_queue,
             on_like_track,
             on_tab_change,
+            on_tab_clicked,
             on_refresh,
             on_queue_track,
             on_add_to_playlist,
@@ -357,13 +293,48 @@ impl LibraryView {
         self.playlist_view.set_authenticated(authenticated);
     }
 
+    /// Shows the start of `tab`, closing an open playlist, and loads what belongs there.
+    pub fn open_tab(&self, tab: LibraryTab) {
+        self.playlist_view.close_detail();
+        self.select_tab(tab);
+        if let Some(ref cb) = *self.on_tab_change.borrow() {
+            cb(tab);
+        }
+    }
+
+    /// Forgets what was typed to filter the tracks, and their sorting.
+    pub fn reset_filter(&self) {
+        if !self.filter.is_neutral() {
+            self.filter.reset();
+            self.render();
+        }
+    }
+
+    /// Makes the playlists visible without loading anything.
     pub fn show_playlists_tab(&self) {
-        self.tab_playlists_btn.add_css_class("active");
-        self.tab_likes_btn.remove_css_class("active");
-        self.tab_history_btn.remove_css_class("active");
-        self.tab_stash_btn.remove_css_class("active");
-        self.stack.set_visible_child_name("playlists");
-        *self.current_tab.borrow_mut() = LibraryTab::Playlists;
+        self.select_tab(LibraryTab::Playlists);
+    }
+
+    fn select_tab(&self, tab: LibraryTab) {
+        for (button, its_tab) in [
+            (&self.tab_likes_btn, LibraryTab::Likes),
+            (&self.tab_playlists_btn, LibraryTab::Playlists),
+            (&self.tab_history_btn, LibraryTab::History),
+            (&self.tab_stash_btn, LibraryTab::Stash),
+        ] {
+            if its_tab == tab {
+                button.add_css_class("active");
+            } else {
+                button.remove_css_class("active");
+            }
+        }
+        *self.current_tab.borrow_mut() = tab;
+        self.stack
+            .set_visible_child_name(if tab == LibraryTab::Playlists {
+                "playlists"
+            } else {
+                "tracks"
+            });
     }
 
     /// Replaces the track list. Rows are only rebuilt when something visible changed, so a
@@ -550,6 +521,11 @@ impl LibraryView {
 
     pub fn connect_like_track<F: Fn(Track, bool) + 'static>(&self, f: F) {
         *self.on_like_track.borrow_mut() = Some(Box::new(f));
+    }
+
+    /// Called when a tab is clicked, also when it is already open.
+    pub fn connect_tab_clicked(&self, f: impl Fn(LibraryTab) + 'static) {
+        *self.on_tab_clicked.borrow_mut() = Some(Box::new(f));
     }
 
     pub fn connect_tab_change<F: Fn(LibraryTab) + 'static>(&self, f: F) {

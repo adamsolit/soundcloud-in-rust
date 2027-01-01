@@ -92,6 +92,16 @@ pub fn show_shortcuts_dialog(parent: &impl IsA<gtk::Window>) {
         .accelerator("<Ctrl>M")
         .build();
 
+    let sc_back = gtk::ShortcutsShortcut::builder()
+        .title("Back (or the side mouse button)")
+        .accelerator("<Alt>Left")
+        .build();
+
+    let sc_forward = gtk::ShortcutsShortcut::builder()
+        .title("Forward (or the other side mouse button)")
+        .accelerator("<Alt>Right")
+        .build();
+
     let sc_close = gtk::ShortcutsShortcut::builder()
         .title("Dismiss / Go Back to Previous View")
         .accelerator("<Ctrl>W")
@@ -110,6 +120,8 @@ pub fn show_shortcuts_dialog(parent: &impl IsA<gtk::Window>) {
     group_nav.append(&sc_search);
     group_nav.append(&sc_sidebar);
     group_nav.append(&sc_mini);
+    group_nav.append(&sc_back);
+    group_nav.append(&sc_forward);
     group_nav.append(&sc_close);
     group_nav.append(&sc_help);
     group_nav.append(&sc_quit);

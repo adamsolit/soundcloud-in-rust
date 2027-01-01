@@ -153,13 +153,15 @@ thread_local! {
 
 /// Draws icons for the display scale of `window` from now on.
 pub fn follow_scale(window: &impl IsA<gtk::Window>) {
-    window.upcast_ref::<gtk::Window>().connect_realize(|window| {
-        let Some(surface) = window.surface() else {
-            return;
-        };
-        set_scale(surface.scale());
-        surface.connect_scale_notify(|surface| set_scale(surface.scale()));
-    });
+    window
+        .upcast_ref::<gtk::Window>()
+        .connect_realize(|window| {
+            let Some(surface) = window.surface() else {
+                return;
+            };
+            set_scale(surface.scale());
+            surface.connect_scale_notify(|surface| set_scale(surface.scale()));
+        });
 }
 
 fn set_scale(scale: f64) {

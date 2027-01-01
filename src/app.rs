@@ -13,6 +13,7 @@ use crate::api::{SoundCloudClient, browser_cookies};
 use crate::audio::AudioEngine;
 use crate::audio::sleep_timer::SleepTick;
 use crate::db::Database;
+use crate::history::{History, Place};
 use crate::models::track::Track;
 use crate::mpris::{MprisCommand, MprisService};
 use crate::playback::{self, jump_to_track_position, spawn_play};
@@ -52,6 +53,7 @@ pub struct PlaylistJob {
 }
 
 pub struct AppState {
+    pub history: RefCell<History>,
     pub client: SoundCloudClient,
     pub audio: Arc<AudioEngine>,
     pub db: Database,
@@ -103,7 +105,11 @@ impl Application {
         let discord = crate::discord_rpc::DiscordRpc::start(discord_enabled);
 
         let (commands, command_rx) = unbounded_channel();
+        let window = Rc::new(MainWindow::new(app));
         let state = Rc::new(AppState {
+            history: RefCell::new(History::new(Place::Discover(
+                window.stream_view.current_genre(),
+            ))),
             client,
             audio,
             db,
@@ -135,7 +141,6 @@ impl Application {
             session_notice_shown: Cell::new(false),
         });
 
-        let window = Rc::new(MainWindow::new(app));
         let application = Self { state, window };
 
         application.setup_mpris(command_rx);
@@ -167,10 +172,12 @@ impl Application {
 
         // Register Ctrl+W to dismiss active popovers or close subviews (go back)
         let action_close_view = gtk4::gio::SimpleAction::new("close-view", None);
-        let win_close = Rc::clone(&application.window);
-        action_close_view.connect_activate(move |_, _| {
-            win_close.go_back();
-        });
+        let (state_step, win_close) = (
+            Rc::clone(&application.state),
+            Rc::clone(&application.window),
+        );
+        action_close_view
+            .connect_activate(move |_, _| step_through_history(&state_step, &win_close, false));
         app.add_action(&action_close_view);
         app.set_accels_for_action("app.close-view", &["<Control>w"]);
 
@@ -210,12 +217,14 @@ impl Application {
 
         // Register Ctrl+F to focus search bar
         let action_search = gtk4::gio::SimpleAction::new("focus-search", None);
+        let state_search = Rc::clone(&application.state);
         let win_search = Rc::clone(&application.window);
         action_search.connect_activate(move |_, _| {
-            win_search.show_view("search");
-            win_search
-                .sidebar()
-                .set_active(crate::ui::sidebar::NavTarget::Search);
+            let place = Place::Search {
+                query: win_search.search_view.current_query(),
+                filter: win_search.search_view.current_filter(),
+            };
+            go_to(&state_search, &win_search, place);
             win_search.search_view.focus_search();
         });
         app.add_action(&action_search);
@@ -260,6 +269,19 @@ impl Application {
             let Some(target) = target_weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
+            // As in a browser. Alt with an arrow does nothing in a text field
+            let alt = modifier.contains(gdk4::ModifierType::ALT_MASK);
+            let forward = match key {
+                gdk4::Key::Back => Some(false),
+                gdk4::Key::Forward => Some(true),
+                gdk4::Key::Left if alt => Some(false),
+                gdk4::Key::Right if alt => Some(true),
+                _ => None,
+            };
+            if is_main_window && let Some(forward) = forward {
+                step_through_history(&state, &window, forward);
+                return glib::Propagation::Stop;
+            }
             if crate::ui::play_key::is_typing(&target) {
                 return glib::Propagation::Proceed;
             }
@@ -871,35 +893,53 @@ impl Application {
                 });
             });
 
-        // Live sync when navigating to Library so mobile/web changes appear immediately
-        let s_nav = Rc::clone(&state_c);
-        let w_nav = Rc::clone(&win_c);
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
         self.window.connect_view_changed(move |view_name| {
-            if view_name == "library" {
-                let tab = w_nav.library_view.current_tab();
-                let s = Rc::clone(&s_nav);
-                let w = Rc::clone(&w_nav);
-                glib::spawn_future_local(async move {
-                    if s.client.session.is_authenticated().await {
-                        match tab {
-                            crate::ui::views::LibraryTab::Likes => {
-                                refresh_likes_live(&s, &w).await;
-                            }
-                            crate::ui::views::LibraryTab::Playlists => {
-                                refresh_playlists_live(&s, &w).await;
-                            }
-                            _ => {}
-                        }
-                    }
-                });
-            } else if view_name == "search" && !w_nav.search_view.is_explore_loaded() {
-                let s = Rc::clone(&s_nav);
-                let w = Rc::clone(&w_nav);
+            if view_name == "search" && !w.search_view.is_explore_loaded() {
+                let (s, w) = (Rc::clone(&s), Rc::clone(&w));
                 glib::spawn_future_local(async move {
                     load_search_explore_internal(&s, &w).await;
                 });
             }
         });
+
+        // The sidebar always leads to the start of a page, whatever is open there
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
+        self.window.connect_navigate(move |target| {
+            use crate::ui::sidebar::NavTarget;
+            let place = match target {
+                NavTarget::Discover => Place::Discover(w.stream_view.first_genre()),
+                NavTarget::Search => Place::empty_search(),
+                NavTarget::Library => {
+                    w.library_view.reset_filter();
+                    Place::Library(crate::ui::views::LibraryTab::Likes)
+                }
+                NavTarget::Upload => Place::Upload,
+                NavTarget::Settings => Place::Settings,
+                NavTarget::Notifications | NavTarget::Messages => return,
+            };
+            go_to(&s, &w, place);
+            w.scroll_to_top();
+        });
+
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
+        self.window
+            .connect_side_buttons(move |forward| step_through_history(&s, &w, forward));
+
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
+        self.window.library_view.connect_tab_clicked(move |tab| {
+            go_to(&s, &w, Place::Library(tab));
+            w.scroll_to_top();
+        });
+
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
+        self.window
+            .library_view
+            .playlist_view
+            .connect_closed(move || {
+                let all = Place::Library(crate::ui::views::LibraryTab::Playlists);
+                go_to(&s, &w, all);
+            });
 
         // 1. Stream / Discover View
         let s_stm_q_play = Rc::clone(&state_c);
@@ -974,19 +1014,17 @@ impl Application {
             });
         });
 
-        let w_stm_set = Rc::clone(&win_c);
-        self.window.stream_view.connect_open_settings(move || {
-            w_stm_set.show_view("settings");
-            w_stm_set
-                .sidebar()
-                .set_active(crate::ui::sidebar::NavTarget::Settings);
-        });
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
+        self.window
+            .stream_view
+            .connect_open_settings(move || go_to(&s, &w, Place::Settings));
 
         let s_genre = Rc::clone(&state_c);
         let w_genre = Rc::clone(&win_c);
         self.window.stream_view.connect_genre_change(move |genre| {
             let s = Rc::clone(&s_genre);
             let w = Rc::clone(&w_genre);
+            s.history.borrow_mut().visit(Place::Discover(genre.clone()));
             w.stream_view.show_skeleton();
             glib::spawn_future_local(async move {
                 refresh_stream_view(&s, &w, &genre).await;
@@ -1001,6 +1039,13 @@ impl Application {
             .connect_search(move |query, filter| {
                 let s = Rc::clone(&s_search);
                 let w = Rc::clone(&w_search);
+                // A search can also start just after the user left the page
+                if w.is_view_shown("search") {
+                    s.history.borrow_mut().visit(Place::Search {
+                        query: query.clone(),
+                        filter,
+                    });
+                }
                 if query.trim().is_empty() {
                     w.search_view.render_explore();
                     if !w.search_view.is_explore_loaded() {
@@ -1111,15 +1156,7 @@ impl Application {
         self.window
             .search_view
             .connect_select_playlist(move |pl_id| {
-                let s = Rc::clone(&s_srch_pl);
-                let w = Rc::clone(&w_srch_pl);
-                w.library_view.show_playlists_tab();
-                w.show_view("library");
-                w.sidebar()
-                    .set_active(crate::ui::sidebar::NavTarget::Library);
-                glib::spawn_future_local(async move {
-                    open_playlist_detail_live(&s, &w, pl_id).await;
-                });
+                open_playlist(&s_srch_pl, &w_srch_pl, pl_id);
             });
 
         // 2b. Artist Profile View
@@ -1440,6 +1477,7 @@ impl Application {
             .connect_unlike_playlist(move |playlist_id, is_owned| {
                 let s = Rc::clone(&s_pl_unlike);
                 let w = Rc::clone(&w_pl_unlike);
+                s.history.borrow_mut().forget(&Place::Playlist(playlist_id));
                 glib::spawn_future_local(async move {
                     let res = if is_owned {
                         s.client.delete_playlist(playlist_id).await
@@ -1488,7 +1526,7 @@ impl Application {
                     {
                         Ok(_) => {
                             w.show_toast("Removed track from playlist");
-                            open_playlist_detail_live(&s, &w, playlist_id).await;
+                            reload_playlist(&s, &w, playlist_id).await;
                             refresh_playlists_live(&s, &w).await;
                         }
                         Err(e) => {
@@ -1497,7 +1535,7 @@ impl Application {
                                 track_id, playlist_id, e
                             );
                             w.show_toast("Could not remove track from playlist");
-                            open_playlist_detail_live(&s, &w, playlist_id).await;
+                            reload_playlist(&s, &w, playlist_id).await;
                         }
                     }
                     w.library_view.playlist_view.set_loading(false);
@@ -1548,11 +1586,7 @@ impl Application {
             .library_view
             .playlist_view
             .connect_select_playlist(move |pl_id| {
-                let s = Rc::clone(&s_pl_sel);
-                let w = Rc::clone(&w_pl_sel);
-                glib::spawn_future_local(async move {
-                    open_playlist_detail_live(&s, &w, pl_id).await;
-                });
+                open_playlist(&s_pl_sel, &w_pl_sel, pl_id);
             });
 
         let s_pl_create = Rc::clone(&state_c);
@@ -1581,8 +1615,9 @@ impl Application {
             });
 
         // 5. Track Detail View
-        let w_back = Rc::clone(&win_c);
-        self.window.connect_back(move || w_back.go_back());
+        let (s, w) = (Rc::clone(&state_c), Rc::clone(&win_c));
+        self.window
+            .connect_back(move || step_through_history(&s, &w, false));
 
         let s_td_play = Rc::clone(&state_c);
         let w_td_play = Rc::clone(&win_c);
@@ -2770,15 +2805,12 @@ fn open_soundcloud_url_internal(state: &Rc<AppState>, window: &Rc<MainWindow>, r
                 let pl_title = pl.title.clone();
                 let has_full_tracks = !pl.tracks.is_empty()
                     && pl.tracks.iter().all(|t| t.title != "SoundCloud Track");
-                w.library_view.show_playlists_tab();
-                w.show_view("library");
-                w.sidebar()
-                    .set_active(crate::ui::sidebar::NavTarget::Library);
                 if has_full_tracks {
+                    show_playlist_page(&s, &w, pl_id);
                     stamp_liked_tracks(&s.db, &mut pl.tracks);
                     w.library_view.playlist_view.open_playlist_detail(pl);
                 } else {
-                    open_playlist_detail_live(&s, &w, pl_id).await;
+                    open_playlist(&s, &w, pl_id);
                 }
                 w.show_toast(&format!("Opened playlist '{}'", pl_title));
             }
@@ -3063,6 +3095,91 @@ async fn refresh_playlists_live(state: &Rc<AppState>, window: &Rc<MainWindow>) {
 }
 
 /// Opens a playlist's detail page, unless the user opened another one while this was loading.
+/// Opens a page, as it was left if it is still loaded.
+fn go_to(state: &Rc<AppState>, window: &Rc<MainWindow>, place: Place) {
+    // A page that is still loading must not open over this one later
+    state.detail_request.begin();
+    state.playlist_request.begin();
+    window.library_view.playlist_view.set_loading(false);
+    match &place {
+        Place::Discover(genre) => {
+            window.stream_view.open_genre(genre);
+            window.show_view("discover");
+        }
+        Place::Search { query, filter } => {
+            window.search_view.open(query, *filter);
+            window.show_view("search");
+        }
+        Place::Library(tab) => {
+            window.library_view.open_tab(*tab);
+            window.show_view("library");
+        }
+        Place::Playlist(id) => {
+            if !window.library_view.playlist_view.reopen_detail(*id) {
+                return open_playlist(state, window, *id);
+            }
+            window.library_view.show_playlists_tab();
+            window.show_view("library");
+        }
+        Place::Artist(id) => {
+            if window.artist_profile_view.current_artist_id() != Some(*id) {
+                return show_artist_profile_internal(state, window, *id);
+            }
+            window.show_view("artist_profile");
+        }
+        Place::Track(track) => {
+            if window.track_detail_view.current_track_id() != Some(track.id) {
+                return show_track_detail_internal(state, window, (**track).clone());
+            }
+            window.show_view("track_detail");
+        }
+        Place::Upload => window.show_view("upload"),
+        Place::Settings => window.show_view("settings"),
+    }
+    state.history.borrow_mut().visit(place);
+}
+
+/// One page back or forward, if there is one. Going back first closes an enlarged cover.
+fn step_through_history(state: &Rc<AppState>, window: &Rc<MainWindow>, forward: bool) {
+    if window.close_cover() && !forward {
+        return;
+    }
+    let place = {
+        let mut history = state.history.borrow_mut();
+        if forward {
+            history.forward()
+        } else {
+            history.back()
+        }
+    };
+    if let Some(place) = place {
+        go_to(state, window, place);
+    }
+}
+
+fn show_playlist_page(state: &AppState, window: &MainWindow, pl_id: u64) {
+    state.detail_request.begin();
+    window.library_view.show_playlists_tab();
+    window.show_view("library");
+    state.history.borrow_mut().visit(Place::Playlist(pl_id));
+}
+
+/// Opens a playlist with its tracks as they are on SoundCloud now.
+fn open_playlist(state: &Rc<AppState>, window: &Rc<MainWindow>, pl_id: u64) {
+    show_playlist_page(state, window, pl_id);
+    let (state, window) = (Rc::clone(state), Rc::clone(window));
+    glib::spawn_future_local(async move {
+        open_playlist_detail_live(&state, &window, pl_id).await;
+    });
+}
+
+/// Loads a playlist again after a change, unless the user has left it.
+async fn reload_playlist(state: &Rc<AppState>, window: &Rc<MainWindow>, pl_id: u64) {
+    if window.library_view.playlist_view.shows(pl_id) {
+        open_playlist_detail_live(state, window, pl_id).await;
+    }
+}
+
 async fn open_playlist_detail_live(state: &Rc<AppState>, window: &Rc<MainWindow>, pl_id: u64) {
     let request = state.playlist_request.begin();
     let view = &window.library_view.playlist_view;
@@ -3082,6 +3199,14 @@ async fn open_playlist_detail_live(state: &Rc<AppState>, window: &Rc<MainWindow>
         Err(e) => {
             warn!("Failed to load playlist {}: {:#}", pl_id, e);
             view.cancel_detail_loading();
+            if !view.is_detail_visible() {
+                let mut history = state.history.borrow_mut();
+                let was_open = *history.current() == Place::Playlist(pl_id);
+                history.forget(&Place::Playlist(pl_id));
+                if was_open {
+                    history.visit(Place::Library(crate::ui::views::LibraryTab::Playlists));
+                }
+            }
             window.show_toast("Couldn't load this playlist");
         }
     }
@@ -3372,6 +3497,9 @@ fn show_track_detail_internal(state: &Rc<AppState>, window: &Rc<MainWindow>, mut
             playback::spawn_waveform_fetch(&s, &w, &track);
         }
         w.show_view("track_detail");
+        s.history
+            .borrow_mut()
+            .visit(Place::Track(Box::new(track.clone())));
         playback::show_playing(
             &s,
             &w,
@@ -3412,7 +3540,10 @@ fn show_artist_profile_internal(state: &Rc<AppState>, window: &Rc<MainWindow>, u
     let request = state.artist_request.begin();
     let s = Rc::clone(state);
     let w = Rc::clone(window);
+    // A track page that is still loading must not open over this one later
+    state.detail_request.begin();
     w.show_view("artist_profile");
+    state.history.borrow_mut().visit(Place::Artist(user_id));
     w.artist_profile_view.begin_loading();
 
     glib::spawn_future_local(async move {
@@ -3757,10 +3888,7 @@ fn save_playlist_order(
                 warn!("Could not reorder playlist {}: {:#}", playlist_id, e);
                 state.pending_orders.borrow_mut().remove(&playlist_id);
                 window.show_toast("SoundCloud didn't save the new order");
-                let view = &window.library_view.playlist_view;
-                if view.current_detail_playlist_id() == Some(playlist_id) {
-                    open_playlist_detail_live(&state, &window, playlist_id).await;
-                }
+                reload_playlist(&state, &window, playlist_id).await;
             }
         }
         state.saving_orders.borrow_mut().remove(&playlist_id);

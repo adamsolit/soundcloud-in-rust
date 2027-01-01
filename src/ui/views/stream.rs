@@ -74,7 +74,7 @@ impl StreamView {
 
         // Genre pills bar
         let genre_scroller = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Automatic)
+            .hscrollbar_policy(gtk::PolicyType::External) // Scrolls, without a bar over the chips
             .vscrollbar_policy(gtk::PolicyType::Never)
             .hexpand(true)
             .min_content_height(34)
@@ -229,6 +229,7 @@ impl StreamView {
                 has_active = true;
             }
 
+            chip.set_widget_name(&key);
             let key_str = key.clone();
             let genre_cb = Rc::clone(&self.on_genre_change);
             let current_g = Rc::clone(&self.current_genre);
@@ -263,6 +264,30 @@ impl StreamView {
         let cur = self.current_genre.borrow().clone();
         let show_guest = !authenticated && (cur == "my_stream" || cur == "mixed_for_you");
         self.auth_banner.set_visible(show_guest);
+    }
+
+    /// The category the page starts with.
+    pub fn first_genre(&self) -> String {
+        self.genre_box
+            .first_child()
+            .map_or_else(|| self.current_genre(), |chip| chip.widget_name().into())
+    }
+
+    /// Switches to a category as if its chip was clicked. Does nothing if it is open already.
+    pub fn open_genre(&self, key: &str) {
+        if *self.current_genre.borrow() == key {
+            return;
+        }
+        let mut child = self.genre_box.first_child();
+        while let Some(chip) = child {
+            child = chip.next_sibling();
+            if chip.widget_name() == key
+                && let Some(chip) = chip.downcast_ref::<gtk::Button>()
+            {
+                chip.emit_clicked();
+                return;
+            }
+        }
     }
 
     pub fn current_genre(&self) -> String {

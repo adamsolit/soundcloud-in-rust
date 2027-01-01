@@ -29,7 +29,6 @@ pub struct MainWindow {
     pub normal_size: Rc<std::cell::Cell<(i32, i32)>>,
     pub profile_avatar: adw::Avatar,
     pub btn_profile: gtk::Button,
-    pub previous_view: Rc<std::cell::RefCell<String>>,
     pub stream_view: Rc<StreamView>,
     pub search_view: Rc<SearchView>,
     pub library_view: Rc<LibraryView>,
@@ -275,41 +274,8 @@ impl MainWindow {
             window.add_breakpoint(breakpoint);
         }
 
-        let previous_view = Rc::new(std::cell::RefCell::new("discover".to_string()));
         let on_view_changed: crate::ui::Callback<dyn Fn(&str)> =
             Rc::new(std::cell::RefCell::new(None));
-
-        // Connect sidebar navigation
-        let stack_clone = view_stack.clone();
-        let sidebar_clone = Rc::clone(&sidebar);
-        let prev_view_clone = Rc::clone(&previous_view);
-        let view_cb_clone = Rc::clone(&on_view_changed);
-        sidebar.connect_navigate(move |target| {
-            let view_name = match target {
-                NavTarget::Discover => "discover",
-                NavTarget::Search => "search",
-                NavTarget::Library => "library",
-                NavTarget::Upload => "upload",
-                NavTarget::Settings => "settings",
-                _ => return,
-            };
-            *prev_view_clone.borrow_mut() = view_name.to_string();
-            stack_clone.set_visible_child_name(view_name);
-            sidebar_clone.set_active(target);
-            if let Some(ref cb) = *view_cb_clone.borrow() {
-                cb(view_name);
-            }
-        });
-
-        // Connect top-right profile button to open Account & Settings
-        let stack_for_prof = view_stack.clone();
-        let sidebar_for_prof = Rc::clone(&sidebar);
-        let prev_view_prof = Rc::clone(&previous_view);
-        btn_profile.connect_clicked(move |_| {
-            *prev_view_prof.borrow_mut() = "settings".to_string();
-            stack_for_prof.set_visible_child_name("settings");
-            sidebar_for_prof.set_active(NavTarget::Settings);
-        });
 
         let is_mini_player = Rc::new(std::cell::Cell::new(false));
         let normal_size = Rc::new(std::cell::Cell::new((1120, 760)));
@@ -341,7 +307,6 @@ impl MainWindow {
             normal_size,
             profile_avatar,
             btn_profile,
-            previous_view,
             stream_view,
             search_view,
             library_view,
@@ -480,16 +445,55 @@ impl MainWindow {
 
     pub fn show_view(&self, name: &str) {
         self.close_cover();
-        if let Some(cur) = self.view_stack.visible_child_name() {
-            let cur_str = cur.as_str();
-            if cur_str != name && cur_str != "artist_profile" {
-                *self.previous_view.borrow_mut() = cur_str.to_string();
-            }
-        }
         self.view_stack.set_visible_child_name(name);
         if let Some(ref cb) = *self.on_view_changed.borrow() {
             cb(name);
         }
+    }
+
+    pub fn is_view_shown(&self, name: &str) -> bool {
+        self.view_stack.visible_child_name().as_deref() == Some(name)
+    }
+
+    /// Moves every list on the visible page back to its start.
+    pub fn scroll_to_top(&self) {
+        fn rewind(widget: &gtk::Widget) {
+            if let Some(scroller) = widget.downcast_ref::<gtk::ScrolledWindow>() {
+                scroller.vadjustment().set_value(0.0);
+            }
+            let mut child = widget.first_child();
+            while let Some(widget) = child {
+                if widget.is_child_visible() {
+                    rewind(&widget);
+                }
+                child = widget.next_sibling();
+            }
+        }
+        if let Some(page) = self.view_stack.visible_child() {
+            rewind(&page);
+        }
+    }
+
+    /// Called for the sidebar and the account button, also when their page is already open.
+    pub fn connect_navigate(&self, f: impl Fn(NavTarget) + 'static) {
+        let f = Rc::new(f);
+        let open = Rc::clone(&f);
+        self.sidebar.connect_navigate(move |target| open(target));
+        self.btn_profile
+            .connect_clicked(move |_| f(NavTarget::Settings));
+    }
+
+    /// Called with `false` for back and `true` for forward when a side button of the mouse is used.
+    pub fn connect_side_buttons(&self, f: impl Fn(bool) + 'static) {
+        let click = gtk::GestureClick::new();
+        click.set_button(0);
+        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        click.connect_pressed(move |click, _, _, _| {
+            if let Some(forward) = side_button(click.current_button()) {
+                f(forward);
+            }
+        });
+        self.window.add_controller(click);
     }
 
     pub fn connect_view_changed<F: Fn(&str) + 'static>(&self, f: F) {
@@ -510,18 +514,21 @@ impl MainWindow {
         self.btn_back.connect_clicked(move |_| f());
     }
 
-    pub fn go_back(&self) {
-        let prev = self.previous_view.borrow().clone();
-        if !prev.is_empty() {
-            self.view_stack.set_visible_child_name(&prev);
-        } else {
-            self.view_stack.set_visible_child_name("discover");
-        }
-    }
-
     pub fn queue_redraw_waveforms(&self) {
         self.player_bar.waveform().widget().queue_draw();
         self.track_detail_view.waveform().widget().queue_draw();
         self.window.queue_draw();
+    }
+}
+
+/// Whether a mouse button means back (`false`) or forward (`true`). GTK numbers the side buttons
+/// 8 and 9, after the scroll directions, but 4 and 5 on Windows.
+fn side_button(button: u32) -> Option<bool> {
+    const BACK: u32 = if cfg!(target_os = "windows") { 4 } else { 8 };
+    const FORWARD: u32 = BACK + 1;
+    match button {
+        BACK => Some(false),
+        FORWARD => Some(true),
+        _ => None,
     }
 }

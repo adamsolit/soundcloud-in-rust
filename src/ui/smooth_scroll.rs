@@ -189,6 +189,12 @@ fn listen(scroller: &gtk::ScrolledWindow) {
         } else {
             (dx, dy)
         };
+        // A plain wheel also moves a strip that only goes sideways
+        let (dx, dy) = if dx == 0.0 && !vertical.can_scroll() {
+            (dy, 0.0)
+        } else {
+            (dx, dy)
+        };
         let mut handled = false;
         for (axis, notches) in [(&horizontal, dx), (&vertical, dy)] {
             if notches != 0.0 && axis.can_scroll() {

@@ -22,6 +22,7 @@ pub enum PlaylistDownload {
 }
 
 pub struct PlaylistView {
+    on_closed: Callback<dyn Fn()>,
     container: gtk::Box,
     view_stack: gtk::Stack,
     playlists_flow: gtk::Box,
@@ -311,6 +312,8 @@ impl PlaylistView {
         let cur_uid_unlike = Rc::clone(&current_user_id);
         let unlike_cb = Rc::clone(&on_unlike_playlist);
         let vs_clone2 = view_stack.clone();
+        let on_closed: Callback<dyn Fn()> = Rc::new(RefCell::new(None));
+        let closed_cb = Rc::clone(&on_closed);
         let cont_del = container.clone();
         btn_unlike_playlist.connect_clicked(move |_| {
             let pl_info = cur_pl_unlike.borrow().as_ref().map(|pl| {
@@ -321,17 +324,24 @@ impl PlaylistView {
                 if is_owned {
                     let cb_c = Rc::clone(&unlike_cb);
                     let vs_c = vs_clone2.clone();
+                    let closed = Rc::clone(&closed_cb);
                     show_confirm_delete_playlist_dialog(&cont_del, &title, move || {
                         if let Some(ref cb) = *cb_c.borrow() {
                             cb(id, true);
                         }
                         vs_c.set_visible_child_name("list");
+                        if let Some(ref cb) = *closed.borrow() {
+                            cb();
+                        }
                     });
                 } else {
                     if let Some(ref cb) = *unlike_cb.borrow() {
                         cb(id, false);
                     }
                     vs_clone2.set_visible_child_name("list");
+                    if let Some(ref cb) = *closed_cb.borrow() {
+                        cb();
+                    }
                 }
             }
         });
@@ -400,8 +410,12 @@ impl PlaylistView {
 
         // Connect Back button
         let vs_clone = view_stack.clone();
+        let back_cb = Rc::clone(&on_closed);
         btn_back.connect_clicked(move |_| {
             vs_clone.set_visible_child_name("list");
+            if let Some(ref cb) = *back_cb.borrow() {
+                cb();
+            }
         });
 
         // Connect New Playlist dialog
@@ -414,6 +428,7 @@ impl PlaylistView {
         Self {
             container,
             view_stack,
+            on_closed,
             playlists_flow,
             detail_page,
             detail_artwork,
@@ -487,6 +502,31 @@ impl PlaylistView {
     pub fn connect_page_changed<F: Fn() + 'static>(&self, f: F) {
         self.view_stack
             .connect_visible_child_name_notify(move |_| f());
+    }
+
+    /// Called when the user leaves the open playlist with its own buttons.
+    pub fn connect_closed(&self, f: impl Fn() + 'static) {
+        *self.on_closed.borrow_mut() = Some(Box::new(f));
+    }
+
+    /// Goes back to all playlists. The closed one stays loaded for `reopen_detail`.
+    pub fn close_detail(&self) {
+        self.set_loading(false);
+        self.view_stack.set_visible_child_name("list");
+    }
+
+    /// Shows a playlist again that is still loaded. Returns `false` if it isn't.
+    pub fn reopen_detail(&self, playlist_id: u64) -> bool {
+        let loaded = self.current_detail_playlist_id() == Some(playlist_id);
+        if loaded {
+            self.view_stack.set_visible_child_name("detail");
+        }
+        loaded
+    }
+
+    /// Whether this playlist is the page on screen.
+    pub fn shows(&self, playlist_id: u64) -> bool {
+        self.is_detail_visible() && self.current_detail_playlist_id() == Some(playlist_id)
     }
 
     pub fn is_detail_visible(&self) -> bool {
