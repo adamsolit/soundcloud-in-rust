@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use tracing::info;
 #[cfg(feature = "gstreamer")]
 use tracing::{error, warn};
@@ -12,7 +12,9 @@ use crate::models::track::Track;
 pub type AudioCallback = Arc<dyn Fn(AudioEvent) + Send + Sync + 'static>;
 
 pub struct AudioEngine {
-    mpv: Mutex<Option<Arc<MpvDriver>>>,
+    mpv: Arc<Mutex<Option<Arc<MpvDriver>>>>,
+    /// Set once the first attempt to start mpv is over, successful or not.
+    started: Arc<(Mutex<bool>, Condvar)>,
     #[cfg(feature = "gstreamer")]
     gst_pipeline: Option<gstreamer::Element>,
     #[cfg(feature = "gstreamer")]
@@ -23,10 +25,11 @@ pub struct AudioEngine {
     current_duration_ms: Arc<Mutex<u64>>,
     volume: Arc<std::sync::atomic::AtomicU64>,
     speed: Arc<std::sync::atomic::AtomicU64>,
-    normalization: std::sync::atomic::AtomicBool,
+    normalization: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl AudioEngine {
+    /// Returns at once. mpv starts in the background, which takes seconds on some computers.
     pub fn new() -> Result<Self> {
         let queue = Arc::new(Mutex::new(PlaybackQueue::new()));
         let state = Arc::new(Mutex::new(PlaybackState::Stopped));
@@ -35,7 +38,13 @@ impl AudioEngine {
         let volume = Arc::new(std::sync::atomic::AtomicU64::new(1000));
         let speed = Arc::new(std::sync::atomic::AtomicU64::new(1000));
 
+        let normalization = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+        // GStreamer stands in when there is no mpv, so that has to be known first
+        #[cfg(feature = "gstreamer")]
         let mpv_driver = Self::spawn_mpv_driver(&state, &callback);
+        #[cfg(not(feature = "gstreamer"))]
+        let mpv_driver = None;
 
         #[cfg(feature = "gstreamer")]
         let (gst_pipeline, _bus_watch) = if mpv_driver.is_none() {
@@ -57,7 +66,8 @@ impl AudioEngine {
         };
 
         let engine = Self {
-            mpv: Mutex::new(mpv_driver),
+            mpv: Arc::new(Mutex::new(mpv_driver)),
+            started: Arc::new((Mutex::new(cfg!(feature = "gstreamer")), Condvar::new())),
             #[cfg(feature = "gstreamer")]
             gst_pipeline,
             #[cfg(feature = "gstreamer")]
@@ -68,7 +78,7 @@ impl AudioEngine {
             current_duration_ms,
             volume,
             speed,
-            normalization: std::sync::atomic::AtomicBool::new(false),
+            normalization,
         };
 
         #[cfg(feature = "gstreamer")]
@@ -76,8 +86,47 @@ impl AudioEngine {
             engine.setup_gst_bus();
         }
 
-        info!("CloudPulse Audio Engine successfully initialized");
+        #[cfg(not(feature = "gstreamer"))]
+        engine.start_mpv_in_background();
         Ok(engine)
+    }
+
+    #[cfg(not(feature = "gstreamer"))]
+    fn start_mpv_in_background(&self) {
+        let slot = Arc::clone(&self.mpv);
+        let started = Arc::clone(&self.started);
+        let (state, callback) = (Arc::clone(&self.state), Arc::clone(&self.callback));
+        let (volume, speed) = (Arc::clone(&self.volume), Arc::clone(&self.speed));
+        let normalization = Arc::clone(&self.normalization);
+        std::thread::spawn(move || {
+            let driver = Self::spawn_mpv_driver(&state, &callback);
+            if let Some(driver) = driver {
+                // A change made meanwhile either is in these values or waits for the lock
+                let mut slot = slot.lock().unwrap();
+                apply_settings(&driver, &volume, &speed, &normalization);
+                *slot = Some(driver);
+                info!("Audio is ready");
+            }
+            *started.0.lock().unwrap() = true;
+            started.1.notify_all();
+            // Linux ends mpv together with the thread that started it, not with the whole app
+            #[cfg(unix)]
+            loop {
+                std::thread::park();
+            }
+        });
+    }
+
+    /// Waits until mpv had its chance to start. Blocking.
+    pub fn wait_until_started(&self) {
+        let mut started = self.started.0.lock().unwrap();
+        while !*started {
+            started = self.started.1.wait(started).unwrap();
+        }
+    }
+
+    pub fn has_started(&self) -> bool {
+        *self.started.0.lock().unwrap()
     }
 
     fn spawn_mpv_driver(
@@ -113,14 +162,7 @@ impl AudioEngine {
     /// Starts a new mpv process and re-applies the user's volume, speed and normalization.
     fn respawn_mpv(&self) -> Option<Arc<MpvDriver>> {
         let driver = Self::spawn_mpv_driver(&self.state, &self.callback)?;
-        driver.set_volume(self.get_volume());
-        driver.set_speed(self.speed.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1000.0);
-        if self
-            .normalization
-            .load(std::sync::atomic::Ordering::Relaxed)
-        {
-            driver.set_audio_normalization(true);
-        }
+        apply_settings(&driver, &self.volume, &self.speed, &self.normalization);
         *self.mpv.lock().unwrap() = Some(Arc::clone(&driver));
         Some(driver)
     }
@@ -188,6 +230,7 @@ impl AudioEngine {
 
         *self.current_duration_ms.lock().unwrap() = track.duration;
 
+        self.wait_until_started();
         let mpv_opt = match self.get_mpv().filter(|m| m.is_alive()) {
             Some(m) => Some(m),
             None => self.respawn_mpv(),
@@ -459,6 +502,21 @@ impl AudioEngine {
 
     pub fn current_track(&self) -> Option<Track> {
         self.queue.lock().unwrap().current.clone()
+    }
+}
+
+/// Volume and speed are in thousandths.
+fn apply_settings(
+    driver: &MpvDriver,
+    volume: &std::sync::atomic::AtomicU64,
+    speed: &std::sync::atomic::AtomicU64,
+    normalization: &std::sync::atomic::AtomicBool,
+) {
+    use std::sync::atomic::Ordering::Relaxed;
+    driver.set_volume(volume.load(Relaxed) as f64 / 1000.0);
+    driver.set_speed(speed.load(Relaxed) as f64 / 1000.0);
+    if normalization.load(Relaxed) {
+        driver.set_audio_normalization(true);
     }
 }
 

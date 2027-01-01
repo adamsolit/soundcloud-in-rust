@@ -545,6 +545,11 @@ async fn load_and_play(
             None => state.client.get_stream_url(&track).await,
         },
     };
+    if !state.audio.has_started() {
+        // Right after launch. The window stays usable meanwhile
+        let audio = std::sync::Arc::clone(&state.audio);
+        let _ = tokio::task::spawn_blocking(move || audio.wait_until_started()).await;
+    }
     if !is_latest(state, req_id) {
         return PlayOutcome::Superseded;
     }

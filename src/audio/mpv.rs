@@ -506,9 +506,10 @@ impl MpvDriver {
         #[cfg(windows)]
         end_with_this_app(&child);
 
-        // Wait up to 8000ms for IPC socket/pipe creation, failing early if mpv exits
+        // Wait up to 15 seconds for IPC socket/pipe creation, failing early if mpv exits. Right after
+        // a computer starts, loading mpv alone can take several
         let mut connected_cmd = None;
-        for _ in 0..400 {
+        for _ in 0..750 {
             if let Ok(pair) = connect_ipc(&sock_path) {
                 connected_cmd = Some(pair);
                 break;
