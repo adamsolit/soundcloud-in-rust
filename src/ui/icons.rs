@@ -4,7 +4,7 @@
 //! didn't match each other. These share one grid, stroke and set of corners, and need no theme or
 //! SVG loader. GTK colours them like its own symbolic icons, so stylesheets keep working.
 
-use gtk::cairo::{Context, Error, FillRule, LineCap, LineJoin};
+use gtk::cairo::{Context, Error, FillRule, Format, ImageSurface, LineCap, LineJoin};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib, graphene};
@@ -125,26 +125,15 @@ mod imp {
             ) else {
                 return;
             };
+            let Some(shape) = shape(icon, filled, width, height) else {
+                return;
+            };
             let bounds = graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
-            // GTK misplaces cairo drawings added straight to a scaled snapshot, as when a stylesheet
-            // sets -gtk-icon-transform, so the icon is drawn on its own snapshot first
-            let icon_snapshot = gtk::Snapshot::new();
-            let cr = icon_snapshot.append_cairo(&bounds);
-            cr.set_source_rgba(
-                color.red().into(),
-                color.green().into(),
-                color.blue().into(),
-                color.alpha().into(),
-            );
-            let size = width.min(height);
-            cr.translate((width - size) / 2.0, (height - size) / 2.0);
-            cr.scale(size / GRID, size / GRID);
-            // Cairo keeps its own error state; a failed icon only stays blank
-            let _ = draw(&cr, icon, filled);
-            drop(cr);
-            if let Some(node) = icon_snapshot.to_node() {
-                snapshot.append_node(&node);
-            }
+            snapshot.push_mask(gtk::gsk::MaskMode::Alpha);
+            snapshot.append_texture(&shape, &bounds);
+            snapshot.pop();
+            snapshot.append_color(color, &bounds);
+            snapshot.pop();
         }
     }
 }
@@ -152,6 +141,72 @@ mod imp {
 glib::wrapper! {
     pub struct IconPaintable(ObjectSubclass<imp::IconPaintable>)
         @implements gdk::Paintable, gtk::SymbolicPaintable;
+}
+
+/// An icon, whether it is the filled version, and its size in physical pixels.
+type ShapeKey = (Icon, bool, i32, i32);
+
+thread_local! {
+    static SHAPES: RefCell<HashMap<ShapeKey, gdk::Texture>> = RefCell::default();
+    static SCALE: Cell<f64> = const { Cell::new(1.0) };
+}
+
+/// Draws icons for the display scale of `window` from now on.
+pub fn follow_scale(window: &impl IsA<gtk::Window>) {
+    window.upcast_ref::<gtk::Window>().connect_realize(|window| {
+        let Some(surface) = window.surface() else {
+            return;
+        };
+        set_scale(surface.scale());
+        surface.connect_scale_notify(|surface| set_scale(surface.scale()));
+    });
+}
+
+fn set_scale(scale: f64) {
+    if scale > 0.0 && SCALE.replace(scale) != scale {
+        SHAPES.with_borrow_mut(HashMap::clear);
+        let all: Vec<_> = PAINTABLES.with_borrow(|all| all.values().cloned().collect());
+        for paintable in all {
+            paintable.invalidate_contents();
+        }
+    }
+}
+
+/// The icon in white. It is drawn once per size and kept: GTK draws vector content again and sends
+/// it to the graphics card in every frame that includes it, and many Windows drivers make every
+/// frame include the whole window.
+fn shape(icon: Icon, filled: bool, width: f64, height: f64) -> Option<gdk::Texture> {
+    let scale = SCALE.get();
+    let pixels = |size: f64| (size * scale).ceil().clamp(1.0, 2048.0) as i32;
+    let key = (icon, filled, pixels(width), pixels(height));
+    if let Some(shape) = SHAPES.with_borrow(|shapes| shapes.get(&key).cloned()) {
+        return Some(shape);
+    }
+    let (w, h) = (key.2, key.3);
+    let mut surface = ImageSurface::create(Format::ARgb32, w, h).ok()?;
+    {
+        let cr = Context::new(&surface).ok()?;
+        cr.set_source_rgb(1.0, 1.0, 1.0);
+        cr.scale(f64::from(w) / width, f64::from(h) / height);
+        let size = width.min(height);
+        cr.translate((width - size) / 2.0, (height - size) / 2.0);
+        cr.scale(size / GRID, size / GRID);
+        // Cairo keeps its own error state; a failed icon only stays blank
+        let _ = draw(&cr, icon, filled);
+    }
+    surface.flush();
+    let stride = surface.stride() as usize;
+    let data = surface.data().ok()?;
+    let texture = gdk::MemoryTexture::new(
+        w,
+        h,
+        gdk::MemoryFormat::B8g8r8a8Premultiplied,
+        &glib::Bytes::from(&data[..]),
+        stride,
+    )
+    .upcast::<gdk::Texture>();
+    SHAPES.with_borrow_mut(|shapes| shapes.insert(key, texture.clone()));
+    Some(texture)
 }
 
 thread_local! {

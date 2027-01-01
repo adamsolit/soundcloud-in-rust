@@ -57,6 +57,8 @@ impl MainWindow {
             .css_classes(["cloudpulse-main-window"])
             .build();
 
+        icons::follow_scale(&window);
+
         // Enforce dark mode scheme
         let style_manager = adw::StyleManager::default();
         style_manager.set_color_scheme(adw::ColorScheme::ForceDark);

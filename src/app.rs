@@ -2214,8 +2214,33 @@ impl Application {
         );
     }
 
+    /// Tells why the app is slow when it draws without the graphics card, and offers a way out.
+    fn watch_graphics(&self) {
+        // Says in the log which way of drawing GTK chose, for reports of a slow app
+        self.window.window().connect_map(|window| {
+            if let Some(renderer) = window.renderer() {
+                info!("Drawing with {}", renderer.type_().name());
+            }
+        });
+        glib::timeout_add_local_once(crate::crash::SETTLED_AFTER, crate::crash::settled);
+        if crate::crash::uses_safe_graphics() {
+            let window = Rc::downgrade(&self.window);
+            self.window.show_action_toast(
+                "Graphics are slower because the app kept crashing",
+                "Use full graphics",
+                move || {
+                    crate::crash::leave_safe_graphics();
+                    if let Some(window) = window.upgrade() {
+                        window.show_toast("Restart SoundCloud to use full graphics");
+                    }
+                },
+            );
+        }
+    }
+
     fn load_initial_data(&self) {
         self.run_startup_maintenance();
+        self.watch_graphics();
         self.offer_crash_report();
 
         // Restore window geometry (width, height, maximized) across restarts

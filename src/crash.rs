@@ -10,8 +10,14 @@ use std::sync::OnceLock;
 
 /// Reports beyond this size are dropped, oldest first, so a crash loop can't fill the disk.
 const MAX_REPORT_BYTES: u64 = 256 * 1024;
-/// Exits without a report (the driver can end the process on the spot) before trying safe graphics.
+/// Starts in a row that died early without a report (the driver can end the process on the spot)
+/// before switching to safe graphics.
 const UNCLEAN_LIMIT: u32 = 2;
+/// Crashes in native code, in one version, before switching to safe graphics.
+const NATIVE_LIMIT: u32 = 2;
+/// A run that got this far started fine. However it ends, graphics were not the problem: Windows
+/// shutting down or the task manager look just like a driver ending the app.
+pub const SETTLED_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -35,16 +41,49 @@ pub struct LastRun {
     pub unclean_streak: u32,
 }
 
-impl LastRun {
-    /// Whether to draw without the GPU driver. Remembered per version, so an update tries again.
-    fn wants_safe_graphics(self, remembered_version: Option<&str>) -> bool {
-        self.native || self.unclean_streak >= UNCLEAN_LIMIT || remembered_version == Some(VERSION)
+/// Decides whether to draw without the graphics card, from the last run and what is remembered about
+/// earlier ones. Also returns what to remember from now on.
+///
+/// Safe graphics are a last resort: pages full of covers then scroll at a fraction of the speed.
+#[cfg(any(target_os = "windows", test))]
+fn judge_graphics(last: LastRun, remembered: Option<&str>) -> (bool, Option<String>) {
+    // "2.0.0 1": crashes counted for one version, so an update starts over
+    let before = remembered
+        .and_then(|text| text.trim().split_once(' '))
+        .filter(|(version, _)| *version == VERSION)
+        .and_then(|(_, count)| count.parse().ok())
+        .unwrap_or(0);
+    let mut count: u32 = before;
+    if last.native {
+        count = count.saturating_add(1);
     }
+    if last.unclean_streak >= UNCLEAN_LIMIT {
+        count = count.max(NATIVE_LIMIT);
+    }
+    let remember = (count != before).then(|| format!("{VERSION} {count}"));
+    (count >= NATIVE_LIMIT, remember)
 }
 
 /// Held for the life of the process, so a second instance is not mistaken for a crash.
 static SESSION: OnceLock<File> = OnceLock::new();
 static LAST_RUN: OnceLock<LastRun> = OnceLock::new();
+
+/// Remembers crashes that may be the graphics driver's fault.
+fn graphics_path() -> PathBuf {
+    crate::paths::data_dir().join("safe_graphics")
+}
+
+static SAFE_GRAPHICS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether this run draws without the graphics card because of earlier crashes.
+pub fn uses_safe_graphics() -> bool {
+    SAFE_GRAPHICS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Uses the graphics card again from the next launch on.
+pub fn leave_safe_graphics() {
+    let _ = std::fs::remove_file(graphics_path());
+}
 
 pub fn last_run() -> LastRun {
     LAST_RUN.get().copied().unwrap_or_default()
@@ -62,7 +101,7 @@ pub fn begin() {
         let _ = SESSION.set(file);
         let _ = LAST_RUN.set(last);
         #[cfg(target_os = "windows")]
-        choose_graphics(last, &dir.join("safe_graphics"));
+        choose_graphics(last, &graphics_path());
     }
 }
 
@@ -76,8 +115,15 @@ pub fn end() {
     }
 }
 
+/// Call once the app has run for `SETTLED_AFTER`.
+pub fn settled() {
+    if let Some(file) = SESSION.get() {
+        let _ = file.set_len(0);
+    }
+}
+
 /// Returns `None` when another instance is running. The file holds the number of runs in a row,
-/// including this one, that have not shut down (yet).
+/// including this one, that have neither settled nor shut down (yet).
 fn begin_session(lock: &Path, marker: &Path) -> Option<(File, LastRun)> {
     let mut file = File::options()
         .read(true)
@@ -106,18 +152,17 @@ fn begin_session(lock: &Path, marker: &Path) -> Option<(File, LastRun)> {
 }
 
 /// GTK checks the graphics driver itself and falls back when it is unsuitable, so nothing is forced
-/// here unless this app has already crashed. An explicit `GSK_RENDERER` always wins.
+/// here unless this app keeps crashing. An explicit `GSK_RENDERER` always wins.
 #[cfg(target_os = "windows")]
-fn choose_graphics(last: LastRun, remember: &Path) {
-    let remembered = std::fs::read_to_string(remember).ok();
-    if !last.wants_safe_graphics(remembered.as_deref().map(str::trim)) {
-        return;
+fn choose_graphics(last: LastRun, remembered: &Path) {
+    let text = std::fs::read_to_string(remembered).ok();
+    let (safe, remember) = judge_graphics(last, text.as_deref());
+    if let Some(remember) = remember {
+        let _ = std::fs::write(remembered, remember);
     }
-    if last.native {
-        let _ = std::fs::write(remember, VERSION);
-    }
-    if std::env::var_os("GSK_RENDERER").is_none() {
-        tracing::warn!("Using safe graphics after a crash ({:?})", last);
+    if safe && std::env::var_os("GSK_RENDERER").is_none() {
+        tracing::warn!("Using safe graphics after repeated crashes ({:?})", last);
+        SAFE_GRAPHICS.store(true, std::sync::atomic::Ordering::Relaxed);
         // SAFETY: called from `main` before any other thread exists
         unsafe { std::env::set_var("GSK_RENDERER", "cairo") };
     }
@@ -476,19 +521,30 @@ mod tests {
     }
 
     #[test]
-    fn safe_graphics_only_after_trouble() {
+    fn safe_graphics_only_after_repeated_trouble() {
         let run = |native, unclean_streak| LastRun {
             crashed: native,
             native,
             unclean_streak,
         };
-        assert!(!run(false, 0).wants_safe_graphics(None));
-        // Windows shutting down with the app open looks like one unclean exit
-        assert!(!run(false, 1).wants_safe_graphics(None));
-        assert!(run(false, 2).wants_safe_graphics(None));
-        assert!(run(true, 1).wants_safe_graphics(None));
-        assert!(run(false, 0).wants_safe_graphics(Some(VERSION)));
-        assert!(!run(false, 0).wants_safe_graphics(Some("0.0.1")));
+        let saved = |count| format!("{VERSION} {count}");
+        assert_eq!(judge_graphics(run(false, 0), None), (false, None));
+        assert_eq!(judge_graphics(run(false, 1), None), (false, None));
+        // One crash can have any cause
+        assert_eq!(judge_graphics(run(true, 1), None), (false, Some(saved(1))));
+        assert_eq!(
+            judge_graphics(run(true, 1), Some(&saved(1))),
+            (true, Some(saved(2)))
+        );
+        // Dying at every start is remembered, or every third launch would fail again
+        assert_eq!(judge_graphics(run(false, 2), None), (true, Some(saved(2))));
+        assert_eq!(judge_graphics(run(false, 0), Some(&saved(2))), (true, None));
+        // Other versions, including the format they used, don't count
+        assert_eq!(
+            judge_graphics(run(false, 0), Some("0.0.1 2")),
+            (false, None)
+        );
+        assert_eq!(judge_graphics(run(false, 0), Some(VERSION)), (false, None));
     }
 
     #[test]
