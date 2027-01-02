@@ -11,8 +11,8 @@ fn main() {
         let rc_content = format!(
             "1 ICON \"{}\"\n\
              1 VERSIONINFO\n\
-             FILEVERSION 2,0,1,0\n\
-             PRODUCTVERSION 2,0,1,0\n\
+             FILEVERSION 2,0,2,0\n\
+             PRODUCTVERSION 2,0,2,0\n\
              BEGIN\n\
                BLOCK \"StringFileInfo\"\n\
                BEGIN\n\
@@ -21,8 +21,8 @@ fn main() {
                    VALUE \"FileDescription\", \"SoundCloud\"\n\
                    VALUE \"ProductName\", \"SoundCloud\"\n\
                    VALUE \"OriginalFilename\", \"soundcloud.exe\"\n\
-                   VALUE \"FileVersion\", \"2.0.1\"\n\
-                   VALUE \"ProductVersion\", \"2.0.1\"\n\
+                   VALUE \"FileVersion\", \"2.0.2\"\n\
+                   VALUE \"ProductVersion\", \"2.0.2\"\n\
                  END\n\
                END\n\
                BLOCK \"VarFileInfo\"\n\

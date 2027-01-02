@@ -468,7 +468,7 @@ dependencies = [
 
 [[package]]
 name = "cloudpulse"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm",
